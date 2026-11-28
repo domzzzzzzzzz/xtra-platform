@@ -58,6 +58,8 @@ export type VenueSettings = {
   reminder?: { on: boolean; hours: number };
   /** Morning after: confirmed bookings nobody checked in for become no-shows; block a guest after `blockAfter` (0 = never). */
   noShows?: { auto: boolean; blockAfter: number };
+  /** Printed on bills and receipts: tax registration number, commercial register, a closing line. */
+  receipt?: { taxId?: string; crNo?: string; footer?: string };
 };
 
 export const notifyChannel = pgEnum('notify_channel', ['email', 'whatsapp', 'both']);

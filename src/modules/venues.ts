@@ -56,6 +56,7 @@ const settingsBody = z.object({
   dailyReport: z.object({ on: z.boolean(), channel: z.enum(['email', 'whatsapp', 'both']).optional(), emails: z.array(z.string().email()).max(10), phones: z.array(z.string().min(8).max(20)).max(10) }),
   reminder: z.object({ on: z.boolean(), hours: z.number().int().min(1).max(12).default(3) }),
   noShows: z.object({ auto: z.boolean(), blockAfter: z.number().int().min(0).max(10).default(0) }),
+  receipt: z.object({ taxId: z.string().trim().max(40), crNo: z.string().trim().max(40), footer: z.string().trim().max(120) }).partial(),
 }).partial();
 
 export default async function venues(app: FastifyInstance) {

@@ -34,6 +34,10 @@ export type EmailDoc = {
   qrs?: { token: string; caption: string; url?: string; wallet?: WalletLinks }[];
   /** Receipt lines under the details; the last one is shown bold as the total. */
   receipt?: [label: string, value: string][];
+  /** Top of the receipt card: "Receipt no. 42", the date on the right, then small facts (table, paid by). */
+  receiptHead?: { title: string; right?: string; meta?: [label: string, value: string][] };
+  /** How many of the first receipt lines are items (shown in ink); the rest are totals (shown grey). */
+  receiptItems?: number;
   note?: string;
   /** Marketing emails carry an unsubscribe link. */
   unsubscribeUrl?: string;
@@ -65,11 +69,21 @@ export function renderEmail(d: EmailDoc): string {
   const rows = (d.rows ?? []).map(([k, v]) => `
           <tr><td style="padding:9px 0;border-bottom:1px solid #eceef3;color:#6b7190;font-size:14px;width:40%">${esc(k)}</td>
           <td style="padding:9px 0;border-bottom:1px solid #eceef3;color:#12153f;font-size:14px;font-weight:600;text-align:right">${esc(v)}</td></tr>`).join('');
+  const nItems = d.receiptItems ?? 0;
+  const dash = '<tr><td colspan="2" style="padding:10px 0 0"><div style="border-top:1.5px dashed #c9cedb;height:10px;line-height:10px;font-size:0">&nbsp;</div></td></tr>';
   const receipt = (d.receipt ?? []).map(([k, v], i, all) => {
     const last = i === all.length - 1;
-    const s = last ? 'padding:10px 0 0;color:#12153f;font-size:15px;font-weight:700;border-top:1px solid #d9dce6' : 'padding:4px 0;color:#6b7190;font-size:14px';
-    return `<tr><td style="${s}">${esc(k)}</td><td style="${s};text-align:right">${esc(v)}</td></tr>`;
+    const item = i < nItems;
+    const s = last
+      ? 'padding:4px 0 0;color:#12153f;font-size:20px;font-weight:800;letter-spacing:-.3px'
+      : item ? 'padding:5px 0;color:#12153f;font-size:14px' : 'padding:3px 0;color:#6b7190;font-size:14px';
+    const sep = (nItems && i === nItems) || last ? dash : '';
+    return `${sep}<tr><td style="${s}">${esc(k)}</td><td style="${s};text-align:right;white-space:nowrap">${esc(v)}</td></tr>`;
   }).join('');
+  const rh = d.receiptHead;
+  const receiptTop = rh ? `<tr><td style="padding:0 0 10px;color:#12153f;font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase">${esc(rh.title)}</td><td style="padding:0 0 10px;color:#6b7190;font-size:12px;text-align:right;white-space:nowrap">${esc(rh.right ?? '')}</td></tr>`
+    + (rh.meta ?? []).map(([k, v]) => `<tr><td style="padding:2px 0;color:#6b7190;font-size:13px">${esc(k)}</td><td style="padding:2px 0;color:#12153f;font-size:13px;font-weight:600;text-align:right">${esc(v)}</td></tr>`).join('')
+    + (rh.meta?.length ? dash : '') : '';
   const qrs = (d.qrs ?? []).map((q) => `
         <tr><td align="center" style="padding:18px 0 4px">
           <a href="${esc(q.url ?? '#')}" style="text-decoration:none"><img src="${config.publicAppUrl}/api/public/qr/${encodeURIComponent(q.token)}.png" width="180" height="180" alt="QR code" style="display:block;border:0;width:180px;height:180px;border-radius:8px;background:#ffffff"></a>
@@ -97,7 +111,7 @@ export function renderEmail(d: EmailDoc): string {
         <tr><td style="color:#12153f;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.4px;padding-bottom:10px">${esc(d.title)}</td></tr>
         ${d.intro ? `<tr><td style="color:#3b4163;font-size:15px;line-height:1.6;padding-bottom:16px">${esc(d.intro)}</td></tr>` : ''}
         ${rows ? `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table></td></tr>` : ''}
-        ${receipt ? `<tr><td style="padding-top:18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f8fb;border-radius:10px;padding:12px 16px">${receipt}</table></td></tr>` : ''}
+        ${receipt ? `<tr><td style="padding-top:18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f8fb;border-radius:12px"><tr><td style="padding:18px 20px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${receiptTop}${receipt}</table></td></tr></table></td></tr>` : ''}
         ${d.button ? `<tr><td style="padding-top:24px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:${color};border-radius:10px">
           <a href="${esc(d.button.url)}" style="display:inline-block;padding:14px 26px;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none">${esc(d.button.label)}</a></td></tr></table></td></tr>` : ''}
         ${d.secondary ? `<tr><td style="padding-top:14px;font-size:14px"><a href="${esc(d.secondary.url)}" style="color:#5b6280">${esc(d.secondary.label)}</a></td></tr>` : ''}
@@ -125,6 +139,7 @@ export function renderText(d: EmailDoc): string {
   const out = [d.title, ''];
   if (d.intro) out.push(d.intro, '');
   for (const [k, v] of d.rows ?? []) out.push(`${k}: ${v}`);
+  if (d.receiptHead) { out.push('', `${d.receiptHead.title}${d.receiptHead.right ? ` · ${d.receiptHead.right}` : ''}`); for (const [k, v] of d.receiptHead.meta ?? []) out.push(`${k}: ${v}`); }
   if (d.receipt?.length) { out.push(''); for (const [k, v] of d.receipt) out.push(`${k}: ${v}`); }
   if (d.button) out.push('', `${d.button.label}: ${d.button.url}`);
   if (d.secondary) out.push(`${d.secondary.label}: ${d.secondary.url}`);

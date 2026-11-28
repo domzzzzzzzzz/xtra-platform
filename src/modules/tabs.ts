@@ -10,7 +10,7 @@ import { recordSpend, upsertGuest, ensureVenueGuest } from './guests-service.js'
 import { startPayment } from './payments.js';
 import { notifyGuest } from '../integrations/notify.js';
 import { billReceipt } from './guest-messages.js';
-import { prettyDate } from '../lib/dates.js';
+import { buildReceipt } from './receipts.js';
 
 type P = { venueId: string };
 type PT = P & { tabId: string };
@@ -104,9 +104,7 @@ async function sendReceipt(t: Tab) {
   const [g] = await db.select().from(schema.guests).where(eq(schema.guests.id, t.guestId));
   if (!g?.email) return;
   const [v] = await db.select().from(schema.venues).where(eq(schema.venues.id, t.venueId));
-  const items = (await db.select().from(schema.tabItems).where(eq(schema.tabItems.tabId, t.id))).filter((i) => i.status !== 'void');
-  const when = prettyDate((t.paidAt ?? new Date()).toLocaleDateString('en-CA', { timeZone: v.timezone }));
-  await notifyGuest({ channel: 'email', email: g.email, venueId: v.id, guestId: g.id, ...billReceipt(v, g, t, items, when) });
+  await notifyGuest({ channel: 'email', email: g.email, venueId: v.id, guestId: g.id, ...billReceipt(v, g, await buildReceipt(t, v)) });
 }
 
 export default async function tabs(app: FastifyInstance) {

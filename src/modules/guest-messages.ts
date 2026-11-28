@@ -3,6 +3,7 @@
  * values) and the branded email for each moment of a booking or ticket.
  * The template names and texts match docs/whatsapp-templates.md.
  */
+import type { Receipt } from './receipts.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { prettyDate } from '../lib/dates.js';
@@ -262,22 +263,31 @@ export function waitlistOpen(v: VenueLike, g: Person, x: { event: string; when: 
   };
 }
 
-/** Email only: what the guest paid at the venue, line by line. */
-export function billReceipt(v: VenueLike, g: Person, t: { id: string; paidAt: Date | null; total: number; service: number; vat: number; minSpendTopUp: number; depositCredit: number; subtotal: number; payMethod: string | null },
-  items: { name: string; qty: number; unitPrice: number; options?: { name: string }[] }[], when: string): GuestMessage {
-  const receipt: [string, string][] = items.map((i) => [`${i.qty} × ${i.name}${i.options?.length ? ` (${i.options.map((o) => o.name).join(', ')})` : ''}`, egp(i.qty * i.unitPrice)]);
-  if (t.minSpendTopUp) receipt.push(['Minimum spend top-up', egp(t.minSpendTopUp)]);
-  if (t.service) receipt.push(['Service', egp(t.service)]);
-  if (t.vat) receipt.push(['VAT', egp(t.vat)]);
-  if (t.depositCredit) receipt.push(['Deposit paid before', `- ${egp(t.depositCredit)}`]);
-  receipt.push(['Total paid', egp(t.total)]);
+/** Email only: what the guest paid at the venue, line by line, with a link to the e-receipt. */
+export function billReceipt(v: VenueLike, g: Person, rc: Receipt): GuestMessage {
+  const receipt: [string, string][] = rc.lines.map((l) => [`${l.qty} × ${l.name}${l.extras ? ` (${l.extras})` : ''}`, egp(l.total)]);
+  const items = receipt.length;
+  receipt.push(['Subtotal', egp(rc.subtotal)]);
+  if (rc.minSpendTopUp) receipt.push(['Minimum spend top-up', egp(rc.minSpendTopUp)]);
+  if (rc.service) receipt.push([`Service ${rc.serviceRate}%`, egp(rc.service)]);
+  if (rc.vat) receipt.push([`VAT ${rc.vatRate}%`, egp(rc.vat)]);
+  if (rc.depositCredit) receipt.push(['Deposit paid before', `- ${egp(rc.depositCredit)}`]);
+  receipt.push(['Total paid', egp(rc.total)]);
+  const meta: [string, string][] = [];
+  if (rc.table) meta.push(['Table', rc.table]);
+  if (rc.party) meta.push(['Guests', String(rc.party)]);
+  if (rc.method) meta.push(['Paid by', rc.payments.length > 1 ? rc.payments.map((p) => p.method).filter((m, i, a) => a.indexOf(m) === i).join(' and ') : rc.method]);
+  const when = rc.closed ? `${rc.closed.date}, ${rc.closed.time}` : '';
   return {
-    kind: `receipt:${t.id}`, subject: `Your receipt · ${v.name} · ${when}`,
-    body: `Hi ${g.firstName}, thank you for coming to ${v.name}. You paid ${egp(t.total)}.`,
+    kind: `receipt:${rc.id}`, subject: `Your receipt · ${v.name}${rc.closed ? ` · ${rc.closed.date}` : ''}`,
+    body: `Hi ${g.firstName}, thank you for coming to ${v.name}. You paid ${egp(rc.total)}. Your receipt: ${rc.url}`,
     mail: { venue: v, doc: {
-      preheader: `You paid ${egp(t.total)}. Thank you for coming.`, title: `Thank you, ${g.firstName}.`,
-      intro: `Here is your receipt from ${v.name}, ${when}.`, receipt,
-      note: 'Keep this email for your records.',
+      preheader: `You paid ${egp(rc.total)}. Thank you for coming.`, title: `Thank you, ${g.firstName}.`,
+      intro: `Here is your receipt from ${v.name}. We hope to see you again soon.`,
+      receiptHead: { title: rc.number ? `Receipt no. ${String(rc.number).padStart(4, '0')}` : 'Receipt', right: when, meta },
+      receiptItems: items, receipt,
+      button: { label: 'View receipt', url: rc.url },
+      note: [rc.venue.taxId && `Tax registration no. ${rc.venue.taxId}`, rc.venue.footer].filter(Boolean).join(' · ') || 'Keep this email for your records.',
     } },
   };
 }

@@ -333,6 +333,14 @@ export default async function reservations(app: FastifyInstance) {
     const b = parse(z.object({ tableId: z.string().uuid().nullable() }), req.body);
     const r = await loadRes(req.params.venueId, req.params.id);
     if (b.tableId) await checkTable(req.params.venueId, b.tableId, r);
+    // Seated already: the open bill moves with them, so orders and kitchen tickets show the new table.
+    const [tab] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.reservationId, r.id), eq(schema.tabs.status, 'open')));
+    if (tab && b.tableId !== tab.tableId) {
+      if (!b.tableId) throw badRequest('A seated booking needs a table', 'seated');
+      const [busy] = await db.select({ id: schema.tabs.id }).from(schema.tabs).where(and(eq(schema.tabs.tableId, b.tableId), eq(schema.tabs.status, 'open')));
+      if (busy) throw conflict('Someone is sitting at that table', 'table_taken');
+      await db.update(schema.tabs).set({ tableId: b.tableId }).where(eq(schema.tabs.id, tab.id));
+    }
     const [u] = await db.update(schema.reservations).set({ tableId: b.tableId }).where(eq(schema.reservations.id, r.id)).returning();
     if (u.tableId !== r.tableId) walletChanged(passTokens.reservation(r.id));
     return u;
