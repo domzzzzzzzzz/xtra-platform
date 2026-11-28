@@ -16,6 +16,9 @@ const XP='M0 0H31L50 18L68 0H100V31L83 50L100 66V100H68L50 83L31 100H0V69L17 50L
 const LOGO=`<svg class="mark" viewBox="-3 -3 460 106" aria-label="XTRA"><g fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round" fill-rule="evenodd"><path d="${XP}"/><path transform="translate(118 0)" d="M0 0H100V50H69V100H31V50H0Z"/><path transform="translate(236 0)" d="M0 0H100V66H83L97 100H55L34 67V100H0Z M34 33V44H71V33Z"/><path transform="translate(354 0)" d="M0 0H100V100H69V67H32V100H0Z M32 34V44H69V34Z"/></g></svg>`;
 const BIGX=c=>`<svg class="${c}" viewBox="-3 -3 106 106" aria-hidden="true"><path d="${XP}" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/></svg>`;
 const ICON={
+print:'<path d="M7 9V3.5h10V9M7 17.5H4.5v-7A1.5 1.5 0 0 1 6 9h12a1.5 1.5 0 0 1 1.5 1.5v7H17"/><path d="M7 14h10v6.5H7z"/>',
+ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
 floor:'<path d="M3 4h18v16H3z"/><circle cx="8.5" cy="9.5" r="2.2"/><circle cx="15.5" cy="9.5" r="2.2"/><path d="M7 15.5h10"/>',
 bookings:'<path d="M4 6h16v14H4zM4 10.5h16M8.5 3v5M15.5 3v5"/><path d="M8 14.5l2 2 4-4"/>',
 door:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h1M20 14v1"/>',
@@ -32,13 +35,14 @@ const ic=(k,cls='')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke
 /* ---------- furniture drawing ---------- */
 const TK=['round','square','long','sofa','couch'];
 const KLABEL={round:'Round table',square:'Square table',long:'Long table',sofa:'U-shaped sofa',couch:'Sofa and armchairs',bar:'Bar',dj:'DJ booth',stage:'Stage',entrance:'Entrance',zone:'Area'};
-const chair=(x,y,a)=>`<rect class="ch" x="-9" y="-6.5" width="18" height="13" rx="4.5" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(1)})"/>`;
-function furn(el,fill,tint){
+const chair=(x,y,a,on)=>`<rect class="ch${on?' on':''}" x="-9" y="-6.5" width="18" height="13" rx="4.5" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(1)})"/>`;
+/* occ: how many chairs are taken (filled in), for seated tables. */
+function furn(el,fill,tint,occ=0){
   const n=el.seats;let o='',top='',bw,bh;
-  const topAttr=`fill="${fill}" stroke="${tint?'none':'var(--chairline)'}" stroke-width="1.5"`;
-  if(el.kind==='round'){const R=20+n*3;for(let i=0;i<n;i++){const a=(i/n)*Math.PI*2-Math.PI/2;o+=chair(Math.cos(a)*(R+12),Math.sin(a)*(R+12),a*180/Math.PI+90)}top=`<circle r="${R}" ${topAttr}/>`;bw=bh=2*(R+19)}
-  else if(el.kind==='square'){const s=n<=2?50:62,d=s/2+11;const pos=n<=2?[[0,-d,0],[0,d,180]]:[[0,-d,0],[d,0,90],[0,d,180],[-d,0,270]];pos.slice(0,n).forEach(([x,y,a])=>o+=chair(x,y,a));top=`<rect x="${-s/2}" y="${-s/2}" width="${s}" height="${s}" rx="8" ${topAttr}/>`;bw=bh=s+36}
-  else if(el.kind==='long'){const per=Math.ceil(n/2),w=per*36+16,h=54;for(let i=0;i<n;i++){const side=i<per?-1:1,k=i<per?i:i-per;o+=chair(-w/2+26+k*36,side*(h/2+11),side<0?0:180)}top=`<rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="8" ${topAttr}/>`;bw=w+8;bh=h+38}
+  const topAttr=`class="tt" fill="${fill}" stroke="${tint?'none':'var(--chairline)'}" stroke-width="1.5"`;
+  if(el.kind==='round'){const R=20+n*3;for(let i=0;i<n;i++){const a=(i/n)*Math.PI*2-Math.PI/2;o+=chair(Math.cos(a)*(R+12),Math.sin(a)*(R+12),a*180/Math.PI+90,i<occ)}top=`<circle r="${R}" ${topAttr}/>`;bw=bh=2*(R+19)}
+  else if(el.kind==='square'){const s=n<=2?50:62,d=s/2+11;const pos=n<=2?[[0,-d,0],[0,d,180]]:[[0,-d,0],[d,0,90],[0,d,180],[-d,0,270]];pos.slice(0,n).forEach(([x,y,a],i)=>o+=chair(x,y,a,i<occ));top=`<rect x="${-s/2}" y="${-s/2}" width="${s}" height="${s}" rx="8" ${topAttr}/>`;bw=bh=s+36}
+  else if(el.kind==='long'){const per=Math.ceil(n/2),w=per*36+16,h=54;for(let i=0;i<n;i++){const side=i<per?-1:1,k=i<per?i:i-per;o+=chair(-w/2+26+k*36,side*(h/2+11),side<0?0:180,(side<0?k*2:k*2+1)<occ)}top=`<rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="8" ${topAttr}/>`;bw=w+8;bh=h+38}
   else if(el.kind==='sofa'){const tw=76+Math.max(0,n-6)*14,th=44,g=9,t=24,W=tw+2*(g+t),y0=-th/2-g-t,y1=th/2+8;
     const sh=`<path d="M${-W/2} ${y0+10}a10 10 0 0 1 10-10H${W/2-10}a10 10 0 0 1 10 10V${y1-6}a6 6 0 0 1-6 6H${W/2-t+6}a6 6 0 0 1-6-6V${y0+t}H${-W/2+t}V${y1-6}a6 6 0 0 1-6 6H${-W/2+6}a6 6 0 0 1-6-6Z"`;
     o+=`${sh} class="sofa"/>`+(tint?`${sh} fill="${fill}" opacity=".45"/>`:'');
@@ -156,7 +160,7 @@ function bookingFrom(r,tab,areas){const party=r.party||[];
     area:r.zoneId||areas[0]?.id,table:r.tableId,status:r.status==='arrived'&&tab?'seated':STATUS_IN[r.status]||r.status,src:SRC[r.source]||r.source,
     dep:P2E(r.depositAmount),depPaid:!!r.depositPaidAt&&!r.depositRefundedAt,depRefunded:!!r.depositRefundedAt,depVia:r.depositPaidAt?'Paid':null,msgs:msgsFor(r),
     arrivedN:party.filter(p=>p.checkedInAt).length,others:party.filter(p=>!p.isBooker).map(p=>({name:p.name,phone:p.phone?fmtPhone(p.phone):'',email:p.email||'',ig:p.instagram||'',gender:cap(p.gender||'')})),
-    note:r.guestNote||'',tabId:tab?.id||null,raw:r}}
+    note:r.guestNote||'',tabId:tab?.id||null,seatedAt:tab?.createdAt||null,raw:r}}
 
 /* One order line per item + extras + note. fresh = not sent yet, ready = marked ready by the kitchen or bar. */
 const lineKey=i=>i.menuItemId+'|'+(i.options||[]).map(o=>o.group+':'+o.name).join(',')+'|'+(i.note||'');
@@ -245,7 +249,7 @@ async function loadVenue(vi,keepUI){
     if(t.guestId&&!G2.some(g=>g.id===t.guestId))G2.push(guestFrom({id:t.guestId,firstName:t.guestName||'Walk-in'}));
     const gid=t.guestId||wid;if(!t.guestId)G2.push({...guestFrom({id:wid,firstName:t.guestName||('Walk-in '+(tb?.name||''))}),walkin:true});
     bookings.push({id:wid,code:'WI-'+(tb?.name||'BAR'),gid,party:t.partySize||1,time:hm2min(new Date(t.createdAt).toLocaleTimeString('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'})),day:0,date:today,
-      area:tb?areaOf2(tb,layout,areas):areas[0].id,table:t.tableId,status:'seated',src:'Walk-in',dep:0,depPaid:false,depVia:null,msgs:[],arrivedN:t.partySize||1,others:[],note:'',tabId:t.id,walkin:true});
+      area:tb?areaOf2(tb,layout,areas):areas[0].id,table:t.tableId,status:'seated',src:'Walk-in',dep:0,depPaid:false,depVia:null,msgs:[],arrivedN:t.partySize||1,others:[],note:'',tabId:t.id,seatedAt:t.createdAt,walkin:true});
     orders[wid]=o});
   bookings.sort((a,b)=>a.day-b.day||a.time-b.time);
   const PR=promosFrom(promos);
@@ -257,7 +261,7 @@ async function loadVenue(vi,keepUI){
   S={vi,bookings,guests:G2,orders,glist,tickets,events:evs,campaigns:camps.map(campFrom),staff,roles,
     autos:[['thanks','Thank you after the visit','Next day at 2 PM, thanks them for coming'],['bday','Birthday offer','7 days before their birthday, invites them back'],['winback','Win back','After 45 days without a visit, invites them to come back']].map(([k,name,desc])=>({k,name,desc,on:!!cfg.autos[k],n:0})),
     bfilter:'request',otable:null,cat:Object.keys(MENU)[0]||null,pay:'Card',gsearch:'',dsearch:'',sheet:null,sel:null,mapMode:'map',gp:newGP(),evSel:null,evp:newEVP(),camp:null,batchOpen:null,edEvent:null,
-    ...(ui?{bfilter:ui.bfilter,otable:ui.otable,cat:MENU[ui.cat]?ui.cat:Object.keys(MENU)[0]||null,pay:ui.pay,gsearch:ui.gsearch,dsearch:ui.dsearch,sheet:ui.sheet,sel:ui.sel,gp:ui.gp,evSel:ui.evSel,evp:ui.evp,camp:ui.camp,batchOpen:ui.batchOpen,edEvent:ui.edEvent,sales:ui.sales}:{})};
+    ...(ui?{bfilter:ui.bfilter,otable:ui.otable,cat:MENU[ui.cat]?ui.cat:Object.keys(MENU)[0]||null,pay:ui.pay,gsearch:ui.gsearch,dsearch:ui.dsearch,sheet:ui.sheet,sel:ui.sel,gp:ui.gp,evSel:ui.evSel,evp:ui.evp,camp:ui.camp,batchOpen:ui.batchOpen,edEvent:ui.edEvent,sales:ui.sales,fq:ui.fq,fst:ui.fst}:{})};
   // Keep the booking page preview in step with the venue.
   PUB=null;
 }
@@ -312,23 +316,61 @@ const head=(t,p,right='')=>`<div class="top"><div><h1>${t}</h1>${p?`<p>${p}</p>`
 let DATE='';
 
 /* ---------- map drawing ---------- */
+/* Minutes since doors-day midnight, the way slot times count (after midnight = 24:xx). */
+const nowNight=()=>hm2min(new Date().toLocaleTimeString('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}));
+/* How late a booking is: minutes past its time, still not at the door. */
+const lateBy=b=>!b.day&&['confirmed','accepted'].includes(b.status)?Math.max(0,nowNight()-b.time):0;
+const LATE=15;
+const minTxt=m=>m<60?m+' min':Math.floor(m/60)+'h '+String(m%60).padStart(2,'0');
+const since=iso=>minTxt(Math.max(0,Math.floor((Date.now()-new Date(iso))/60000)));
+const isVip=b=>!!b&&(G(b.gid)?.tags||[]).includes('VIP');
+/* The small tag under a table: when they come, how long they have sat, or that they want the bill. */
+function tableTag(st,b){if(!b)return null;
+  if(st==='bill')return {t:'Bill',c:'bill'};
+  if(st==='seated')return b.seatedAt?{t:since(b.seatedAt),c:'seat'}:null;
+  if(st==='arrived')return {t:'At the door',c:'door'};
+  const l=lateBy(b);if(l>=LATE)return {t:'Late '+minTxt(l),c:'late'};
+  return {t:t12(b.time),c:''}}
+/* Does a table match the floor search or status filter? */
+function tableHit(t){const q=(S.fq||'').trim().toLowerCase(),f=S.fst||'';if(!q&&!f)return true;const st=tstate(t),b=atTable(t.id);
+  if(f&&st!==f)return false;if(!q)return true;
+  return t.name.toLowerCase()===q||!!b&&[G(b.gid)?.name,G(b.gid)?.phone,b.code].join(' ').toLowerCase().replace(/\s/g,'').includes(q.replace(/\s/g,''))}
+const MAPDEFS=`<defs><pattern id="mhatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V9" stroke="var(--fixline)" stroke-width="2.4"/></pattern><pattern id="mdots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="var(--grid)"/></pattern><filter id="tsh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0c1033" flood-opacity=".14"/></filter></defs>`;
 function drawLayout({portrait=false,edit=false}={}){
   const W0=1000,H0=620;
   const P=(x,y)=>portrait?[H0-y,x]:[x,y];
   const PR=r=>portrait?{x:H0-(r.y+r.h),y:r.x,w:r.h,h:r.w}:r;
-  const L=V().layout;let o='';
+  const L=V().layout;let o=MAPDEFS;
   if(edit)o+=`<defs><pattern id="gd" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.2" fill="var(--grid)"/></pattern></defs><rect width="${W0}" height="${H0+20}" fill="url(#gd)"/>`;
+  else o+=`<rect x="-200" y="-200" width="${W0+400}" height="${H0+600}" fill="url(#mdots)"/>`;
   if(edit&&V().ev){const ev=V().ev;o+=SM.draw(ev,{mode:'edit',zoneOf:t=>evArea(ev,t)}).svg;return o+selBox()}
-  L.filter(e=>e.kind==='zone').forEach(z=>{const r=PR(z),A=AR(z.area);o+=`<g class="el" data-id="${z.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="18" fill="var(--bg)" opacity="${edit?.85:.7}" ${edit?'stroke="var(--line)" stroke-width="1.5"':''}/>${portrait&&r.w<200?'':`<text x="${r.x+14}" y="${r.y+24}" font-size="${portrait?22:16}" font-weight="700" fill="var(--mute)">${esc(A.name)}${portrait||A.min==null?'':' · min '+A.min.toLocaleString('en-US')}${A.price!=null&&!portrait?' · '+egp(A.price)+' a seat':''}</text>`}</g>`});
+  const TT=L.filter(isT),filt=!edit&&(S.fq||S.fst);
+  L.filter(e=>e.kind==='zone').forEach(z=>{const r=PR(z),A=AR(z.area),fs=portrait?20:15;
+    const inZ=edit?[]:TT.filter(t=>areaOf(t)===z.area),busy=inZ.filter(t=>tstate(t)!=='free').length;
+    const sub=edit?(A.min!=null&&!portrait?'min '+A.min.toLocaleString('en-US'):'')+(A.price!=null&&!portrait?' · '+egp(A.price)+' a seat':''):(inZ.length?`${busy} of ${inZ.length} taken`:'')+(A.min&&!portrait?` · min ${A.min.toLocaleString('en-US')}`:'');
+    o+=`<g class="el zn" data-id="${z.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="16" fill="var(--zone)" stroke="var(--zoneline)" stroke-width="1.2"/>${portrait&&r.w<200?'':`<text x="${r.x+16}" y="${r.y+26}" font-size="${fs}" font-weight="800" fill="var(--ink)" letter-spacing=".08em">${esc(A.name.toUpperCase())}<tspan dx="8" font-weight="600" letter-spacing="0" fill="var(--mute)">${esc(sub)}</tspan></text>`}</g>`});
   L.filter(e=>!isT(e)&&e.kind!=='zone').forEach(f=>{const r=PR(f);
     if(f.kind==='standing'){const t=V().ev?.types[f.type];o+=`<g class="el" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="14" fill="${ZCOL[f.type%3]}" stroke="var(--chairline)" stroke-width="1.5"/><text x="${r.x+r.w/2}" y="${r.y+r.h/2-2}" text-anchor="middle" font-size="18" font-weight="800" fill="#12153f">${esc(t?t.name:'Standing')}</text><text x="${r.x+r.w/2}" y="${r.y+r.h/2+20}" text-anchor="middle" font-size="13" font-weight="600" fill="#5b6280">Standing${t?' · '+egp(t.price):''}</text></g>`;return}
-    if(f.kind==='entrance'){o+=`<g class="el" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4" fill="var(--teal)"/><text x="${r.x+r.w/2}" y="${portrait?r.y+r.h/2+5:r.y-6}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--mute)" ${portrait?`transform="rotate(-90 ${r.x+r.w/2} ${r.y+r.h/2})"`:''}>${esc(f.name)}</text></g>`;return}
-    o+=`<g class="el" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="14" fill="var(--ink)" opacity=".9"/>${f.kind==='bar'?`<rect x="${r.x+8}" y="${r.y+8}" width="${r.w-16}" height="${r.h-16}" rx="8" fill="none" stroke="var(--bg)" stroke-opacity=".25" stroke-dasharray="2 8"/>`:''}<text x="${r.x+r.w/2}" y="${r.y+r.h/2+7}" text-anchor="middle" font-size="20" font-weight="800" fill="var(--bg)" style="font-stretch:115%">${esc(f.name)}</text></g>`});
-  L.filter(isT).forEach(t=>{const st=edit?'free':tstate(t),b=edit?null:atTable(t.id),[cx,cy]=P(t.x,t.y),rot=(t.rot+(portrait?90:0))%360;
-    const EZ=edit&&V().ev?tz(V().ev,areaOf(t)):null,f=furn(t,EZ?EZ.color:SFILL[st],!!EZ||st!=='free');
+    if(f.kind==='entrance'){const vert=r.h>r.w,mx=r.x+r.w/2,my=r.y+r.h/2;
+      o+=`<g class="el" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${Math.min(r.w,r.h)/2}" fill="var(--teal)"/>${vert?`<text x="${mx}" y="${my+r.w/2+18}" text-anchor="middle" font-size="16" font-weight="800" letter-spacing=".12em" fill="var(--ink)" transform="rotate(-90 ${mx} ${my})">${esc(f.name.toUpperCase())}</text>`:`<path d="M${mx-5} ${r.y-20}l5 6 5-6" fill="none" stroke="var(--teal)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="${mx}" y="${r.y-28}" text-anchor="middle" font-size="12" font-weight="800" letter-spacing=".12em" fill="var(--ink)">${esc(f.name.toUpperCase())}</text>`}</g>`;return}
+    const big=Math.min(r.w,r.h)>=50,fsz=portrait?20:big?15:13;
+    o+=`<g class="el fx" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="var(--fix)"/><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="url(#mhatch)" stroke="var(--fixline)" stroke-width="1.5"/><rect x="${r.x+r.w/2-(f.name.length*fsz*.42+18)}" y="${r.y+r.h/2-fsz*.95}" width="${f.name.length*fsz*.84+36}" height="${fsz*1.9}" rx="${fsz*.95}" fill="var(--fix)"/><text x="${r.x+r.w/2}" y="${r.y+r.h/2+fsz*.36}" text-anchor="middle" font-size="${fsz}" font-weight="800" letter-spacing=".14em" fill="var(--ink)">${esc(f.name.toUpperCase())}</text></g>`});
+  const selT=!edit&&S.sheet&&(S.sheet.k==='table'?S.sheet.id:S.sheet.k==='booking'||S.sheet.k==='bill'?B(S.sheet.id)?.table:null);
+  TT.forEach(t=>{const st=edit?'free':tstate(t),b=edit?null:atTable(t.id),[cx,cy]=P(t.x,t.y),rot=(t.rot+(portrait?90:0))%360;
+    const occ=['seated','bill','arrived'].includes(st)&&b?Math.min(t.seats,st==='arrived'?b.arrivedN||b.party:Math.max(b.arrivedN,b.party)):0;
+    const EZ=edit&&V().ev?tz(V().ev,areaOf(t)):null,f=furn(t,EZ?EZ.color:SFILL[st],!!EZ||st!=='free',occ);
     const tc=EZ?EZ.ink:st==='free'?'var(--ink)':st==='bill'?'var(--blueink)':'var(--chipink)';
     const nm=edit?t.seats+' seats':b?first(b):t.seats+' seats';
-    o+=`<g class="${edit?'el':'tb'}" data-id="${t.id}" ${edit?'':`tabindex="0" role="button" aria-label="Table ${esc(t.name)}, ${STL[st]}" data-a="table" data-v="${t.id}"`}><g transform="translate(${cx} ${cy}) rotate(${rot})">${f.svg}</g><text x="${cx}" y="${cy-1}" text-anchor="middle" font-size="${portrait?21:17}" font-weight="800" fill="${tc}" style="font-stretch:112%">${esc(t.name)}</text><text x="${cx}" y="${cy+(portrait?17:14)}" text-anchor="middle" font-size="${portrait?14:11.5}" font-weight="600" fill="${tc}" opacity=".85">${esc(nm)}</text>${st==='bill'?`<circle cx="${cx+22}" cy="${cy-20}" r="7" fill="var(--yellow)" stroke="var(--bg)" stroke-width="2"/>`:''}</g>`});
+    const fs1=portrait?21:18,fs2=portrait?14:12.5;
+    const half=(rot%180?f.bw:f.bh)/2,off=f.cy*(rot===0?1:rot===180?-1:0),tag=edit?null:tableTag(st,b),dim=filt&&!tableHit(t);
+    let extra='';
+    if(tag){const ts=portrait?14:13,w=tag.t.length*ts*.6+18,h=ts+10,ty=cy+off+half+1;
+      const fill={late:'var(--red)',bill:'var(--yellow)',door:'var(--green)'}[tag.c]||'var(--bg)',ink={late:'#fff',bill:'var(--chipink)',door:'var(--chipink)'}[tag.c]||'var(--ink)',plain=fill==='var(--bg)';
+      extra+=`<g class="ttag"><rect x="${cx-w/2}" y="${ty}" width="${w}" height="${h}" rx="${h/2}" fill="${fill}" ${plain?'stroke="var(--line)"':''}/><text x="${cx}" y="${ty+h/2+ts*.36}" text-anchor="middle" font-size="${ts}" font-weight="700" fill="${ink}" class="num">${esc(tag.t)}</text></g>`}
+    if(b&&(isVip(b)||b.note)){const hw=(rot%180?f.bh:f.bw)/2,bx=cx+(t.kind==='round'?(hw-19)*.72:Math.min(hw-14,40)),by=cy+off-(t.kind==='round'?(hw-19)*.72:Math.min(half-14,22)),br=portrait?11:9;
+      extra+=isVip(b)?`<g><circle cx="${bx}" cy="${by}" r="${br}" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/><path transform="translate(${bx} ${by}) scale(${br/9})" d="M0-5.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4L0 2.6-3 4.2l.6-3.4-2.5-2.4 3.4-.5z" fill="var(--yellow)"/></g>`
+        :`<g><circle cx="${bx}" cy="${by}" r="${br-2}" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.6"/><path d="M${bx-3} ${by-1.5}h6M${bx-3} ${by+1.5}h4" stroke="var(--ink)" stroke-width="1.4" stroke-linecap="round"/></g>`}
+    o+=`<g class="${edit?'el':'tb'}${selT===t.id?' sel':''}${dim?' dim':''}" data-id="${t.id}" ${edit?'':`tabindex="0" role="button" aria-label="Table ${esc(t.name)}, ${STL[st]}${b?', '+esc(G(b.gid).name):''}" data-a="table" data-v="${t.id}"`}><g transform="translate(${cx} ${cy}) rotate(${rot})" filter="url(#tsh)">${f.svg}</g><text x="${cx}" y="${cy-1}" text-anchor="middle" font-size="${fs1}" font-weight="800" fill="${tc}" style="font-stretch:112%">${esc(t.name)}</text><text x="${cx}" y="${cy+(portrait?17:13)}" text-anchor="middle" font-size="${fs2}" font-weight="600" fill="${tc}" opacity=".8">${esc(nm.length>9?nm.slice(0,8)+'…':nm)}</text>${extra}</g>`});
   if(edit)o+=selBox();
   return o;
 }
@@ -336,17 +378,23 @@ function selBox(){const e=S.sel&&EL(S.sel);if(!e)return '';const r=SM.elBox(e);r
 function mapSVG(portrait){return `<svg viewBox="${portrait?'0 0 620 1000':'20 10 970 620'}" role="img" aria-label="Seat map">${drawLayout({portrait})}</svg>`}
 
 /* ---------- floor ---------- */
+const FST=[['free','Free'],['held','Unpaid'],['booked','Booked'],['arrived','At the door'],['seated','Seated'],['bill','Bill asked']];
+function arrRow(b,tag){return `<button class="row" data-a="booking" data-v="${b.id}"><span class="t">${t12(b.time).split(NB)[0]}<small>${b.table?esc(TN(b.table)):'—'}</small></span><span><span class="n">${isVip(b)?'<i class="vip" aria-label="VIP"></i>':''}${esc(G(b.gid).name)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}</span></span>${tag}</button>`}
 function vFloor(){
   const T=TABLES(),counts={};T.forEach(t=>{const s=tstate(t);counts[s]=(counts[s]||0)+1});
-  const seated=S.bookings.filter(b=>b.status==='seated');
+  const tonight=S.bookings.filter(b=>!b.day);
+  const seated=tonight.filter(b=>b.status==='seated');
   const spend=seated.reduce((s,b)=>s+subtotal(b),0);
-  const covers=S.bookings.filter(b=>['arrived','seated'].includes(b.status)).reduce((s,b)=>s+b.party,0);
-  const next=S.bookings.filter(b=>['confirmed','accepted','request'].includes(b.status)).slice(0,6);
-  const lg=['free','held','booked','arrived','seated','bill'];
+  const covers=tonight.filter(b=>['arrived','seated'].includes(b.status)).reduce((s,b)=>s+b.party,0);
+  const expected=tonight.filter(b=>['confirmed','accepted'].includes(b.status)).reduce((s,b)=>s+b.party,0);
+  const coming=tonight.filter(b=>['confirmed','accepted','request'].includes(b.status));
+  const late=coming.filter(b=>lateBy(b)>=LATE),noTable=coming.filter(b=>!b.table&&b.status!=='request'),next=coming.filter(b=>!late.includes(b)).slice(0,8);
+  const sec=(h,list,tag,empty)=>list.length||empty?`<div class="arr"><h4>${h}${list.length?` <b class="num">${list.length}</b>`:''}</h4><div class="list">${list.map(b=>arrRow(b,tag(b))).join('')||`<div class="empty">${empty}</div>`}</div></div>`:'';
+  const chip=(k,l,n,sw)=>`<button class="fchip ${(S.fst||'')===k?'on':''}" data-a="fst" data-v="${k}" aria-pressed="${(S.fst||'')===k}">${sw?`<i style="background:${SFILL[k]}" class="${k}"></i>`:''}${l}<b class="num">${n}</b></button>`;
   return head('Tonight',DATE+' · doors '+t12(CFG().first),CAN('editor')?`<button class="btn ghost" data-a="go" data-v="editor">${ic('editor')}Edit floor map</button>`:'')+
-  `<div class="kpis"><div class="kpi"><b class="num">${covers}</b><span>guests in</span></div><div class="kpi"><b class="num">${(counts.seated||0)+(counts.bill||0)}/${T.length}</b><span>tables seated</span></div><div class="kpi"><b class="num">${egp(spend)}</b><span>open orders</span></div><div class="kpi"><b class="num">${reqCount()}</b><span>in review</span></div></div>
-  <div class="floorwrap"><div><div class="map" id="map"></div><div class="legend">${lg.map(k=>`<span><i style="background:${SFILL[k]};${k==='free'?'box-shadow:inset 0 0 0 1.5px var(--chairline)':''}"></i>${STL[k]} <b class="num">${counts[k]||0}</b></span>`).join('')}</div></div>
-  <div class="side bigbox"><h3>Next up</h3><div class="list">${next.map(b=>`<button class="row" data-a="booking" data-v="${b.id}"><span class="t">${t12(b.time).split(NB)[0]}<small>${b.table?TN(b.table):'no table'}</small></span><span><span class="n">${esc(G(b.gid).name)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}</span></span>${pillFor(b.status)}</button>`).join('')||'<div class="empty">Nobody else expected.</div>'}</div></div></div>`;
+  `<div class="kpis"><div class="kpi"><b class="num">${covers}</b><span>guests in${expected?` · ${expected} expected`:''}</span></div><div class="kpi"><b class="num">${(counts.seated||0)+(counts.bill||0)}/${T.length}</b><span>tables seated</span></div><div class="kpi"><b class="num">${egp(spend)}</b><span>open orders</span></div><div class="kpi${late.length?' hot':''}"><b class="num">${late.length||reqCount()}</b><span>${late.length?'running late':'in review'}</span></div></div>
+  <div class="floorwrap"><div class="mapcard"><div class="ftools"><label class="fsearch">${ic('search')}<input id="fq" type="search" placeholder="Find a guest or table" value="${esc(S.fq||'')}" autocomplete="off" aria-label="Find a guest or table"></label><div class="fchips" role="group" aria-label="Show tables">${chip('','All',T.length,false)}${FST.map(([k,l])=>chip(k,l,counts[k]||0,true)).join('')}</div></div><div class="map" id="map"></div></div>
+  <div class="side bigbox">${sec('Running late',late,b=>`<span class="pill p-late">${minTxt(lateBy(b))}</span>`)}${sec('Needs a table',noTable.filter(b=>!late.includes(b)),()=>`<span class="pill p-free">Pick</span>`)}${sec('Next up',next,b=>pillFor(b.status),'Nobody else expected tonight.')}</div></div>`;
 }
 function drawMap(){const m=$('#map');if(m)m.innerHTML=mapSVG(m.clientWidth<560);const c=$('#canvas');if(c)c.innerHTML=drawLayout({edit:true})}
 
@@ -373,7 +421,7 @@ function vEditor(){
   }
   const EV=V().ev;
   return (EV?`<button class="back" data-a="evdone">← ${esc(EV.name)}</button>`+head('Seat map',`${esc(EV.name)} · ${esc(EV.night.replace('Tonight · ',''))} · only this event uses this map`,`<button class="btn" data-a="evdone">Done</button>`):head('Floor map',`${esc(VENUES[S.vi].name)} · draw the room once, every screen uses it`,`<button class="btn" data-a="go" data-v="floor">Done</button>`))+
-  `<div class="ed"><div class="pal">${EV?`<h3>Start from a layout</h3><div class="tpls">${TPLS.map(([k,l,d])=>`<button data-a="tpl" data-v="${k}" title="${esc(d)}">${tplIcon(k)}<span>${l}</span></button>`).join('')}</div><h3>Seats</h3><button data-a="eadd" data-v="block:0">${tplIcon('block')}<span>Seated section<br><span class="mute" style="font-weight:400">rows of seats</span></span></button>`:''}<h3>Tables</h3>${PAL.map(([k,n])=>`<button data-a="eadd" data-v="${k}:${n}">${palIcon(k,n)}<span>${KLABEL[k]}<br><span class="mute" style="font-weight:400">${n} seats</span></span></button>`).join('')}<h3>Room</h3>${[...(EV?['standing']:[]),'bar','dj','stage','entrance','zone'].map(k=>`<button data-a="eadd" data-v="${k}:0"><svg viewBox="0 0 34 26"><rect x="3" y="${k==='entrance'?11:5}" width="28" height="${k==='entrance'?4:16}" rx="4" fill="${k==='standing'?'#bfeaff':k==='zone'?'var(--bg)':k==='entrance'?'var(--teal)':'var(--ink)'}" stroke="var(--line)"/></svg><span>${k==='standing'?'Standing zone':k==='zone'?(EV?'Table zone':'Area'):KLABEL[k]}</span></button>`).join('')}</div>
+  `<div class="ed"><div class="pal">${EV?`<h3>Start from a layout</h3><div class="tpls">${TPLS.map(([k,l,d])=>`<button data-a="tpl" data-v="${k}" title="${esc(d)}">${tplIcon(k)}<span>${l}</span></button>`).join('')}</div><h3>Seats</h3><button data-a="eadd" data-v="block:0">${tplIcon('block')}<span>Seated section<br><span class="mute" style="font-weight:400">rows of seats</span></span></button>`:''}<h3>Tables</h3>${PAL.map(([k,n])=>`<button data-a="eadd" data-v="${k}:${n}">${palIcon(k,n)}<span>${KLABEL[k]}<br><span class="mute" style="font-weight:400">${n} seats</span></span></button>`).join('')}<h3>Room</h3>${[...(EV?['standing']:[]),'bar','dj','stage','entrance','zone'].map(k=>`<button data-a="eadd" data-v="${k}:0"><svg viewBox="0 0 34 26"><rect x="3" y="${k==='entrance'?11:5}" width="28" height="${k==='entrance'?4:16}" rx="4" fill="${k==='standing'?'#bfeaff':k==='zone'?'var(--bg)':k==='entrance'?'var(--teal)':'var(--fix)'}" stroke="${['bar','dj','stage'].includes(k)?'var(--fixline)':'var(--line)'}"/>${['bar','dj','stage'].includes(k)?'<path d="M8 21l10-16M16 21l10-16M3 13l5-8M24 21l7-11" stroke="var(--fixline)" stroke-width="1.6"/>':''}</svg><span>${k==='standing'?'Standing zone':k==='zone'?(EV?'Table zone':'Area'):KLABEL[k]}</span></button>`).join('')}</div>
   <div><div class="canvaswrap"><svg class="canvas" id="canvas" viewBox="0 0 1000 640" tabindex="0" aria-label="Floor map editor"></svg></div><p class="hint">${EV?`${V().layout.filter(x=>x.kind==='block').reduce((s,b)=>s+SM.blockSeats(b).length,0)} seats in rows · `:''}${TABLES().length} tables · ${TABLES().reduce((s,t)=>s+t.seats,0)} table seats${EV?' · '+V().layout.filter(x=>x.kind==='standing').length+' standing zones':''} · <span id="savest">saved automatically</span></p></div>
   <div class="insp bigbox">${insp}</div></div>`;
 }
@@ -509,11 +557,12 @@ function phoneStatus(st){
   <div class="steps">${steps}</div>${action}${['in_review','accepted','confirmed'].includes(s)&&!(st.deposit.paid&&st.deposit.amount)?(S.gp.kill?`<div class="gcard" style="gap:8px"><b>Cancel this booking?</b><span style="font-size:14px;color:#5b6280">Your table goes to someone else.</span><div class="two"><button class="btn warn" data-a="gpcancel">Yes, cancel</button><button class="btn ghost" data-a="gpkeep">Keep it</button></div></div>`:`<button class="linkbtn" data-a="gpkill">Can't make it? Cancel booking</button>`):''}</div>`;
 }
 function gpMap(){const gp=S.gp,H0=620,PT=(x,y)=>[H0-y,x],PR=r=>({x:H0-(r.y+r.h),y:r.x,w:r.h,h:r.w}),tk=new Set(PUB.days[PDAYS[gp.day][3]]?.takenTables||[]),L=PUB.layout;
-  let o=`<svg viewBox="0 0 620 1000" role="img" aria-label="Floor map">`;
-  L.filter(x=>x.kind==='zone').forEach(z=>{const r=PR(z);o+=`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="16" fill="#fff"/>${r.w<200?'':`<text x="${r.x+12}" y="${r.y+24}" font-size="20" font-weight="700" fill="#5b6280">${esc(pubAR(z.area).name)}</text>`}`});
-  L.filter(x=>!isT(x)&&x.kind!=='zone').forEach(f=>{const r=PR(f);o+=f.kind==='entrance'?`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4" fill="var(--vc)"/>`:`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="#12153f"/><text x="${r.x+r.w/2}" y="${r.y+r.h/2+8}" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">${esc((f.name||'').toUpperCase())}</text>`});
+  let o=`<svg viewBox="0 0 620 1000" role="img" aria-label="Floor map"><defs><pattern id="ghatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V10" stroke="#d5dbe3" stroke-width="2.6"/></pattern><filter id="gsh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0c1033" flood-opacity=".14"/></filter></defs>`;
+  L.filter(x=>x.kind==='zone').forEach(z=>{const r=PR(z);o+=`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="16" fill="#fff" stroke="#e1e6ec" stroke-width="1.5"/>${r.w<200?'':`<text x="${r.x+16}" y="${r.y+30}" font-size="19" font-weight="800" letter-spacing="1.6" fill="#12153f">${esc(pubAR(z.area).name.toUpperCase())}</text>`}`});
+  L.filter(x=>!isT(x)&&x.kind!=='zone').forEach(f=>{const r=PR(f),nm=(f.name||'').toUpperCase(),cx=r.x+r.w/2,cy=r.y+r.h/2,vert=r.h>r.w*1.4;
+    o+=f.kind==='entrance'?`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${Math.min(r.w,r.h)/2}" fill="var(--vc)"/><text x="${cx}" y="${vert?cy+r.w/2+22:r.y-12}" text-anchor="middle" font-size="16" font-weight="800" letter-spacing="2" fill="#12153f" ${vert?`transform="rotate(-90 ${cx} ${cy})"`:''}>${esc(nm)}</text>`:`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="#eef1f5"/><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="url(#ghatch)" stroke="#d5dbe3" stroke-width="1.5"/><g ${vert?`transform="rotate(-90 ${cx} ${cy})"`:''}><rect x="${cx-nm.length*8-16}" y="${cy-18}" width="${nm.length*16+32}" height="36" rx="18" fill="#eef1f5"/><text x="${cx}" y="${cy+7}" text-anchor="middle" font-size="19" font-weight="800" letter-spacing="2.4" fill="#12153f">${esc(nm)}</text></g>`});
   L.filter(isT).forEach(t=>{const [cx,cy]=PT(t.x,t.y),taken=tk.has(t.id),sel=gp.table===t.id,fill=taken?'#d7dde3':sel?'#ffff6f':'#bfeaff',f=furn(t,fill,true);
-    o+=`<g ${taken?'':`data-a="gptable" data-v="${t.id}" style="cursor:pointer"`} role="button" aria-label="Table ${esc(t.name)}, ${t.seats} seats${taken?', taken':''}"><g transform="translate(${cx} ${cy}) rotate(${(t.rot+90)%360})">${f.svg}</g><text x="${cx}" y="${cy+1}" text-anchor="middle" font-size="21" font-weight="800" fill="${taken?'#8a90aa':'#12153f'}">${sel?'✓ ':''}${esc(t.name)}</text><text x="${cx}" y="${cy+19}" text-anchor="middle" font-size="14" font-weight="600" fill="${taken?'#8a90aa':'#5b6280'}">${taken?'Taken':t.seats+' seats'}</text></g>`});
+    o+=`<g ${taken?'':`data-a="gptable" data-v="${t.id}" style="cursor:pointer"`} role="button" aria-label="Table ${esc(t.name)}, ${t.seats} seats${taken?', taken':''}"><g transform="translate(${cx} ${cy}) rotate(${(t.rot+90)%360})" ${taken?'':'filter="url(#gsh)"'}>${f.svg}</g><text x="${cx}" y="${cy+1}" text-anchor="middle" font-size="21" font-weight="800" fill="${taken?'#8a90aa':'#12153f'}">${sel?'✓ ':''}${esc(t.name)}</text><text x="${cx}" y="${cy+19}" text-anchor="middle" font-size="14" font-weight="600" fill="${taken?'#8a90aa':'#5b6280'}">${taken?'Taken':t.seats+' seats'}</text></g>`});
   return o+'</svg>'}
 /** The guest's phone: booking form, then the live status of their booking. */
 function guestPhone(){
@@ -606,6 +655,9 @@ function drCard(){const d=DR(),em=d.channel!=='whatsapp',wa=d.channel!=='email';
   ${em?`<label class="f" style="margin-top:10px">Send to these emails<input data-dr="emails" value="${esc(d.emails.join(', '))}" placeholder="Leave empty to send to the venue owners" autocomplete="off" inputmode="email"></label>`:''}
   ${wa?`<div class="f telf" style="margin-top:10px">WhatsApp number${telField({bind:'data-dr="phone"',value:d.phones[0]||'',label:'WhatsApp number for the report'})}</div>${d.phones[0]?'':`<p class="mute" style="font-size:13px;margin:6px 0 0">Add a number, or nothing goes by WhatsApp.</p>`}`:''}
   <button class="btn ghost sm" data-a="drtest" style="margin-top:12px">Send me last night's report now</button></div>`}
+/* What bills and receipts print under the venue's name. */
+function rcCard(){const r=VENUES[S.vi].raw?.settings?.receipt||{},f=(k,l,ph,max)=>`<label class="f">${l}<input data-rcpt="${k}" value="${esc(r[k]||'')}" placeholder="${ph}" maxlength="${max}" autocomplete="off"></label>`;
+  return `<div class="bigbox"><h3>Bills and receipts</h3><p class="mute" style="font-size:14px;margin:4px 0 12px">Printed on every bill and receipt, and on the guest's e-receipt.</p><div class="stack" style="margin-top:0"><div class="two">${f('taxId','Tax registration number','123-456-789',40)}${f('crNo','Commercial register','12345',40)}</div>${f('footer','Last line','Thank you for coming',120)}</div><button class="btn ghost sm" style="margin-top:12px" data-a="rcsample">${ic('print')}Print a sample</button></div>`}
 function vSetup(){
   const c=CFG();
   const tg=(k,on,l,s)=>`<div class="conn"><div><b>${l}</b><div class="mute" style="font-size:14px">${s}</div></div><button class="toggle ${on?'on':''}" data-a="conn" data-v="${k}" role="switch" aria-checked="${on}" aria-label="${l}"></button></div>`;
@@ -622,6 +674,7 @@ function vSetup(){
   <div class="bigbox"><h3>Ticket fees</h3><p class="mute" style="font-size:14px;margin:4px 0 0">Added on top of the ticket price at checkout. VAT is charged on the fees only.</p>${ME.user.isSuperAdmin?`<div class="two" style="margin-top:12px"><label class="f">Booking fee %<input type="number" min="0" max="50" step="0.5" data-fee="feePct" value="${c.feePct??5}" inputmode="decimal"></label><label class="f">VAT on fees %<input type="number" min="0" max="30" step="0.5" data-fee="vatPct" value="${c.vatPct??14}" inputmode="decimal"></label></div><p class="mute" style="font-size:13px;margin:8px 0 0">You are an XTRA admin: this applies to every venue.</p>`:`<div class="conn"><div><b>Booking fee</b></div><b class="num">${c.feePct}%</b></div><div class="conn"><div><b>VAT on fees</b></div><b class="num">${c.vatPct}%</b></div><p class="mute" style="font-size:13px;margin:8px 0 0">Set by XTRA.</p>`}<p class="mute num" style="font-size:14px;margin:10px 0 0">Example: a ${egp(1000)} ticket pays ${egp(Math.round(1000*(c.feePct??5)/100))} fees + ${egp(Math.round(1000*(c.feePct??5)/100*(c.vatPct??14)/100))} VAT = ${egp(1000+Math.round(1000*(c.feePct??5)/100)+Math.round(1000*(c.feePct??5)/100*(c.vatPct??14)/100))}</p></div>
   ${CAN('reports')||CAN('setup')?drCard():''}
   ${CAN('setup')&&HAS('reservations')?nsCard():''}
+  ${CAN('setup')&&HAS('ordering')?rcCard():''}
   ${venueBill()}
   <div class="bigbox"><h3>Payments and messages</h3>${[['paymob','Paymob','Cards, Meeza, wallets, InstaPay, valU'],['whatsapp','WhatsApp Business','Requests, confirmations, passes, campaigns'],['email','Email','Booking and ticket emails in your venue name'],['appleWallet','Apple Wallet','Add to Apple Wallet on passes and tickets'],['googleWallet','Google Wallet','Add to Google Wallet on passes and tickets']].map(([k,l,d])=>`<div class="conn"><div><b>${l}</b><div class="mute" style="font-size:14px">${d}</div></div><span class="pill ${LIVE_INT[k]?'p-arrived':'p-pending'}">${LIVE_INT[k]?'Live':'Test mode'}</span></div>`).join('')}<p class="mute" style="font-size:13px;margin:10px 0 0">Test mode: payments open a test checkout and messages are saved, not sent. XTRA connects the live accounts.</p></div>
   ${CAN('staff')?`<div class="bigbox"><h3>Staff</h3>${S.staff.map(m=>`<div class="conn"><div><b>${esc(m.name)}</b><div class="mute" style="font-size:14px">${esc(m.email)}</div></div>${roleSelect(m)}</div>`).join('')||'<div class="empty">No staff yet.</div>'}
@@ -636,6 +689,10 @@ function render(){if(!GUEST&&S&&ME&&!NAV.some(n=>CAN(n[2]))){shell();$('#main').
 
 /* ---------- sheets ---------- */
 function qrSVG(txt){try{const q=qrcode(0,'M');q.addData(txt);q.make();const n=q.getModuleCount();let p='';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))p+=`M${c} ${r}h1v1h-1z`;return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><path d="${p}" fill="#12153f"/></svg>`}catch(e){return `<div style="width:132px;height:132px;display:grid;place-items:center;color:#12153f;font-weight:800;line-height:1.2">${esc(txt)}</div>`}}
+/* Free tables to move a booking to: same area and big enough first. */
+function tablePicker(b){const fits=t=>t.seats>=b.party,same=t=>areaOf(t)===b.area;
+  const free=TABLES().filter(t=>t.id!==b.table&&tstate(t)==='free').sort((x,y)=>same(y)-same(x)||fits(y)-fits(x)||x.seats-y.seats||x.name.localeCompare(y.name,'en',{numeric:true}));
+  return `<div class="tpick">${free.map(t=>`<button class="tpk ${fits(t)?'':'small'}" data-a="mvto" data-v="${b.id}:${t.id}"><b>${esc(t.name)}</b><span>${t.seats} seats${same(t)?'':' · '+esc(AR(areaOf(t)).name)}</span></button>`).join('')||'<div class="empty" style="grid-column:1/-1">No free table right now.</div>'}</div>${free.some(t=>!fits(t))?'<p class="hint" style="margin:6px 0 0">Faded tables have fewer seats than the party.</p>':''}`}
 function bookingBody(b){
   const g=G(b.gid),A=AR(b.area),st=b.status,bl=bill(b);
   let acts='';
@@ -644,12 +701,14 @@ function bookingBody(b){
   if(st==='confirmed')acts=`<button class="btn teal" data-a="checkin" data-v="b:${b.id}">Check in at door</button><button class="btn ghost" data-a="seat" data-v="${b.id}">Seat now</button><button class="btn warn" data-a="noshow" data-v="${b.id}">Mark no-show</button>`;
   if(st==='arrived')acts=`<button class="btn teal" data-a="seat" data-v="${b.id}">Seat at ${b.table?esc(TN(b.table)):'a table'}</button>`;
   if(st==='seated')acts=`<button class="btn teal" data-a="toorder" data-v="${b.id}">Add to order</button><button class="btn" data-a="openbill" data-v="${b.id}">Bill · ${egp(bl.total)}</button>`;
-  const pct=Math.min(100,bl.sub/Math.max(1,A.min)*100);
-  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${pillFor(st)}<span class="mute">${b.code} · ${esc(b.src)}</span></div>
+  const canMove=!b.walkin&&!b.day&&['request','accepted','confirmed','arrived','seated'].includes(st)&&(CAN('floor')||CAN('bookings'));
+  const mv=canMove?(S.mv===b.id?`<div class="mvbox"><div class="sum" style="font-size:14px;margin:0 0 8px"><b>${b.table?'Move to another table':'Pick a table'}</b><button class="linkbtn" data-a="mv" data-v="">Cancel</button></div>${tablePicker(b)}</div>`:`<button class="btn ghost" data-a="mv" data-v="${b.id}">${b.table?'Change table':'Pick a table'}</button>`):'';
+  const lt=lateBy(b),pct=Math.min(100,bl.sub/Math.max(1,A.min)*100);
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${pillFor(st)}${lt>=LATE?`<span class="pill p-late">Late ${minTxt(lt)}</span>`:''}<span class="mute">${b.code} · ${esc(b.src)}</span></div>
   <div class="facts"><div><span>When</span><b class="num">${dayStr(b.day)}, ${t12(b.time)}</b></div><div><span>Guests</span><b>${b.party}</b></div><div><span>Table</span><b>${b.table?esc(TN(b.table)):'Not set'}</b></div><div><span>Area</span><b>${esc(A.name)}</b></div><div><span>Phone</span><b class="num">${esc(g.phone)}</b></div><div><span>Deposit</span><b class="num">${b.dep?(b.depRefunded?egp(b.dep)+' refunded':b.depPaid?egp(b.dep)+' paid':egp(b.dep)+' due'):'None'}</b></div><div><span>Instagram</span><b>${esc(g.ig||'—')}</b></div><div><span>Gender</span><b>${esc(g.gender||'—')}</b></div></div>
   ${b.note?`<div class="card" style="padding:10px 14px;margin-bottom:12px"><b>Note</b> · ${esc(b.note)}</div>`:''}
   ${st==='seated'?`<div class="sum" style="font-size:14px"><span>Spent ${egp(bl.sub)} of ${egp(A.min)} minimum</span></div><div class="meter ${bl.top?'':'ok'}"><i style="width:${pct}%"></i></div>`:''}
-  <div class="stack">${acts}${b.depPaid&&b.dep&&st!=='done'&&!(st==='seated'&&S.orders[b.id]?.bill)?`<button class="btn ghost ${S.depKill===b.id?'warnt':''}" data-a="deprefund" data-v="${b.id}">${S.depKill===b.id?`Tap again to refund ${egp(b.dep)}`:'Refund deposit'}</button>`:''}</div>
+  <div class="stack">${acts}${mv}${b.depPaid&&b.dep&&st!=='done'&&!(st==='seated'&&S.orders[b.id]?.bill)?`<button class="btn ghost ${S.depKill===b.id?'warnt':''}" data-a="deprefund" data-v="${b.id}">${S.depKill===b.id?`Tap again to refund ${egp(b.dep)}`:'Refund deposit'}</button>`:''}</div>
   ${b.others?.length?`<h3 style="margin-top:20px">Guests coming</h3>${[g].concat(b.others).map((o,i)=>`<div class="conn" style="padding:8px 0;align-items:flex-start"><span><b>${esc(o.name||'Guest '+(i+1))}</b>${i===0?' <span class="mute">(booker)</span>':''}<br><span class="mute" style="font-size:13px">${esc([o.phone,o.email,o.gender].filter(x=>x&&x!=='—').join(' · '))}</span></span><span class="mute">${esc(o.ig||'')}</span></div>`).join('')}`:''}
   ${msgsBlock(b)}
   <p class="sent"><a href="#" data-a="guest" data-v="${g.id}" style="color:inherit">Guest profile: ${g.visits} visits, ${egp(g.spend)} spent${g.noShow?', 1 no-show':''}</a></p>`;
@@ -659,13 +718,19 @@ function openSheet(d,refresh){
   if(d.k==='table'){const t=EL(d.id);if(!t){closeSheet();return}const b=atTable(t.id),A=AR(areaOf(t));
     title=`Table ${esc(t.name)}`;
     if(b)body=`<p class="mute" style="margin:0 0 8px">${esc(A.name)} · ${t.seats} seats · ${KLABEL[t.kind].toLowerCase()}</p><h3 style="margin-bottom:8px">${esc(G(b.gid).name)}</h3>`+bookingBody(b);
-    else body=`<p class="mute" style="margin:0 0 8px">${esc(A.name)} · ${t.seats} seats · min spend ${egp(A.min)}</p><span class="pill p-free">Free</span><h3 style="margin:22px 0 10px">Seat a walk-in</h3><form id="walkin" class="stack" style="margin-top:0"><label class="f">Name <input id="wname" placeholder="Optional" autocomplete="off"></label><div class="f telf">Phone${telField({id:'wphone',ph:'Optional, for WhatsApp'})}</div><div class="f" style="font-size:14px;font-weight:600">Guests<div class="stepper" style="margin-top:6px"><button type="button" data-a="wp" data-v="-1" aria-label="Fewer">−</button><b class="num" id="wparty">${Math.min(4,t.seats)}</b><button type="button" data-a="wp" data-v="1" aria-label="More">+</button></div></div><input type="hidden" id="wtable" value="${t.id}"><button class="btn teal" type="submit">Seat at ${esc(t.name)}</button></form>`;}
+    else body=`<p class="mute" style="margin:0 0 8px">${esc(A.name)} · ${t.seats} seats · min spend ${egp(A.min)}</p><span class="pill p-free">Free</span><h3 style="margin:22px 0 10px">Seat a walk-in</h3><form id="walkin" class="stack" style="margin-top:0"><label class="f">Name <input id="wname" placeholder="Optional" autocomplete="off"></label><div class="f telf">Phone${telField({id:'wphone',ph:'Optional, for WhatsApp'})}</div><div class="f" style="font-size:14px;font-weight:600">Guests<div class="stepper" style="margin-top:6px"><button type="button" data-a="wp" data-v="-1" aria-label="Fewer">−</button><b class="num" id="wparty">${Math.min(4,t.seats)}</b><button type="button" data-a="wp" data-v="1" aria-label="More">+</button></div></div><input type="hidden" id="wtable" value="${t.id}"><button class="btn teal" type="submit">Seat at ${esc(t.name)}</button></form>`;
+    const wait=b?[]:S.bookings.filter(x=>!x.day&&!x.table&&!x.walkin&&['request','accepted','confirmed','arrived'].includes(x.status));
+    if(wait.length)body+=`<h3 style="margin:24px 0 4px">Or give it to a booking</h3><div class="list">${wait.map(x=>`<button class="row" data-a="give" data-v="${x.id}:${t.id}"><span class="t">${t12(x.time).split(NB)[0]}</span><span><span class="n">${esc(G(x.gid).name)}</span><span class="s">${gN(x.party)} · ${esc(AR(x.area).name)}${x.party>t.seats?' · bigger than this table':''}</span></span>${pillFor(x.status)}</button>`).join('')}</div>`;}
   if(d.k==='booking'){const b=B(d.id);title=esc(G(b.gid).name);body=bookingBody(b)}
   if(d.k==='bill'){const b=B(d.id),bl=bill(b),o=S.orders[b.id]||newOrder();title=`Bill · Table ${esc(TN(b.table))}`;
     body=`<p class="mute" style="margin:0 0 12px">${esc(G(b.gid).name)} · ${gN(b.party)} · ${b.code}</p>${o.rows.map(r=>`<div class="sum"><span>${r.qty} × ${esc(r.name)}${r.opts.length?` <small class="mute">${esc(optTxt(r.opts))}</small>`:''}</span><span class="num">${egp(r.unit*r.qty)}</span></div>`).join('')}
     <div style="border-top:1px solid var(--line);margin:8px 0"></div><div class="sum"><span>Subtotal</span><span class="num">${egp(bl.sub)}</span></div>${bl.top?`<div class="sum"><span>Minimum spend top-up</span><span class="num">${egp(bl.top)}</span></div>`:''}<div class="sum"><span>Service 12%</span><span class="num">${egp(bl.svc)}</span></div><div class="sum"><span>VAT 14%</span><span class="num">${egp(bl.vat)}</span></div>${bl.dep?`<div class="sum neg"><span>Deposit paid (${esc(b.depVia)})</span><span class="num">−${egp(bl.dep)}</span></div>`:''}<div class="sum tot"><span>To pay</span><span class="num">${egp(bl.total)}</span></div>
     ${bl.top?`<p class="sent">The table is ${egp(bl.top)} under the ${egp(bl.min)} minimum. Add more to the order or charge the top-up.</p>`:''}
     ${payBox(b,o,bl)}`;}
+  if(d.k==='paid'){title='Paid';
+    body=`<div class="paidok"><span class="okic">${ic('ok')}</span><div><b class="num">${egp2(d.total/100)}</b><span>${d.method==='split'?'Paid in parts':'Paid by '+esc(d.method)} · Table ${esc(d.table)} is free</span></div></div>
+    ${d.url?`<div class="rcqrbox">${qrSVG(d.url)}<p>Let the guest scan this to keep the receipt on their phone.</p></div>`:''}
+    <div class="stack"><button class="btn teal" data-a="rcprint" data-v="${d.tab}">${ic('print')}Print receipt</button>${d.url?'':`<button class="btn ghost" data-a="rcqr" data-v="${d.tab}">Show receipt QR</button>`}<button class="btn ghost" data-a="close">Done</button></div>`}
   if(d.k==='new'){title='New booking';body=`<form id="newb" class="stack" style="margin-top:0"><label class="f">Guest name<input id="nname" required autocomplete="off" placeholder="Full name"></label><div class="two"><div class="f telf">WhatsApp${telField({id:'nphone',req:true,label:'WhatsApp number'})}</div><label class="f">Instagram<input id="nig" autocomplete="off" placeholder="@handle"></label></div><label class="f">Email<input id="nemail" type="email" autocomplete="off" placeholder="Optional"></label><div class="two"><label class="f">Time<select id="ntime">${slots().map(m=>`<option value="${m}">${t12(m)}</option>`).join('')}</select></label><label class="f">Guests<input id="nparty" type="number" min="1" max="20" value="4" inputmode="numeric"></label></div><label class="f">Area<select id="narea">${V().areas.map(a=>`<option value="${a.id}">${esc(a.name)} · min ${egp(a.min)}</option>`).join('')}</select></label><label class="f">Deposit<select id="ndep"><option value="link">Send payment link</option><option value="paid">Already paid</option><option value="none">No deposit</option></select></label><label class="f">Source<select id="nsrc">${['Phone call','WhatsApp','Instagram','Concierge'].map(s=>`<option>${s}</option>`).join('')}${PROMS.filter(p=>p.active).map(p=>`<option value="ref:${esc(p.code)}">Promoter · ${esc(p.name)}</option>`).join('')}</select></label><label class="f">Note<input id="nnote" autocomplete="off" placeholder="Birthday, allergies, preferred table"></label><button class="btn" type="submit">Book and notify guest</button><p class="sent" style="margin:0">We pick the best free table in the area and message the guest by ${{both:'email and WhatsApp',wa:'WhatsApp',email:'email'}[CFG().notify]}.</p></form>`}
   if(d.k==='guest'){const g=G(d.id),hist=S.bookings.filter(b=>b.gid===g.id);title=esc(g.name);
     body=`<p style="margin:0 0 6px"><span class="tag" style="background:${tierOf(g).color};color:var(--chipink)">${tierOf(g).name}</span> <span class="mute">${points(g).toLocaleString('en-US')} points</span></p><p class="mute num" style="margin:0">${esc(g.phone)} · ${esc(g.email||'no email')} · ${esc(g.ig||'')}</p><div class="facts"><div><span>Visits</span><b>${g.visits}</b></div><div><span>Total spend</span><b class="num">${egp(g.spend)}</b></div><div><span>Last visit</span><b>${g.last}</b></div><div><span>No-shows</span><b>${g.noShow}</b></div></div>
@@ -683,9 +748,10 @@ function openSheet(d,refresh){
   sh.innerHTML=`<div class="hd"><h2 id="sheetTitle">${title}</h2><button class="x" data-a="close" aria-label="Close">×</button></div><div class="bd">${body}</div>`;
   if(refresh)sh.querySelector('.bd').scrollTop=st;
   sh.classList.add('on');$('#scrim').classList.add('on');
+  if($('#map'))drawMap();
   if(!refresh)setTimeout(()=>sh.querySelector('.x')?.focus(),60);
 }
-function closeSheet(){closeCam();if(!S)return;S.sheet=null;$('#sheet').classList.remove('on');$('#scrim').classList.remove('on')}
+function closeSheet(){closeCam();if(!S)return;S.sheet=null;$('#sheet').classList.remove('on');$('#scrim').classList.remove('on');if($('#map'))drawMap()}
 const WHY={unknown:'This is not an XTRA pass.',already_in:'Already checked in.',not_confirmed:'Not confirmed yet. The deposit or ticket is not paid.',wrong_night:'This pass is for another night.',wrong_venue:'This pass is for another venue.'};
 const checkinWhy=r=>`${r.name?r.name+': ':''}${WHY[r.reason]||'Cannot check in.'}`;
 function scanResult(r){if(!r.ok)return `<div class="result-bad"><b>Do not let in</b><h2>${esc(r.name||'Unknown pass')}</h2><div>${esc(WHY[r.reason]||'')}</div></div><div class="stack"><button class="btn teal" data-a="scan">Scan next</button><button class="btn ghost" data-a="close">Done</button></div>`;
@@ -723,6 +789,17 @@ setvenue:v=>{closeSheet();$('#main').innerHTML='<div class="loading">Loading…<
 signout:()=>signOut(),
 close:()=>closeSheet(),
 table:v=>openSheet({k:'table',id:v}),
+fst:v=>{S.fst=S.fst===v?'':v;render()},
+ercprint:()=>window.print(),
+rcsample:()=>{const VV=VENUES[S.vi],r=VV.raw?.settings?.receipt||{},now=new Date(),d={date:now.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:TZ}),time:now.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:TZ})};
+  const lines=[{qty:2,name:'Mojito',extras:'Large',note:'',total:70000},{qty:1,name:'Truffle fries',extras:'',note:'',total:28000},{qty:3,name:'Sparkling water',extras:'',note:'',total:24000}],sub=122000,svc=Math.round(sub*(CFG().serviceBps??1200)/1e4),vat=Math.round((sub+svc)*(CFG().vatBps??1400)/1e4),tot=sub+svc+vat;
+  printReceipt({venue:{name:VV.name,logoUrl:CFG().logo,address:VV.raw?.address,where:VV.where,phone:VV.raw?.phone,taxId:r.taxId,crNo:r.crNo,footer:r.footer},paid:true,number:42,ref:'SAMPLE',table:'T4',party:2,waiter:ME.user.name,opened:d,closed:d,lines,serviceRate:(CFG().serviceBps??1200)/100,vatRate:(CFG().vatBps??1400)/100,subtotal:sub,minSpendTopUp:0,service:svc,vat,depositCredit:0,total:tot,paidSoFar:tot,remaining:0,payments:[{method:'Card',label:'',amount:tot}],url:location.origin+'/r/sample'})},
+printbill:async v=>{const id=tabOf(v);if(!id)return;try{printReceipt(await GET(vurl(`/tabs/${id}/receipt`)))}catch(e){toast(e.message)}},
+rcprint:async v=>{try{printReceipt(await GET(vurl(`/tabs/${v}/receipt`)))}catch(e){toast(e.message)}},
+rcqr:async v=>{try{const rc=await GET(vurl(`/tabs/${v}/receipt`));if(S.sheet?.k==='paid'){S.sheet.url=rc.url;openSheet(S.sheet,true)}}catch(e){toast(e.message)}},
+mv:v=>{S.mv=v||null;openSheet(S.sheet,true)},
+mvto:async v=>{const [bid,tid]=v.split(':');const r=await act(()=>POST(vurl(`/reservations/${bid}/table`),{tableId:tid}),`${G(B(bid).gid).name.split(' ')[0]} is now at ${TN(tid)}`);if(r){S.mv=null;if(S.sheet?.k==='table')S.sheet={k:'booking',id:bid};if(S.sheet)openSheet(S.sheet,true);render()}},
+give:async v=>{const [bid,tid]=v.split(':');const r=await act(()=>POST(vurl(`/reservations/${bid}/table`),{tableId:tid}),`${TN(tid)} is now ${G(B(bid).gid).name.split(' ')[0]}'s table`);if(r){openSheet({k:'table',id:tid},true);render()}},
 booking:v=>openSheet({k:'booking',id:v}),
 guest:v=>{if(String(v).startsWith('w:'))return;openSheet({k:'guest',id:v})},
 newb:()=>openSheet({k:'new'}),
@@ -758,9 +835,10 @@ askbill:v=>{const id=tabOf(v);if(id)act(()=>POST(vurl(`/tabs/${id}/ask-bill`)),'
 pay:v=>{S.pay=v;render()},
 paid:async v=>{const b=B(v),id=tabOf(v),o=S.orders[v];if(!id||S.paying)return;const left=o?.srv?o.srv.remaining:Math.round(bill(b).total*100),amt=Math.min(left,splitAmt(o,left));
   if(amt<=0&&left>0)return toast('Pick what this person pays');S.paying=true;
-  try{if(amt>=left&&!(o?.pays||[]).length){closeSheet();await act(()=>POST(vurl(`/tabs/${id}/pay`),{method:S.pay.toLowerCase()}),`Paid by ${S.pay}. Table ${TN(b.table)} is free.`)}
+  const done={k:'paid',tab:id,table:TN(b.table),total:left,method:S.pay};
+  try{if(amt>=left&&!(o?.pays||[]).length){closeSheet();const r=await act(()=>POST(vurl(`/tabs/${id}/pay`),{method:S.pay.toLowerCase()}),`Paid by ${S.pay}. Table ${TN(b.table)} is free.`);if(r)openSheet(done)}
   else{const t=await POST(vurl(`/tabs/${id}/payments`),{method:S.pay.toLowerCase(),amount:amt});
-    if(t.status==='paid'){S.split=null;closeSheet();await refresh();toast(`Bill paid. Table ${TN(b.table)} is free.`)}
+    if(t.status==='paid'){S.split=null;closeSheet();await refresh();toast(`Bill paid. Table ${TN(b.table)} is free.`);openSheet({...done,method:'split'})}
     else{S.orders[v]=tabToOrder(t);const sp=S.split;if(sp){sp.amt=null;sp.sel={};if(sp.mode==='even')sp.done=(sp.done||0)+1}openSheet(S.sheet,true);toast(`Took ${egp2(amt/100)} by ${S.pay}. ${egp2(t.bill.remaining/100)} left.`)}}}
   catch(e){toast(e.message)}S.paying=false},
 wp:v=>{const el=$('#wparty');el.textContent=Math.max(1,Math.min(20,+el.textContent+ +v))},
@@ -823,6 +901,8 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   if(f.id==='slogin'){const err=$('#lerr');err.textContent='';try{const r=await api('POST','/auth/login',{email:val('lemail'),password:$('#lpass').value},null);TOKEN=r.token;store.set('xtra.staff',TOKEN);await bootStaff()}catch(x){err.textContent=x.message}}
 });
 document.addEventListener('input',e=>{const el=e.target;if(!S&&!PUB)return;
+  if(el.id==='fq'){S.fq=el.value;drawMap();return}
+  if(el.dataset.rcpt){const st=VENUES[S.vi].raw.settings=VENUES[S.vi].raw.settings||{},rc={...(st.receipt||{}),[el.dataset.rcpt]:el.value.trim()};saveSettings({receipt:rc},'receipt');return}
   if(el.id==='dsearch'||el.id==='gsearch'){S[el.id]=el.value;const pos=el.selectionStart;render();const n=$('#'+el.id);n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}
   if(el.dataset.area){const a=AR(el.dataset.area);a[el.dataset.k]=Math.max(0,+el.value||0);saveFloor()}
   if(el.id==='gnote'){const id=el.dataset.g;G(id).note=el.value;later('note'+id,()=>PATCH(vurl(`/guests/${id}`),{notes:el.value}))}
@@ -1037,7 +1117,7 @@ function evMap(e){const P=S.evp,H0=640,ty=e.types;
   e.layout.filter(isT).forEach(t=>{const [cx,cy]=PT(t.x,t.y),sold=e.soldT.includes(t.id),sel=P.tables.includes(t.id),Z=tz(e,evArea(e,t))||e.tz[0]||{color:'#2e3192',ink:'#fff'};
     const fill=sold?'#c9d0d9':sel?'#ffff6f':Z.color,tc=sold?'#8a90aa':sel?'#12153f':Z.ink;
     const f=furn(t,fill,true);
-    o+=`<g ${sold?'':`data-a="tbl" data-v="${t.id}" style="cursor:pointer"`} role="button" aria-label="Table ${esc(t.name)}${sold?', sold':''}"><g transform="translate(${cx} ${cy}) rotate(${(t.rot+90)%360})">${f.svg}</g><text x="${cx}" y="${cy+7}" text-anchor="middle" font-size="20" font-weight="800" fill="${tc}">${sel?'✓ ':''}${esc(t.name)}</text></g>`});
+    o+=`<g ${sold?'':`data-a="tbl" data-v="${t.id}" style="cursor:pointer"`} role="button" aria-label="Table ${esc(t.name)}${sold?', sold':''}"><g transform="translate(${cx} ${cy}) rotate(${(t.rot+90)%360})" ${taken?'':'filter="url(#gsh)"'}>${f.svg}</g><text x="${cx}" y="${cy+7}" text-anchor="middle" font-size="20" font-weight="800" fill="${tc}">${sel?'✓ ':''}${esc(t.name)}</text></g>`});
   return o+'</svg>'}
 /* ---------- guest accounts (sign in with a WhatsApp code) ---------- */
 const ACCT={user:null,me:null,view:null,next:null,edit:false,otp:{phone:'',sent:false,code:'',test:null,busy:false}};
@@ -1468,12 +1548,15 @@ function orderScreen(o){const e=PEV[o.eventId],P=o.status;
     :P==='held'?`<div class="gdone"><h2 style="font-size:22px">Waiting for payment</h2><p style="margin:0;color:#5b6280">Your tickets are held for ${mmss(o.secondsLeft)}. This page updates by itself.</p></div>`
     :`<div class="gdone"><h2 style="font-size:22px">${P==='expired'?'Time ran out':'Order '+esc(P)}</h2><p style="margin:0;color:#5b6280">These tickets were released and you were not charged.</p>${e?`<a class="gbtn" href="/e/${o.eventId}" style="text-decoration:none;text-align:center">Back to the event</a>`:''}</div>`;
   return head2+body}
+/* The guest's e-receipt: the paper receipt, on screen, ready to save as PDF. */
+function ercPage(rc){return `<div class="erc"><div class="erc-paper">${rcMarkup(rc,{qr:false})}</div><div class="erc-acts"><button class="btn" data-a="ercprint">${ic('print')}Save as PDF or print</button></div></div>`}
 function guestShell(inner,color='#12153f'){return `<div class="phone"><div class="screen" style="--vc:${esc(color)}"><div class="gscroll" id="gscroll">${inner}</div></div></div>`}
 function guestView(){const G2=GUEST;
   if(G2.err)return guestShell(`<div class="gdone"><h2 style="font-size:22px">Not found</h2><p style="margin:0;color:#5b6280">${esc(G2.err)}</p></div>`);
   if(G2.kind==='book'||G2.kind==='status')return G2.slug?guestPhone():guestShell('<div class="loading">Loading…</div>');
   if(G2.kind==='event'){const e=PEV[G2.eventId];return e?evPhone(e):guestShell('<div class="loading">Loading…</div>')}
   if(G2.kind==='promoter')return plPage();
+  if(G2.kind==='receipt')return G2.rc?ercPage(G2.rc):guestShell('<div class="loading">Loading…</div>');
   if(G2.kind==='order')return G2.order?guestShell(orderScreen(G2.order)):guestShell('<div class="loading">Loading…</div>');
   if(G2.kind==='pass')return G2.pass?guestShell(passScreen(G2.pass)):guestShell('<div class="loading">Loading…</div>');
   if(G2.kind==='me'){if(!ACCT.view)ACCT.view=ACCT.user?'home':'login';return guestShell(`<div class="evtop"><span class="vlogo mono" style="width:38px;height:38px;font-size:15px">X</span><b>Your XTRA account</b></div>${acctScreen()}`)}
@@ -1483,7 +1566,7 @@ function guestView(){const G2=GUEST;
 async function bootGuest(path){
   const [,k,a]=path.split('/');REF();SRCQ();document.body.classList.add('guestmode');$('#guest').hidden=false;
   VENUES=[];S={vi:0,gp:newGP(),evp:newEVP(),sheet:null,events:[],bookings:[],guests:[],orders:{}};
-  const map={book:'book',b:'status',e:'event',o:'order',t:'pass',p:'pass',me:'me',paid:'paid',pl:'promoter'};GUEST={kind:map[k]||'paid'};if(GUEST.kind==='book')GUEST.slug=decodeURIComponent(a);
+  const map={book:'book',b:'status',e:'event',o:'order',t:'pass',p:'pass',me:'me',paid:'paid',pl:'promoter',r:'receipt'};GUEST={kind:map[k]||'paid'};if(GUEST.kind==='book')GUEST.slug=decodeURIComponent(a);
   await loadMe();render();
   try{
     if(GUEST.kind==='status'){const st=await pubGet(`/bookings/${a}`);GUEST.slug=st.venue.slug;S.gp.code=st.code;S.gp.step='status';S.gp.st=st;loadStatus()}
@@ -1492,6 +1575,7 @@ async function bootGuest(path){
       if(o.status==='held'){const tick=async()=>{try{GUEST.order=await pubGet(`/orders/${a}`);render();if(GUEST.order.status==='held')setTimeout(tick,3000)}catch(_){}};setTimeout(tick,3000)}}
     if(GUEST.kind==='pass'){GUEST.pass=await pubGet(`/pass/${a}`)}
     if(GUEST.kind==='promoter')await plLoad();
+    if(GUEST.kind==='receipt'){GUEST.rc=await pubGet(`/receipts/${a}`);document.title=`Receipt · ${GUEST.rc.venue.name}`}
   }catch(e){GUEST.err=e.status===404||e.status===400?'This link is not valid any more.':e.message}
   render()}
 
@@ -1597,7 +1681,7 @@ loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep)await afterLoad()}
 
 /* ---------- start ---------- */
 (()=>{const p=location.pathname;
-  if(/^\/(book|b|e|o|t|p|pl)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return bootGuest(p);
+  if(/^\/(book|b|e|o|t|p|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return bootGuest(p);
   if(TOKEN)bootStaff();else loginScreen()})();
 
 /* Pinch the event seat map to zoom: the SVG resizes live, the zoom is saved when the fingers lift. */
@@ -1793,13 +1877,7 @@ function vKitchen(){if(!KIT.data&&!KIT.busy)kitLoad();const D=KIT.data||{open:[]
   return head('Kitchen',D.open.length?`${D.open.length} open ticket${D.open.length===1?'':'s'} · oldest first`:'No open tickets',`<div class="ktools">${seg}<label class="kauto"><button class="toggle ${KIT.auto?'on':''}" data-a="kauto" aria-pressed="${KIT.auto}" aria-label="Print new tickets"></button>Print new tickets</label></div>`)+
   (D.open.length?`<div class="kgrid">${D.open.map(t=>kitTicket(t)).join('')}</div>`:`<div class="bigbox empty">${KIT.data?'All clear. New orders show here the moment a waiter sends them.':'Loading…'}</div>`)+
   (D.done.length?`<h3 class="kdoneh">Ready in the last 20 minutes</h3><div class="kgrid">${D.done.map(t=>kitTicket(t,true)).join('')}</div>`:'')}
-function kitPrint(t){const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0;right:0;bottom:0';document.body.appendChild(f);
-  const when=new Date(t.sentAt).toLocaleTimeString('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit'});
-  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>#${t.ticketNo}</title><style>@page{size:80mm auto;margin:3mm}body{font:15px/1.35 system-ui,sans-serif;margin:0;width:72mm;color:#000}h1{font-size:30px;margin:0}p{margin:2px 0}.r{display:flex;justify-content:space-between;border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px}li{list-style:none;margin:6px 0;font-size:18px;font-weight:700}ul{padding:0;margin:0}small{display:block;font-weight:400;font-size:14px}em{display:block;font-weight:700;font-size:15px}</style></head><body>
-  <div class="r"><h1>#${t.ticketNo}</h1><div style="text-align:right"><p><b>${t.station==='kitchen'?'KITCHEN':'BAR'}</b></p><p>${when}</p></div></div>
-  <p><b>${t.table?'Table '+esc(t.table):esc(t.guest||'')}</b>${t.waiter?' · '+esc(t.waiter):''}</p>
-  <ul>${t.items.map(i=>`<li>${i.qty} × ${esc(i.name)}${i.options?.length?`<small>${esc(optTxt(i.options))}</small>`:''}${i.note?`<em>** ${esc(i.note)}</em>`:''}</li>`).join('')}</ul></body></html>`);
-  f.contentDocument.close();setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(_){}setTimeout(()=>f.remove(),60000)},150)}
+function kitPrint(t){printPaper(`#${t.ticketNo}`,kitchenSlip(t))}
 setInterval(()=>{if(S&&ME&&VIEW==='kitchen'&&document.visibilityState==='visible')kitLoad()},5000);
 setInterval(()=>{if(S&&VIEW==='kitchen'&&!S.sheet&&KIT.data)render()},30000);
 Object.assign(ACT,{
@@ -1878,7 +1956,8 @@ function payBox(b,o,bl){
   ${sp.mode==='items'?`<div class="splitit">${o.rows.map((r,i)=>`<button type="button" class="chip ${sp.sel[i]?'on':''}" data-a="splititem" data-v="${i}">${sp.sel[i]?sp.sel[i]+'/':''}${r.qty} × ${esc(r.name)}</button>`).join('')}</div><p class="mute" style="font-size:13px;margin:6px 0 0">Tap an item once for each one this person had. Service and VAT are shared the same way.</p>`:''}
   <label class="f splitamt">Amount (EGP)<input id="splitamt" type="number" min="0" step="0.01" inputmode="decimal" value="${(amt/100).toFixed(2).replace(/\.00$/,'')}"></label>
   <h3 style="margin-top:14px">Paid by</h3><div class="paym">${[['Card','POS terminal'],['Cash','Count at the till'],['InstaPay','Show the venue QR'],['Wallet','Vodafone Cash and others']].map(([k,s])=>`<button class="${S.pay===k?'on':''}" data-a="pay" data-v="${k}">${k}<small>${s}</small></button>`).join('')}</div>
-  <div class="stack" style="margin-top:4px"><button class="btn teal" data-a="paid" data-v="${b.id}">${amt>=left?(pays.length?`Take the last ${egp2(left/100)} and free table`:'Mark paid and free table'):`Take ${egp2(amt/100)} by ${S.pay}`}</button>${S.orders[b.id]?.bill?'':`<button class="btn ghost" data-a="askbill" data-v="${b.id}">Show bill to table</button>`}</div>`:''}`}
+  <div class="stack" style="margin-top:4px"><button class="btn teal" data-a="paid" data-v="${b.id}">${amt>=left?(pays.length?`Take the last ${egp2(left/100)} and free table`:'Mark paid and free table'):`Take ${egp2(amt/100)} by ${S.pay}`}</button>${S.orders[b.id]?.bill?'':`<button class="btn ghost" data-a="askbill" data-v="${b.id}">Show bill to table</button>`}</div>`:''}
+  <button class="btn ghost wide" style="margin-top:8px" data-a="printbill" data-v="${b.id}">${ic('print')}Print bill</button>`}
 Object.assign(ACT,{
 splitm:v=>{S.split.mode=v;S.split.amt=null;openSheet(S.sheet,true)},
 splitn:v=>{S.split.n=Math.max(2,Math.min(30,S.split.n+ +v));S.split.amt=null;openSheet(S.sheet,true)},
@@ -1913,11 +1992,11 @@ shift:()=>{SH.data=null;SH.count='';openSheet({k:'shift'});shLoad()},
 shclose:async()=>{if(SH.count===''){toast('Type the cash you counted');$('#shcount')?.focus();return}
   const r=await act(()=>POST(vurl('/shift/close'),{night:SH.data.night,countedCash:Math.round(parseFloat(SH.count)*100),note:$('#shnote')?.value||''}),r=>r.cashDifference===0?'Night closed. Cash matches.':`Night closed. Cash ${r.cashDifference<0?'short':'over'} by ${egp2(Math.abs(r.cashDifference)/100)}.`,{reload:false});
   if(r)shLoad()},
-shprint:()=>{const D=SH.data;if(!D)return;const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';document.body.appendChild(f);
-  const row=(a,b)=>`<div style="display:flex;justify-content:space-between"><span>${a}</span><b>${b}</b></div>`;
-  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>End of night</title><style>@page{size:80mm auto;margin:3mm}body{font:14px/1.5 system-ui,sans-serif;width:72mm;margin:0;color:#000}h1{font-size:18px;margin:0 0 4px}hr{border:0;border-top:1px dashed #000}</style></head><body>
-  <h1>${esc(VENUES[S.vi].name)}</h1><div>End of night · ${prettyNight(D.night)}</div><hr>${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>row(MLONG[k],egp2(D.byMethod[k]/100))).join('')}<hr>${row('Total',egp2(D.taken/100))}${row('Bills',D.bills)}${row('Service',egp2(D.service/100))}${row('VAT',egp2(D.vat/100))}${row('Removed after sending',D.voids.items)}${SH.count!==''?'<hr>'+row('Cash counted',egp2(parseFloat(SH.count)))+row('Difference',egp2(parseFloat(SH.count)-(D.byMethod.cash||0)/100)):''}<hr><div>Printed ${new Date().toLocaleString('en-GB',{timeZone:TZ})}</div></body></html>`);
-  f.contentDocument.close();setTimeout(()=>{try{f.contentWindow.print()}catch(_){}setTimeout(()=>f.remove(),60000)},150)},
+shprint:()=>{const D=SH.data;if(!D)return;const row=(a,b,big)=>`<div class="slip-row${big?' big':''}"><span>${a}</span><b>${b}</b></div>`,m=n=>'EGP '+rcMoney(n);
+  printPaper('End of night',`<div class="rc"><header class="rc-h"><h1 class="rc-name">${esc(VENUES[S.vi].name)}</h1></header><div class="rc-band"><b>End of night</b><span>${esc(prettyNight(D.night))}</span></div><div class="slip">
+  ${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>row(MLONG[k],m(D.byMethod[k]))).join('')||row('No payments','—')}<div class="rc-cut"></div>${row('Total taken',m(D.taken),true)}${row('Bills',D.bills)}${row('Service',m(D.service))}${row('VAT',m(D.vat))}${row('Removed after sending',D.voids.items)}
+  ${SH.count!==''?'<div class="rc-cut"></div>'+row('Cash counted',m(parseFloat(SH.count)*100))+row('Difference',m((parseFloat(SH.count)*100)-(D.byMethod.cash||0)),true):''}<div class="rc-cut"></div><div class="slip-sub">Printed ${esc(new Date().toLocaleString('en-GB',{timeZone:TZ,day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}${ME?.user?.name?' by '+esc(ME.user.name):''}</div></div>
+  <footer class="rc-f"><div class="rc-pw">Powered by ${LOGO}</div></footer></div>`)},
 });
 document.addEventListener('input',e=>{if(e.target.id!=='shcount'||!SH.data)return;SH.count=e.target.value;const cash=SH.data.byMethod.cash||0,el=$('#shdiff');if(!el)return;
   if(SH.count===''){el.className='shdiff';el.textContent=`Should be ${egp2(cash/100)}.`;return}const diff=Math.round(parseFloat(SH.count)*100)-cash;
