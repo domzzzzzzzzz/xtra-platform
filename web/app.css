@@ -937,3 +937,16 @@ body.guestmode:has(.erc){background:#eef1f5}
   .erc-paper{filter:none;max-width:80mm}
 #guest .erc .rc{-webkit-mask:none;mask:none;padding:0}
 }
+
+/* The paper receipt inside a sheet or guest page. */
+.erc-paper.erc-in{max-width:none;margin:0 0 6px}
+.erc-paper.erc-in .rc{background:#fff;color:#12153f;padding:26px 20px;font:14px/1.45 Archivo,system-ui,sans-serif;
+  -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/14px 51% repeat-x,conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/14px 51% repeat-x;
+  mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/14px 51% repeat-x,conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/14px 51% repeat-x}
+.erc-paper.erc-in .rc-band{background:#12153f}
+.erc-paper.erc-in .rc-pw svg{color:#12153f}
+.erc-paper.erc-in .rc-v,.erc-paper.erc-in .rc-tax,.erc-paper.erc-in .rc-meta dt,.erc-paper.erc-in .rc-items small,.erc-paper.erc-in .rc-sum,.erc-paper.erc-in .rc-note,.erc-paper.erc-in .rc-pw{color:#5b6280}
+.erc-paper.erc-in .rc-cut{border-color:#c9cfdb}
+.erc-paper.erc-in .rc-total{border-color:#12153f}
+.sheet .erc-paper.erc-in{background:var(--panel);border-radius:16px;padding:14px;filter:none}
+.sheet .erc-paper.erc-in .rc{box-shadow:0 6px 18px rgba(12,16,51,.12)}

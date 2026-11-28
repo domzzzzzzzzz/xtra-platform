@@ -68,12 +68,12 @@ function rcMarkup(rc,{qr=true}={}){const V=rc.venue,cur='EGP ';
   const contact=[V.address||V.where,V.phone].filter(Boolean).map(esc).join(' · ');
   const tax=[V.taxId&&'Tax reg. no. '+esc(V.taxId),V.crNo&&'CR '+esc(V.crNo)].filter(Boolean).join(' · ');
   const when=rc.closed||rc.printed||rc.opened;
-  const meta=[['Date',when.date],['Time',when.time],rc.table&&['Table',rc.table],rc.party&&['Guests',rc.party],rc.waiter&&['Server',rc.waiter.split(' ')[0]],rc.bookingCode&&['Booking',rc.bookingCode]].filter(Boolean);
-  const sum=[['Subtotal',rc.subtotal],rc.minSpendTopUp&&[`Minimum spend top-up`,rc.minSpendTopUp],rc.service&&[`Service ${rc.serviceRate}%`,rc.service],rc.vat&&[`VAT ${rc.vatRate}%`,rc.vat],rc.depositCredit&&['Deposit paid',-rc.depositCredit]].filter(Boolean);
+  const meta=rc.meta||[['Date',when.date],['Time',when.time],rc.table&&['Table',rc.table],rc.party&&['Guests',rc.party],rc.waiter&&['Server',rc.waiter.split(' ')[0]],rc.bookingCode&&['Booking',rc.bookingCode]].filter(Boolean);
+  const sum=rc.sum||[['Subtotal',rc.subtotal],rc.minSpendTopUp&&[`Minimum spend top-up`,rc.minSpendTopUp],rc.service&&[`Service ${rc.serviceRate}%`,rc.service],rc.vat&&[`VAT ${rc.vatRate}%`,rc.vat],rc.depositCredit&&['Deposit paid',-rc.depositCredit]].filter(Boolean);
   const pays=rc.paid?rc.payments.map(p=>`<div><span>Paid by ${esc(p.method)}${p.label?' · '+esc(p.label):''}</span><span>${rcMoney(p.amount)}</span></div>`).join(''):
     (rc.paidSoFar?`<div><span>Paid so far</span><span>${rcMoney(rc.paidSoFar)}</span></div><div class="due"><span>Left to pay</span><span>${cur}${rcMoney(rc.remaining)}</span></div>`:'');
   return `<div class="rc"><header class="rc-h">${V.logoUrl?`<img class="rc-logo" src="${esc(V.logoUrl)}" alt="${esc(V.name)}">`:`<h1 class="rc-name">${esc(V.name)}</h1>`}${contact?`<div class="rc-v">${contact}</div>`:''}${tax?`<div class="rc-tax">${tax}</div>`:''}</header>
-  <div class="rc-band"><b>${rc.paid?'Receipt':'Bill'}</b><span>${rc.number?'No. '+rcNo(rc.number):'Ref '+esc(rc.ref)}</span></div>
+  <div class="rc-band"><b>${rc.title||(rc.paid?'Receipt':'Bill')}</b><span>${rc.number?'No. '+rcNo(rc.number):(rc.refLabel||'Ref')+' '+esc(rc.ref)}</span></div>
   <dl class="rc-meta">${meta.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
   <div class="rc-cut"></div>
   <ul class="rc-items">${rc.lines.map(l=>`<li><span class="q">${l.qty}×</span><span class="n">${esc(l.name)}${l.extras||l.note?`<small>${esc([l.extras,l.note].filter(Boolean).join(' · '))}</small>`:''}</span><span class="a">${rcMoney(l.total)}</span></li>`).join('')||'<li><span></span><span class="n">No items</span><span></span></li>'}</ul>
@@ -94,4 +94,4 @@ function kitchenSlip(t){const when=new Date(t.sentAt).toLocaleTimeString('en-US'
   <div class="rc-cut"></div><ul>${t.items.map(i=>`<li><span>${i.qty}×</span><span>${esc(i.name)}${i.options?.length?`<small>${esc(i.options.map(o=>o.name).join(', '))}</small>`:''}${i.note?`<em>${esc(i.note)}</em>`:''}</span></li>`).join('')}</ul></div>`}
 
 /* The same paper look on screen (e-receipt page), scoped under .erc. */
-document.head.insertAdjacentHTML('beforeend',`<style>${PAPER_CSS.replace(/(^|\})\s*([^{}]+)\{/g,(m,b,sel)=>`${b}${sel.split(',').map(x=>'.erc '+x.trim()).join(',')}{`)}</style>`);
+document.head.insertAdjacentHTML('beforeend',`<style>${PAPER_CSS.replace(/(^|\})\s*([^{}]+)\{/g,(m,b,sel)=>`${b}${sel.split(',').map(x=>'.erc '+x.trim()+',.erc-in '+x.trim()).join(',')}{`)}</style>`);
