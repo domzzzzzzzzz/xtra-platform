@@ -281,7 +281,7 @@ const LIVE=['request','accepted','confirmed','arrived','seated'];
 const atTable=tid=>S.bookings.filter(b=>b.table===tid&&!b.day&&LIVE.includes(b.status)).sort((a,b)=>LIVE.indexOf(b.status)-LIVE.indexOf(a.status))[0];
 function tstate(t){const b=atTable(t.id);if(!b)return 'free';return {request:'held',accepted:'held',confirmed:'booked',arrived:'arrived',seated:S.orders[b.id]?.bill?'bill':'seated'}[b.status]}
 const STL={free:'Free',held:'Accepted, unpaid',booked:'Booked',arrived:'At the door',seated:'Seated',bill:'Bill asked',request:'In review',accepted:'Accepted',confirmed:'Confirmed',done:'Paid',declined:'Declined',noshow:'No-show',cancelled:'Cancelled'};
-const SFILL={free:'var(--top)',held:'var(--yellow)',booked:'var(--sky)',arrived:'var(--green)',seated:'var(--teal)',bill:'var(--blue)'};
+const SFILL={free:'var(--top)',held:'var(--yellow)',booked:'var(--sky)',arrived:'var(--green)',seated:'var(--teal)',bill:'var(--bill)'};
 const pillFor=st=>{const m={request:'pending',accepted:'held',confirmed:'booked',arrived:'arrived',seated:'seated',done:'done',declined:'declined',noshow:'declined',cancelled:'declined'};return `<span class="pill p-${m[st]||st}">${STL[st]}</span>`};
 function subtotal(b){const o=S.orders[b.id];if(!o)return 0;if(o.srv)return P2E(o.srv.subtotal);return (o.rows||[]).reduce((s,r)=>s+r.unit*r.qty,0)}
 /* The bill comes from the server (it applies min spend, service, VAT and the deposit). */
@@ -359,7 +359,7 @@ function drawLayout({portrait=false,edit=false}={}){
   TT.forEach(t=>{const st=edit?'free':tstate(t),b=edit?null:atTable(t.id),[cx,cy]=P(t.x,t.y),rot=(t.rot+(portrait?90:0))%360;
     const occ=['seated','bill','arrived'].includes(st)&&b?Math.min(t.seats,st==='arrived'?b.arrivedN||b.party:Math.max(b.arrivedN,b.party)):0;
     const EZ=edit&&V().ev?tz(V().ev,areaOf(t)):null,f=furn(t,EZ?EZ.color:SFILL[st],!!EZ||st!=='free',occ);
-    const tc=EZ?EZ.ink:st==='free'?'var(--ink)':st==='bill'?'var(--blueink)':'var(--chipink)';
+    const tc=EZ?EZ.ink:st==='free'?'var(--ink)':st==='bill'?'var(--billink)':st==='seated'?'var(--seatink)':'var(--chipink)';
     const nm=edit?t.seats+' seats':b?first(b):t.seats+' seats';
     const fs1=portrait?21:18,fs2=portrait?14:12.5;
     const half=(rot%180?f.bw:f.bh)/2,off=f.cy*(rot===0?1:rot===180?-1:0),tag=edit?null:tableTag(st,b),dim=filt&&!tableHit(t);
@@ -723,8 +723,7 @@ function openSheet(d,refresh){
     if(wait.length)body+=`<h3 style="margin:24px 0 4px">Or give it to a booking</h3><div class="list">${wait.map(x=>`<button class="row" data-a="give" data-v="${x.id}:${t.id}"><span class="t">${t12(x.time).split(NB)[0]}</span><span><span class="n">${esc(G(x.gid).name)}</span><span class="s">${gN(x.party)} · ${esc(AR(x.area).name)}${x.party>t.seats?' · bigger than this table':''}</span></span>${pillFor(x.status)}</button>`).join('')}</div>`;}
   if(d.k==='booking'){const b=B(d.id);title=esc(G(b.gid).name);body=bookingBody(b)}
   if(d.k==='bill'){const b=B(d.id),bl=bill(b),o=S.orders[b.id]||newOrder();title=`Bill · Table ${esc(TN(b.table))}`;
-    body=`<p class="mute" style="margin:0 0 12px">${esc(G(b.gid).name)} · ${gN(b.party)} · ${b.code}</p>${o.rows.map(r=>`<div class="sum"><span>${r.qty} × ${esc(r.name)}${r.opts.length?` <small class="mute">${esc(optTxt(r.opts))}</small>`:''}</span><span class="num">${egp(r.unit*r.qty)}</span></div>`).join('')}
-    <div style="border-top:1px solid var(--line);margin:8px 0"></div><div class="sum"><span>Subtotal</span><span class="num">${egp(bl.sub)}</span></div>${bl.top?`<div class="sum"><span>Minimum spend top-up</span><span class="num">${egp(bl.top)}</span></div>`:''}<div class="sum"><span>Service 12%</span><span class="num">${egp(bl.svc)}</span></div><div class="sum"><span>VAT 14%</span><span class="num">${egp(bl.vat)}</span></div>${bl.dep?`<div class="sum neg"><span>Deposit paid (${esc(b.depVia)})</span><span class="num">−${egp(bl.dep)}</span></div>`:''}<div class="sum tot"><span>To pay</span><span class="num">${egp(bl.total)}</span></div>
+    body=`<div class="erc-paper erc-in">${rcMarkup(billRc(b,o,bl),{qr:false})}</div>
     ${bl.top?`<p class="sent">The table is ${egp(bl.top)} under the ${egp(bl.min)} minimum. Add more to the order or charge the top-up.</p>`:''}
     ${payBox(b,o,bl)}`;}
   if(d.k==='paid'){title='Paid';
@@ -1542,9 +1541,16 @@ function findSeat(p){if(!p.map)return '';
   const map=SM.frame(key,ev,{mode:'route',target,route:R?.points,zoneOf,focus:R?.points,label:'Map with the way to your place'});
   return `<div class="findseat"><div class="fsh"><b>Find your ${p.type==='ticket'&&p.zoneKind==='standing'?'zone':p.type==='ticket'&&p.zoneKind==='seated'?'seat':'table'}</b><span>Follow the blue line from the entrance</span></div>${map}<ol class="fsteps">${SM.steps(R,what).map(x=>`<li><span>${x}</span></li>`).join('')}</ol></div>`}
 const areas2=ev=>(ev.tz||[]).map(z=>({id:z.id,name:z.name}));
+/* A ticket order as a receipt: one line per ticket type or seat, the promo, the booking fee and its VAT. */
+function ticketRc(o,e){const T=o.totals,d=new Date(o.paidAt||Date.now()),V=e?.venue||{};
+  const by={};(o.lines||[]).forEach(l=>{const k=(l.place||l.zone)+'|'+l.unitPrice;(by[k]=by[k]||{qty:0,name:l.place||l.zone,extras:'',note:'',total:0}).qty+=l.qty;by[k].total+=l.qty*l.unitPrice});
+  return {venue:{name:V.name||'XTRA',logoUrl:V.logoUrl,address:V.address,where:V.where,phone:V.phone,footer:'See you at the door'},paid:true,title:'Receipt',ref:o.code,refLabel:'Order',
+    meta:[['Date',d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:TZ})],['Time',d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:TZ})],e&&['Event',e.name],['Tickets',o.tickets.length]].filter(Boolean),
+    lines:Object.values(by),sum:[['Tickets',T.tickets],T.discount&&[`Promo ${o.promo||''}`.trim(),-T.discount],T.fee&&[`Booking fee ${T.feePercent}%`,T.fee],T.feeVat&&[`VAT on fee ${T.vatPercent}%`,T.feeVat]].filter(Boolean),
+    total:T.total,payments:T.total?[{method:'online',label:'',amount:T.total}]:[{method:'promo code (free)',label:'',amount:0}]}}
 function orderScreen(o){const e=PEV[o.eventId],P=o.status;
   const head2=e?`${poster(e)}<div class="gbody" style="padding-bottom:0"><h2 style="font-size:22px">${esc(e.name)}</h2><p style="margin:0;color:#5b6280">${esc(e.night.replace('Tonight · ',''))} · doors ${e.doors} · ${esc(e.venue.name)}</p></div>`:'';
-  const body=P==='paid'?`<div class="gbody"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:20px">Your tickets</h3><span class="pill p-arrived">Paid</span></div>${o.tickets.map(t=>`<a class="tkrow" href="${esc(t.url)}" style="color:inherit;text-decoration:none"><div><b>${esc(t.name)}</b><br><span style="font-size:13px;color:#5b6280">Open ticket and QR</span></div><span>›</span></a>`).join('')}<div class="amount" style="font-size:14px"><div class="sum"><span>Tickets</span><span class="num">${egp2(o.totals.tickets/100)}</span></div>${o.totals.discount?`<div class="sum"><span>Promo ${esc(o.promo||'')}</span><span class="num">−${egp2(o.totals.discount/100)}</span></div>`:''}<div class="sum"><span>Fees and VAT</span><span class="num">${egp2((o.totals.fee+o.totals.feeVat)/100)}</span></div><div class="sum"><b>Total</b><b class="num">${egp2(o.totals.total/100)}</b></div></div><p style="margin:0;font-size:13px;color:#5b6280">Order ${o.code}. Every guest also got their own ticket by WhatsApp and email.</p></div>`
+  const body=P==='paid'?`<div class="gbody"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:20px">Your tickets</h3><span class="pill p-arrived">Paid</span></div>${o.tickets.map(t=>`<a class="tkrow" href="${esc(t.url)}" style="color:inherit;text-decoration:none"><div><b>${esc(t.name)}</b><br><span style="font-size:13px;color:#5b6280">Open ticket and QR</span></div><span>›</span></a>`).join('')}<div class="erc-paper erc-in">${rcMarkup(ticketRc(o,e),{qr:false})}</div><p style="margin:0;font-size:13px;color:#5b6280">Every guest also got their own ticket by WhatsApp and email.</p></div>`
     :P==='held'?`<div class="gdone"><h2 style="font-size:22px">Waiting for payment</h2><p style="margin:0;color:#5b6280">Your tickets are held for ${mmss(o.secondsLeft)}. This page updates by itself.</p></div>`
     :`<div class="gdone"><h2 style="font-size:22px">${P==='expired'?'Time ran out':'Order '+esc(P)}</h2><p style="margin:0;color:#5b6280">These tickets were released and you were not charged.</p>${e?`<a class="gbtn" href="/e/${o.eventId}" style="text-decoration:none;text-align:center">Back to the event</a>`:''}</div>`;
   return head2+body}
@@ -1946,6 +1952,13 @@ function splitAmt(o,left){const sp=S.split;if(!sp||sp.tab!==o?.tabId)return left
   if(sp.mode==='even'){const share=Math.round(tot/sp.n),last=(sp.done||0)>=sp.n-1;return last||share>left||left-share<sp.n?left:share}
   const sub=o.srv?.subtotal||1,sel=o.rows.reduce((s,r,i)=>s+(sp.sel[i]||0)*Math.round(r.unit*100),0);
   return Math.min(left,Math.round(sel/sub*tot))}
+/* The bill on screen, drawn exactly like the paper one. */
+function billRc(b,o,bl){const VV=VENUES[S.vi],r=VV.raw?.settings?.receipt||{},d=new Date(),x=o.srv,P=v=>Math.round(v*100);
+  return {venue:{name:VV.name,logoUrl:CFG().logo,address:VV.raw?.address,where:VV.where,phone:VV.raw?.phone,taxId:r.taxId,crNo:r.crNo,footer:r.footer},paid:false,ref:b.code,
+    meta:[['Table',TN(b.table)],['Guests',b.party],['Guest',G(b.gid).name.split(' ')[0]],['Time',d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:TZ})]],
+    lines:o.rows.map(r=>({qty:r.qty,name:r.name,extras:optTxt(r.opts),note:r.note,total:P(r.unit*r.qty)})),
+    serviceRate:(CFG().serviceBps??1200)/100,vatRate:(CFG().vatBps??1400)/100,subtotal:x?x.subtotal:P(bl.sub),minSpendTopUp:x?x.minSpendTopUp:P(bl.top),service:x?x.service:P(bl.svc),vat:x?x.vat:P(bl.vat),depositCredit:x?x.depositCredit:P(bl.dep),
+    total:x?x.total:P(bl.total),paidSoFar:x?x.paid||0:0,remaining:x?x.remaining:P(bl.total),payments:[]}}
 function payBox(b,o,bl){
   const left=o.srv?o.srv.remaining:Math.round(bl.total*100),pays=o.pays||[];
   if(!S.split||S.split.tab!==o.tabId)S.split={tab:o.tabId,mode:'all',n:2,sel:{},amt:null,done:0};const sp=S.split,amt=Math.min(left,splitAmt(o,left));

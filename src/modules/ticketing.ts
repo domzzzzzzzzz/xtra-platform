@@ -577,7 +577,7 @@ async function publicOrder(o: typeof schema.ticketOrders.$inferSelect) {
       .map((t) => ({ name: `${t.firstName} ${t.lastName}`.trim(), label: t.kind === 'table' ? placeOf('table', '', t.seat) : placeOf(t.kind, t.zone, t.seat), url: `${config.publicAppUrl}/t/${t.qrToken}` }))
     : [];
   return {
-    code: o.code, status: o.status, eventId: o.eventId, holdExpiresAt: o.holdExpiresAt,
+    code: o.code, status: o.status, eventId: o.eventId, holdExpiresAt: o.holdExpiresAt, paidAt: o.paidAt,
     secondsLeft: o.status === 'held' ? Math.max(0, Math.floor((o.holdExpiresAt.getTime() - Date.now()) / 1000)) : 0,
     lines, promo,
     totals: { tickets: o.subtotal, discount: o.discount, fee: o.fee, feeVat: o.feeVat, total: o.total, feePercent: o.feeBps / 100, vatPercent: o.feeVatBps / 100 },
