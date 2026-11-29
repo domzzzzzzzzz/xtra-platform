@@ -739,7 +739,7 @@ function openSheet(d,refresh){
     ${hist.length?`<h3 style="margin-top:16px">Bookings</h3>${hist.map(b=>`<div class="conn"><span>${dayStr(b.day)} · ${t12(b.time)} · ${gN(b.party)}</span>${pillFor(b.status)}</div>`).join('')}`:''}`}
   if(d.k==='scan'){title='Scan pass';body=d.res?scanResult(d.res):`<video class="cam" id="cam" playsinline muted></video><p class="mute" style="text-align:center;margin:8px 0" id="camhint">Hold the QR inside the frame</p><form id="scanform" class="scanin"><input class="search" style="margin:0" id="scancode" placeholder="Or paste the pass link" autocomplete="off"><button class="btn sm" type="submit">Check</button></form>`;if(!d.res&&!refresh)setTimeout(startCam,60)}
   if(d.k==='more'){title='More';body=`<div class="stack" style="margin-top:0">${ROLE==='manager'?NAV.filter(n=>MORE.includes(n[0])&&CAN(n[2])).map(([k,l])=>`<button class="btn ghost wide" style="justify-content:flex-start" data-a="go" data-v="${k}">${ic(k)}${l}</button>`).join(''):''}<div style="margin-top:12px">${whoBox()}</div></div>`}
-  if(d.k==='venue'){title='Your venues';body=`<p class="mute" style="margin:0 0 12px">One XTRA account, many venues. Each has its own floor map, slots, staff and booking link.</p><div class="stack" style="margin-top:0">${ME.venues.map((v,i)=>`<button class="btn ${i===S.vi?'':'ghost'} wide" style="justify-content:space-between" data-a="setvenue" data-v="${i}"><span>${esc(v.name)}</span><span style="font-weight:400;opacity:.8">${esc(ME.user.isSuperAdmin?(v.active===false?'Paused':''):v.roleName||ROLE_NAME[v.role]||'')}</span></button>`).join('')}</div>
+  if(d.k==='venue'){title='Your venues';body=`<p class="mute" style="margin:0 0 12px">One XTRA account, many venues. Each has its own floor map, slots, staff and booking link.</p><div class="stack" style="margin-top:0">${ME.venues.map((v,i)=>`<button class="btn ${i===S.vi?'':'ghost'} wide" style="justify-content:space-between" data-a="setvenue" data-v="${i}"><span>${esc(v.name)}</span><span style="font-weight:400;opacity:.8">${esc(ME.user.isSuperAdmin?(v.active===false?'Paused':''):v.roleName||ROLE_NAME[v.role]||'')}</span></button>`).join('')}</div>${repMulti()&&CAN("reports")?`<button class="btn ghost wide" style="margin-top:12px" data-a="repall">${ic('reports')}Compare all venues</button>`:''}
     ${ME.user.isSuperAdmin?`<button class="btn ghost wide" style="margin-top:16px" data-a="go" data-v="admin">${ic('admin')}New venue, roles and accounts in XTRA admin</button>`:''}`}
   if(!title){const r=orderSheet(d)||shiftSheet(d)||prSheet(d);if(r){title=r[0];body=r[1]}}
   if(!title){const r=growthSheet(d);if(r){title=r[0];body=r[1]}}
@@ -1701,8 +1701,12 @@ loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep)await afterLoad()}
   document.addEventListener('touchend',()=>{if(!start)return;const z=start.z;start=null;if(z==null)return;S.evp.zoom=z<1.05?'fit':Math.round(Math.min(3,z)*4)/4;render()});
 })();
 
-/* ================= reports ================= */
-const REP={range:'30',from:null,to:null,data:{},busy:false,hover:null};
+/* ================= reports =================
+   One venue: a section bar (Overview, Sales, Bookings, Events, Guests).
+   All venues: every branch this person runs, side by side.
+   Another screen can add a section with REP_SECS.push([key, label, show(), render(r)]):
+   render gets the /reports response and returns the section's HTML. */
+const REP={range:'30',from:null,to:null,data:{},all:{},busy:false,sec:'overview',scope:'venue'};
 const REP_PRESETS=[['today','Today'],['yesterday','Yesterday'],['7','7 days'],['30','30 days'],['month','This month'],['lastmonth','Last month'],['custom','Custom']];
 const repRange=k=>{const to=nightYmd(),d=n=>addDays(to,-n);
   if(k==='custom'&&REP.from&&REP.to)return REP.from<=REP.to?[REP.from,REP.to]:[REP.to,REP.from];
@@ -1710,13 +1714,23 @@ const repRange=k=>{const to=nightYmd(),d=n=>addDays(to,-n);
   if(k==='month')return [to.slice(0,8)+'01',to];
   if(k==='lastmonth'){const t=new Date(to.slice(0,8)+'01T12:00:00Z');t.setUTCDate(0);const e=t.toISOString().slice(0,10);return [e.slice(0,8)+'01',e]}
   return [d((+k||30)-1),to]};
+/* Venues where this person may open Reports. More than one: the All venues view appears. */
+const repVenues=()=>(ME?.venues||[]).filter(v=>(v.perms||[]).includes('reports'));
+const repMulti=()=>repVenues().length>1;
 function repLoad(){const [f,t]=repRange(REP.range),key=VENUES[S.vi].id+f+t;if(REP.data[key]||REP.busy)return REP.data[key];REP.busy=true;
   GET(vurl(`/reports?from=${f}&to=${t}`)).then(r=>{REP.data[key]=r}).catch(e=>toast(e.message)).finally(()=>{REP.busy=false;if(VIEW==='reports')render()});return null}
+function repLoadAll(){const [f,t]=repRange(REP.range),key=f+t;if(REP.all[key]||REP.busy)return REP.all[key];REP.busy=true;
+  GET(`/reports/venues?from=${f}&to=${t}`).then(r=>{REP.all[key]=r}).catch(e=>toast(e.message)).finally(()=>{REP.busy=false;if(VIEW==='reports')render()});return null}
 const P2=v=>egp(v/100),rpct=(a,b)=>b?Math.round(a/b*100):0;
-const METHOD={card:'Card machine',cash:'Cash',instapay:'InstaPay',wallet:'Mobile wallet',paymob:'Paid online',free:'Free',other:'Other'};
+const METHOD={card:'Card machine',cash:'Cash',instapay:'InstaPay',wallet:'Mobile wallet',paymob:'Paid online',free:'Free',mixed:'Split payment',other:'Other'};
+const SOURCE={online:'Booking link',instagram:'Instagram',whatsapp:'WhatsApp',promoter:'Promoters',phone:'Phone',walkin:'Walk-in',staff:'Added by staff',google:'Google'};
+const srcName=s=>SOURCE[s]||(s?s[0].toUpperCase()+s.slice(1):'Other');
 const rdate=(s,y)=>{const p=dparts(s);return `${p[1]} ${p[2]}${y?' '+s.slice(0,4):''}`};
 const rspan=(f,t)=>f===t?rdate(f,true):`${rdate(f,f.slice(0,4)!==t.slice(0,4))} – ${rdate(t,true)}`;
-/* Short money for axes: EGP 12.5k, EGP 1.2M. */
+const WD=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],WDL=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const h12=h=>`${h%12||12} ${h%24<12?'AM':'PM'}`;
+const pl=(n,w)=>`${n.toLocaleString('en-US')} ${w}${n===1?'':'s'}`;
+/* Short money for axes: 12.5k, 1.2M. */
 const kEgp=v=>{const x=v/100;return x>=1e6?`${+(x/1e6).toFixed(1)}M`:x>=1e3?`${+(x/1e3).toFixed(x>=1e4?0:1)}k`:String(Math.round(x))};
 /* "▲ 12%" against the range before. down=true when lower is better (no-shows). */
 function delta(now,before,{down=false,pts=false}={}){
@@ -1726,80 +1740,201 @@ function delta(now,before,{down=false,pts=false}={}){
   const ch=pts?Math.round((now-before)*10)/10:Math.round((now-before)/before*100);
   if(!ch)return '<span class="dl flat">Same as before</span>';
   const good=down?ch<0:ch>0;
-  return `<span class="dl ${good?'up':'down'}" title="Before: ${pts?before+'%':''}">${ch>0?'▲':'▼'} ${Math.abs(ch)}${pts?' pts':'%'}</span>`}
-/* Bars per night, or per week when the range is long. */
-function repBuckets(days){if(days.length<=62)return days.map(d=>({...d,label:rdate(d.day),from:d.day,to:d.day}));
-  const out=[];for(let i=0;i<days.length;i+=7){const w=days.slice(i,i+7);out.push({from:w[0].day,to:w.at(-1).day,label:`${rdate(w[0].day)} – ${rdate(w.at(-1).day)}`,tables:w.reduce((s,d)=>s+d.tables,0),tickets:w.reduce((s,d)=>s+d.tickets,0),bookings:w.reduce((s,d)=>s+d.bookings,0),noShows:w.reduce((s,d)=>s+d.noShows,0)})}return out}
-function repChart(days,showT){
-  const B=repBuckets(days),W=innerWidth<640?360:760,H=innerWidth<640?170:200,L=40,n=B.length,top=Math.max(1,...B.map(d=>d.tables+(showT?d.tickets:0)));
-  const step=(()=>{const raw=top/3,m=10**Math.floor(Math.log10(raw)),k=[1,2,2.5,5,10].find(k=>k*m>=raw);return k*m})(),mx=step*Math.ceil(top/step);
+  return `<span class="dl ${good?'up':'down'}">${ch>0?'▲':'▼'} ${Math.abs(ch)}${pts?' pts':'%'}</span>`}
+/* A small trend line, no axes. */
+function spark(vals,{w=120,h=34}={}){if(vals.length<2||!vals.some(v=>v))return '';const mx=Math.max(...vals)||1,st=w/(vals.length-1);
+  const pts=vals.map((v,i)=>`${(i*st).toFixed(1)},${(h-2-v/mx*(h-4)).toFixed(1)}`);
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="M0,${h} L${pts.join(' L')} L${w},${h}Z" class="sa"/><polyline points="${pts.join(' ')}" class="sl"/></svg>`}
+/* Nights grouped into weeks when the range is long. */
+function repBuckets(days,keys){if(days.length<=62)return days.map(d=>({...d,label:rdate(d.day),from:d.day,to:d.day}));
+  const out=[];for(let i=0;i<days.length;i+=7){const w=days.slice(i,i+7),b={from:w[0].day,to:w.at(-1).day,label:`${rdate(w[0].day)} – ${rdate(w.at(-1).day)}`};keys.forEach(k=>b[k]=w.reduce((s,d)=>s+(d[k]||0),0));out.push(b)}return out}
+const niceStep=top=>{const raw=top/3,m=10**Math.floor(Math.log10(raw||1)),k=[1,2,2.5,5,10].find(k=>k*m>=raw);return k*m};
+/* Bars per night (stacked series) with an optional dashed line for the range before.
+   series: [{get, fill, label}], prev: values per bucket, fmt: axis/tooltip format. Each bar carries its own tooltip. */
+function repChart({B,series,prev,fmt=kEgp,full=P2,tip,aria}){
+  const W=innerWidth<640?360:760,H=innerWidth<640?170:210,L=40,n=B.length,tot=d=>series.reduce((s,x)=>s+x.get(d),0);
+  const top=Math.max(1,...B.map(tot),...(prev||[]));
+  const step=niceStep(top),mx=step*Math.ceil(top/step);
   const bw=(W-L)/n,gap=Math.min(6,bw*.3),w=Math.max(1,bw-gap),lab=n<=10&&W>400?1:Math.ceil(n/(W>400?8:5)),r=Math.min(4,w/2);
   const y=v=>H-v/mx*H;
   const bar=(x,y0,y1,fill,round)=>{const h=y0-y1;if(h<=0)return '';if(!round||h<r)return `<rect x="${x}" y="${y1}" width="${w}" height="${h}" fill="${fill}"/>`;
     return `<path d="M${x},${y0}V${y1+r}Q${x},${y1} ${x+r},${y1}H${x+w-r}Q${x+w},${y1} ${x+w},${y1+r}V${y0}Z" fill="${fill}"/>`};
-  let grid='';for(let v=0;v<=mx;v+=step)grid+=`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="gl${v?'':' base'}"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="ax">${v?kEgp(v):'0'}</text>`;
-  const bars=B.map((d,i)=>{const x=L+i*bw+gap/2,t1=y(d.tables),hasT=showT&&d.tickets>0,t2=y(d.tables+(showT?d.tickets:0));
-    return `<g class="rb" data-i="${i}">${bar(x,H,t1,'var(--c1)',!hasT)}${hasT?bar(x,t1-(d.tables?2:0),t2,'var(--c2)',true):''}<rect x="${L+i*bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>${i%lab===0?`<text x="${x+w/2}" y="${H+18}" text-anchor="middle" class="ax">${esc(n>62?rdate(d.from):String(dparts(d.from)[1]))}</text>`:''}</g>`}).join('');
-  return `<div class="rchart" data-n="${n}"><svg viewBox="0 0 ${W} ${H+26}" role="img" aria-label="Money in per ${days.length>62?'week':'night'}">${grid}${bars}</svg><div class="rtip" hidden></div></div>`}
-function repTip(e){const c=e.target.closest?.('.rchart');if(!c)return;const tip=c.querySelector('.rtip'),g=e.target.closest('.rb');
-  c.querySelectorAll('.rb.on').forEach(x=>x!==g&&x.classList.remove('on'));if(!g){tip.hidden=true;return}g.classList.add('on');
-  const [f,t]=repRange(REP.range),r=REP.data[VENUES[S.vi].id+f+t];if(!r)return;const d=repBuckets(r.days)[+g.dataset.i],showT=HAS('ticketing');
-  tip.innerHTML=`<b>${esc(d.label)}</b><div><i style="background:var(--c1)"></i>Tables and bar<span class="num">${P2(d.tables)}</span></div>${showT?`<div><i style="background:var(--c2)"></i>Tickets<span class="num">${P2(d.tickets)}</span></div>`:''}${HAS('reservations')?`<div class="mute">${d.bookings} booking${d.bookings===1?'':'s'}${d.noShows?` · ${d.noShows} no-show${d.noShows===1?'':'s'}`:''}</div>`:''}`;
-  tip.hidden=false;const box=c.getBoundingClientRect(),gb=g.getBoundingClientRect(),x=gb.left-box.left+gb.width/2;
-  tip.style.left=Math.max(8,Math.min(box.width-tip.offsetWidth-8,x-tip.offsetWidth/2))+'px'}
+  let grid='';for(let v=0;v<=mx;v+=step)grid+=`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="gl${v?'':' base'}"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="ax">${v?fmt(v):'0'}</text>`;
+  const bars=B.map((d,i)=>{const x=L+i*bw+gap/2;let acc=0,parts='';const vis=series.filter(s=>s.get(d)>0);
+    vis.forEach((s,j)=>{const y0=y(acc);acc+=s.get(d);parts+=bar(x,y0-(j?2:0),y(acc),s.fill,j===vis.length-1)});
+    const t=tip?tip(d,i):`<b>${esc(d.label)}</b>${series.map(s=>`<div><i style="background:${s.fill}"></i>${s.label}<span class="num">${full(s.get(d))}</span></div>`).join('')}${prev?`<div class="mute"><i class="dash"></i>Before<span class="num">${full(prev[i]||0)}</span></div>`:''}`;
+    return `<g class="rb" tabindex="-1" data-tip="${esc(t)}">${parts}<rect x="${L+i*bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>${i%lab===0?`<text x="${x+w/2}" y="${H+18}" text-anchor="middle" class="ax">${esc(n>62?rdate(d.from):String(dparts(d.from)[1]))}</text>`:''}</g>`}).join('');
+  const line=prev&&prev.some(v=>v)?`<polyline class="rprev" points="${prev.slice(0,n).map((v,i)=>`${(L+i*bw+bw/2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`:'';
+  return `<div class="rchart"><svg viewBox="0 0 ${W} ${H+26}" role="img" aria-label="${esc(aria||'Chart')}">${grid}${bars}${line}</svg><div class="rtip" hidden></div></div>`}
+function repTip(e){const c=e.target.closest?.('.rchart');if(!c)return;const tip=c.querySelector('.rtip'),g=e.target.closest('[data-tip]');
+  c.querySelectorAll('.on[data-tip]').forEach(x=>x!==g&&x.classList.remove('on'));if(!g){tip.hidden=true;return}g.classList.add('on');
+  tip.innerHTML=g.getAttribute('data-tip');tip.hidden=false;const box=c.getBoundingClientRect(),gb=g.getBoundingClientRect(),x=gb.left-box.left+gb.width/2;
+  tip.style.left=Math.max(8,Math.min(box.width-tip.offsetWidth-8,x-tip.offsetWidth/2))+'px';tip.style.top=(gb.top-box.top-6)+'px'}
 document.addEventListener('mouseover',repTip);document.addEventListener('focusin',repTip);
-document.addEventListener('mouseout',e=>{const c=e.target.closest?.('.rchart');if(c&&!c.contains(e.relatedTarget)){c.querySelector('.rtip').hidden=true;c.querySelectorAll('.rb.on').forEach(x=>x.classList.remove('on'))}});
-function repCsv(r){const q=v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v,M=r.money,B=r.bookings,T=r.tickets,e=v=>(v/100).toFixed(2);
-  const rows=[[`${VENUES[S.vi].name} report`,`${r.from} to ${r.to}`],[],['Summary','This range','Before'],
-    ['Money in (EGP)',e(M.total),e(r.previous.total)],['Tables and bar (EGP)',e(M.tables),e(r.previous.tables)],['Bills',M.bills,r.previous.bills],['Average bill (EGP)',e(M.avgBill),e(r.previous.avgBill)],
-    ['Service (EGP)',e(M.service)],['VAT on bills (EGP)',e(M.vat)],['Tickets after promos (EGP)',e(M.tickets),e(r.previous.tickets)],['Tickets sold',T.sold,r.previous.ticketsSold],['Invited guests',T.invited],
-    ['Promo discounts (EGP)',e(M.ticketDiscounts)],['Booking fees paid by guests (EGP)',e(M.bookingFees)],['Deposits paid (EGP)',e(M.deposits),e(r.previous.deposits)],['Refunds (EGP)',e(M.refunds||0)],
-    ['Booking requests',B.requests],['Confirmed bookings',B.confirmed,r.previous.confirmed],['Came',B.showed,r.previous.showed],['No-shows',B.noShows,r.previous.noShows],['Guests served',B.covers,r.previous.covers],[],
-    ['Payment method','Bills','EGP'],...M.byMethod.map(m=>[METHOD[m.method]||m.method,m.bills,e(m.total)]),[],
-    ['Night','Tables (EGP)','Tickets (EGP)','Bookings','No-shows'],...r.days.map(d=>[d.day,e(d.tables),e(d.tickets),d.bookings,d.noShows]),[],
-    ['Event','Night','Sold','Invited','Capacity','Came','After promos (EGP)'],...r.events.map(x=>[x.title,x.day,x.sold,x.invited,x.capacity,x.checkedIn,e(x.net)])];
-  const url=URL.createObjectURL(new Blob(['﻿'+rows.map(x=>x.map(q).join(',')).join('\n')],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download=`${VENUES[S.vi].slug}-report-${r.from}-to-${r.to}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function repTools(){const [f,t]=repRange(REP.range),today=nightYmd();
-  return `<div class="rtools"><div class="seg">${REP_PRESETS.map(([k,l])=>`<button class="${REP.range===k?'on':''}" data-a="reprange" data-v="${k}" aria-pressed="${REP.range===k}">${l}</button>`).join('')}</div>
-  <div class="rdates"><label>From<input type="date" id="repfrom" value="${f}" max="${today}"></label><span aria-hidden="true">→</span><label>To<input type="date" id="repto" value="${t}" max="${today}"></label></div></div>`}
-function vReports(){const r=repLoad(),[f,t]=repRange(REP.range);
-  const right=`<div class="rbtns"><button class="btn ghost sm" data-a="repcsv" ${r?'':'disabled'}>Download CSV</button><button class="btn ghost sm" data-a="repprint" ${r?'':'disabled'}>Print or PDF</button></div>`;
-  const top=head('Reports',`${esc(rspan(f,t))}${r?` <span class="rvs">compared with ${esc(rspan(r.previous.from,r.previous.to))}</span>`:''}`,right)+repTools();
-  if(!r)return top+'<div class="loading">Loading…</div>';
-  const M=r.money,B=r.bookings,T=r.tickets,PV=r.previous,showT=HAS('ticketing'),showR=HAS('reservations'),showO=HAS('ordering');
-  const kpi=(v,l,sub,d)=>`<div class="rkpi"><span>${l}</span><b class="num">${v}</b><div>${d||''}${sub?`<small>${sub}</small>`:''}</div></div>`;
-  const pl=(n,w)=>`${n.toLocaleString('en-US')} ${w}${n===1?'':'s'}`;
-  const share=M.total?M.tables/M.total*100:0;
-  const hero=`<div class="rhero"><div class="rmain"><span>Money in</span><b class="num">${P2(M.total)}</b><div>${delta(M.total,PV.total)}<small>before ${P2(PV.total)}</small></div>
-    ${showT&&showO&&M.total?`<div class="rsplit" role="img" aria-label="Tables and bar ${Math.round(share)}%, tickets ${100-Math.round(share)}%"><i style="width:${share}%;background:var(--c1)"></i><i style="width:${100-share}%;background:var(--c2)"></i></div><div class="rleg"><span><i style="background:var(--c1)"></i>Tables and bar ${Math.round(share)}%</span><span><i style="background:var(--c2)"></i>Tickets ${100-Math.round(share)}%</span></div>`:''}</div>
-    <div class="rkpis">${showO?kpi(P2(M.tables),'Tables and bar',`${pl(M.bills,'bill')} · avg ${P2(M.avgBill)}`,delta(M.tables,PV.tables)):''}${showT?kpi(P2(M.tickets),'Tickets, after promos',`${pl(T.sold,'ticket')}${T.invited?` · ${T.invited} invited`:''}`,delta(M.tickets,PV.tickets)):''}${showR?kpi(P2(M.deposits),'Deposits paid',pl(M.depositCount,'deposit'),delta(M.deposits,PV.deposits)):''}${kpi(B.covers.toLocaleString('en-US'),'Guests served','bookings and walk-ins',delta(B.covers,PV.covers))}</div></div>`;
-  const chart=`<section class="rcard"><div class="rch"><div><h3>Money in, per ${r.days.length>62?'week':'night'}</h3><p>Hover a bar for the details. A night runs until 6 AM.</p></div>${showT?`<div class="rleg"><span><i style="background:var(--c1)"></i>Tables and bar</span><span><i style="background:var(--c2)"></i>Tickets</span></div>`:''}</div>${M.total?repChart(r.days,showT):'<div class="empty">No money came in during these dates.</div>'}</section>`;
+document.addEventListener('mouseout',e=>{const c=e.target.closest?.('.rchart');if(c&&!c.contains(e.relatedTarget)){c.querySelector('.rtip').hidden=true;c.querySelectorAll('.on[data-tip]').forEach(x=>x.classList.remove('on'))}});
+
+/* ---------- pieces ---------- */
+const rkpi=(l,v,{d='',sub='',sp=''}={})=>`<div class="rkpi"><span>${l}</span><b class="num">${v}</b><div class="rkd">${d}${sub?`<small>${sub}</small>`:''}</div>${sp}</div>`;
+const rcard=(title,body,{sub='',right='',cls=''}={})=>`<section class="rcard ${cls}"><div class="rch"><div><h3>${title}</h3>${sub?`<p>${sub}</p>`:''}</div>${right}</div>${body}</section>`;
+const rbarList=(rows,{max}={})=>{const m=max||Math.max(1,...rows.map(r=>r.v));return `<div class="rbars">${rows.map(r=>`<div class="rbar"><div><span>${r.l}</span><b class="num">${r.f??r.v}</b></div><div class="rtrack"><i style="width:${r.v/m*100}%"></i></div>${r.s?`<small>${r.s}</small>`:''}</div>`).join('')}</div>`};
+const rempty=t=>`<div class="empty">${t}</div>`;
+const rleg=items=>`<div class="rleg">${items.map(([l,c,dash])=>`<span><i class="${dash?'dash':''}" style="${dash?'':`background:${c}`}"></i>${l}</span>`).join('')}</div>`;
+const nightTot=d=>d.tables+d.tickets;
+/* Average money for each night of the week. */
+function weekAvg(days,get=nightTot){const s=[0,0,0,0,0,0,0],c=[0,0,0,0,0,0,0];days.forEach(d=>{const k=(new Date(d.day+'T12:00:00Z').getUTCDay()+6)%7;s[k]+=get(d);c[k]++});return s.map((v,i)=>c[i]?v/c[i]:0)}
+function weekCard(days){const avg=weekAvg(days),am=Math.max(1,...avg),best=avg.indexOf(Math.max(...avg));
+  return rcard('Busiest nights',`<div class="rweek">${WD.map((l,i)=>`<div class="${i===best?'best':''}" title="${WDL[i]}: ${P2(avg[i])} on average"><b class="num">${avg[i]?kEgp(avg[i]):'–'}</b><span><i style="height:${avg[i]/am*100}%"></i></span><small>${l}</small></div>`).join('')}</div>`,{sub:'Average money in for each night of the week.'})}
+
+/* ---------- one venue: sections ---------- */
+function secOverview(r){const M=r.money,B=r.bookings,T=r.tickets,PV=r.previous,showT=HAS('ticketing'),showR=HAS('reservations'),showO=HAS('ordering');
+  const share=M.total?M.tables/M.total*100:0,perGuest=B.covers?Math.round(M.tables/B.covers):0;
+  const hero=`<div class="rmain"><span>Money in</span><b class="num">${P2(M.total)}</b><div class="rkd">${delta(M.total,PV.total)}<small>before ${P2(PV.total)}</small></div>
+    ${spark(r.days.map(nightTot),{w:300,h:56})}
+    ${showT&&showO&&M.total?`<div class="rsplit" role="img" aria-label="Tables and bar ${Math.round(share)}%, tickets ${100-Math.round(share)}%"><i style="width:${share}%"></i><i style="width:${100-share}%"></i></div><div class="rleg"><span>Tables and bar ${Math.round(share)}%</span><span>Tickets ${100-Math.round(share)}%</span></div>`:''}</div>`;
+  const tiles=[showO&&rkpi('Tables and bar',P2(M.tables),{d:delta(M.tables,PV.tables),sub:`${pl(M.bills,'bill')} · avg ${P2(M.avgBill)}`}),
+    showT&&rkpi('Tickets, after promos',P2(M.tickets),{d:delta(M.tickets,PV.tickets),sub:`${pl(T.sold,'ticket')}${T.invited?` · ${T.invited} invited`:''}`}),
+    rkpi('Guests served',B.covers.toLocaleString('en-US'),{d:delta(B.covers,PV.covers),sub:showO&&perGuest?`${P2(perGuest)} spent per guest`:'bookings and walk-ins'}),
+    showR&&rkpi('No-shows',`${B.noShowRate}%`,{d:delta(B.noShowRate,PV.noShowRate,{down:true,pts:true}),sub:`${B.noShows} of ${B.confirmed} confirmed`}),
+    showR&&!showT&&rkpi('Deposits paid',P2(M.deposits),{d:delta(M.deposits,PV.deposits),sub:pl(M.depositCount,'deposit')})].filter(Boolean).slice(0,4);
+  const B2=repBuckets(r.days,['tables','tickets']),P=repBuckets(r.previousDays||[],['tables','tickets']).map(nightTot);
+  const series=[showO&&{get:d=>d.tables,fill:'var(--c1)',label:'Tables and bar'},showT&&{get:d=>d.tickets,fill:'var(--c2)',label:'Tickets'}].filter(Boolean);
+  const chart=rcard(`Money in, per ${r.days.length>62?'week':'night'}`,M.total||PV.total?repChart({B:B2,series,prev:P.length===B2.length?P:null,aria:'Money in per night'}):rempty('No money came in during these dates.'),
+    {sub:`The dashed line is ${esc(rspan(PV.from,PV.to))}. A night runs until 6 AM.`,right:rleg([...series.length>1?series.map(s=>[s.label,s.fill]):[],['Before','',1]])});
+  // In short: the few facts an owner asks first.
+  const best=r.days.reduce((a,d)=>nightTot(d)>nightTot(a)?d:a,r.days[0]),avg=weekAvg(r.days),bw=avg.indexOf(Math.max(...avg));
+  const facts=[best&&nightTot(best)&&['Best night',`${dparts(best.day)[0]} ${rdate(best.day)}`,P2(nightTot(best))],
+    r.days.length>=7&&avg[bw]&&['Strongest night of the week',WDL[bw],`${P2(avg[bw])} on average`],
+    showO&&r.topItems[0]&&['Best seller',esc(r.topItems[0].name),`${P2(r.topItems[0].total)} · ${r.topItems[0].qty} sold`],
+    showT&&r.events.length&&(()=>{const e=r.events.reduce((a,x)=>x.net>a.net?x:a);return ['Best event',esc(e.title),`${P2(e.net)} · ${e.sold} sold`]})(),
+    showR&&B.bySource?.[0]&&['Most bookings from',srcName(B.bySource[0].source),`${rpct(B.bySource[0].bookings,B.confirmed)}% of bookings`]].filter(Boolean).slice(0,4);
+  const short=facts.length?`<section class="rfacts">${facts.map(([l,v,s])=>`<div><span>${l}</span><b>${v}</b><small class="num">${s}</small></div>`).join('')}</section>`:'';
   const line=(l,v,cls='')=>`<div class="rl ${cls}"><span>${l}</span><b class="num">${v}</b></div>`;
-  const statement=`<section class="rcard"><h3>Where the money came from</h3><div class="rstmt">
+  const statement=rcard('Where the money came from',`<div class="rstmt">
     ${showO?line('Tables and bar',P2(M.tables),'main')+line('Service charge, included',P2(M.service),'sub')+line('VAT on bills, included',P2(M.vat),'sub'):''}
     ${showT?line('Tickets at full price',P2(M.ticketGross),'main')+line('Promo discounts','−'+P2(M.ticketDiscounts),'sub')+line('Tickets after promos',P2(M.tickets),'sub'):''}
-    ${showR?line('Deposits paid',P2(M.deposits),'main'):''}
+    ${showR?line(`Deposits paid, ${M.depositCount}`,P2(M.deposits),'main'):''}
     ${M.refunds?line(`Refunds, ${M.refundCount}`,'−'+P2(M.refunds),'main'):''}
     ${line('Total money in',P2(M.total),'tot')}
     ${showT&&M.bookingFees?line('Booking fees paid by guests, to XTRA',P2(M.bookingFees),'note'):''}</div>
-    <p class="rfoot">${showR?'A deposit comes off the bill on the night, so bills show only what the guest paid at the venue and the deposit is counted on its own. ':''}Refunds are taken off on the day they were made.</p></section>`;
-  const mt=Math.max(1,M.byMethod.reduce((s,m)=>s+m.total,0));
-  const pays=`<section class="rcard"><h3>How guests paid</h3>${M.byMethod.length?`<div class="rbars">${M.byMethod.map(m=>`<div class="rbar"><div><span>${METHOD[m.method]||esc(m.method)}</span><b class="num">${P2(m.total)}</b></div><div class="rtrack"><i style="width:${m.total/mt*100}%"></i></div><small>${pl(m.bills,'bill')} · ${rpct(m.total,mt)}%</small></div>`).join('')}</div>`:'<div class="empty">No paid bills in these dates.</div>'}</section>`;
+    <p class="rfoot">${showR?'A deposit comes off the bill on the night, so bills show only what the guest paid at the venue and the deposit is counted on its own. ':''}Refunds are taken off on the day they were made.</p>`);
+  return `<div class="rhero">${hero}<div class="rkpis">${tiles.join('')}</div></div>${short}${chart}<div class="rgrid">${statement}${showO?payCard(M):weekCard(r.days)}</div>`}
+function payCard(M){const mt=Math.max(1,M.byMethod.reduce((s,m)=>s+m.total,0));
+  return rcard('How guests paid',M.byMethod.length?rbarList(M.byMethod.map(m=>({l:METHOD[m.method]||esc(m.method),v:m.total,f:P2(m.total),s:`${pl(m.bills,'bill')} · ${rpct(m.total,mt)}%`}))):rempty('No paid bills in these dates.'))}
+/* Night of the week x hour, darker = more money ordered. */
+function heatCard(r){const H=[18,19,20,21,22,23,0,1,2,3,4,5],cell={};let mx=0,peak=null;
+  (r.byHour||[]).forEach(x=>{const k=x.dow+'-'+x.hour;cell[k]=(cell[k]||0)+x.total;if(cell[k]>mx){mx=cell[k];peak=x}});
+  if(!mx)return rcard('When guests order',rempty('No orders in these dates.'));
+  const off=(r.byHour||[]).filter(x=>!H.includes(x.hour)).reduce((s,x)=>s+x.total,0);
+  const rows=WD.map((l,i)=>`<div class="rhl">${l}</div>${H.map(h=>{const v=cell[(i+1)+'-'+h]||0,a=v?Math.max(.08,v/mx):0;return `<div class="rhc" data-tip="${esc(`<b>${WDL[i]}, ${h12(h)}</b><div>Ordered<span class="num">${P2(v)}</span></div>`)}" style="--a:${a}"></div>`}).join('')}`).join('');
+  return rcard('When guests order',`<div class="rchart rheat"><div class="rhgrid"><div></div>${H.map((h,i)=>`<div class="rhh">${i%2&&innerWidth<640?'':h12(h).replace(' ','')}</div>`).join('')}${rows}</div><div class="rtip" hidden></div></div>
+    <p class="rfoot">Busiest hour: <b>${WDL[peak.dow-1]} at ${h12(peak.hour)}</b>.${off?` ${P2(off)} was ordered outside 6 PM to 6 AM.`:''}</p>`,{sub:'Money ordered each hour. Darker means busier.'})}
+function secSales(r){const M=r.money,B=r.bookings,PV=r.previous,perGuest=B.covers?Math.round(M.tables/B.covers):0;
+  const tiles=`<div class="rkpis r4">${rkpi('Tables and bar',P2(M.tables),{d:delta(M.tables,PV.tables),sub:'service and VAT included'})}${rkpi('Bills',M.bills.toLocaleString('en-US'),{d:delta(M.bills,PV.bills),sub:`${P2(M.avgBill)} average bill`})}${rkpi('Spend per guest',P2(perGuest),{sub:`${B.covers.toLocaleString('en-US')} guests served`})}${rkpi('Voided items',P2(r.voids?.total||0),{sub:`${pl(r.voids?.items||0,'item')} taken off bills`})}</div>`;
+  const ct=Math.max(1,(r.byCategory||[]).reduce((s,c)=>s+c.total,0));
+  const cats=rcard('Sales by category',(r.byCategory||[]).length?rbarList(r.byCategory.map(c=>({l:esc(c.category),v:c.total,f:P2(c.total),s:`${c.qty.toLocaleString('en-US')} sold · ${rpct(c.total,ct)}%`}))):rempty('No items sold in these dates.'),{sub:'Before service and VAT.'});
+  const it=Math.max(1,(r.byCategory||[]).reduce((s,c)=>s+c.total,0));
+  const items=rcard('Best sellers',r.topItems.length?`<div class="scroll"><table class="gtable rtable"><thead><tr><th>Item</th><th class="r">Sold</th><th class="r">Sales</th><th class="r hide">Share</th></tr></thead><tbody>${r.topItems.map((i,k)=>`<tr><td><span class="rk">${k+1}</span>${esc(i.name)}</td><td class="num r">${i.qty.toLocaleString('en-US')}</td><td class="num r">${P2(i.total)}</td><td class="num r hide mute">${rpct(i.total,it)}%</td></tr>`).join('')}</tbody></table></div>`:rempty('No items sold in these dates.'),{sub:'Top 15 by sales, before service and VAT.'});
+  return `${tiles}${heatCard(r)}<div class="rgrid">${items}<div>${cats}${payCard(M)}</div></div>${r.days.length>=7&&M.total?weekCard(r.days):''}`}
+function secBookings(r){const B=r.bookings,PV=r.previous;
+  const tiles=`<div class="rkpis r4">${rkpi('Booking requests',B.requests.toLocaleString('en-US'),{sub:`${B.waiting} waiting to accept or pay`})}${rkpi('Confirmed',B.confirmed.toLocaleString('en-US'),{d:delta(B.confirmed,PV.confirmed),sub:`${rpct(B.confirmed,B.requests)}% of requests`})}${rkpi('Came',B.showed.toLocaleString('en-US'),{d:delta(B.showed,PV.showed),sub:`${rpct(B.showed,B.confirmed)}% of confirmed`})}${rkpi('No-shows',`${B.noShowRate}%`,{d:delta(B.noShowRate,PV.noShowRate,{down:true,pts:true}),sub:pl(B.noShows,'booking')})}</div>`;
+  const D=repBuckets(r.days,['bookings','noShows']);
+  const chart=rcard(`Bookings, per ${r.days.length>62?'week':'night'}`,B.confirmed?repChart({B:D,series:[{get:d=>d.bookings-d.noShows,fill:'var(--c1)',label:'Came or booked'},{get:d=>d.noShows,fill:'var(--bad)',label:'No-shows'}],fmt:v=>String(v),full:v=>String(v),aria:'Bookings per night'}):rempty('No bookings in these dates.'),{right:rleg([['Came or booked','var(--c1)'],['No-shows','var(--bad)']])});
   const fun=[['Requests',B.requests],['Confirmed',B.confirmed],['Came',B.showed]],fm=Math.max(1,B.requests);
-  const book=showR?`<section class="rcard"><h3>Bookings</h3><div class="rfun">${fun.map(([l,v],i)=>`<div class="rfr"><span>${l}</span><div class="rtrack"><i style="width:${v/fm*100}%;opacity:${1-i*.22}"></i></div><b class="num">${v}</b></div>`).join('')}</div>
-    ${(B.bySource||[]).length?`<h4 class="rsrc">Where they booked</h4><div class="rbars">${B.bySource.map(x=>`<div class="rbar"><div><span>${esc(x.source==='online'?'Booking link':x.source)}</span><b class="num">${x.bookings}</b></div><div class="rtrack"><i style="width:${x.bookings/Math.max(1,B.bySource[0].bookings)*100}%"></i></div></div>`).join('')}</div>`:''}
-    <div class="rmini">${[['No-shows',`${B.noShows}`,delta(B.noShows,PV.noShows,{down:true}),`${B.noShowRate}% of confirmed`],['Declined',B.declined,'',''],['Cancelled',B.cancelled,'',''],['Waiting',B.waiting,'','to accept or pay']].map(([l,v,d,s])=>`<div><span>${l}</span><b class="num">${v}</b>${d}${s?`<small>${s}</small>`:''}</div>`).join('')}</div></section>`:'';
-  const wd=[0,0,0,0,0,0,0],wn=[0,0,0,0,0,0,0];r.days.forEach(d=>{const k=(new Date(d.day+'T12:00:00Z').getUTCDay()+6)%7;wd[k]+=d.tables+d.tickets;wn[k]++});
-  const avg=wd.map((v,i)=>wn[i]?v/wn[i]:0),am=Math.max(1,...avg),best=avg.indexOf(Math.max(...avg));
-  const week=r.days.length>=7&&M.total?`<section class="rcard"><h3>Busiest nights</h3><p class="rsub">Average money in for each night of the week.</p><div class="rweek">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((l,i)=>`<div class="${i===best?'best':''}" title="${l}: ${P2(avg[i])} on average"><b class="num">${avg[i]?kEgp(avg[i]):'–'}</b><span><i style="height:${avg[i]/am*100}%"></i></span><small>${l}</small></div>`).join('')}</div></section>`:'';
-  const events=showT?`<section class="rcard"><h3>Events</h3>${r.events.length?`<div class="scroll"><table class="gtable rtable"><thead><tr><th>Event</th><th>Sold</th><th class="hide">Invited</th><th class="hide">Came</th><th class="r">After promos</th></tr></thead><tbody>${r.events.map(e=>{const p=rpct(e.sold+e.invited,e.capacity);return `<tr><td><b>${esc(e.title)}</b><div class="mute" style="font-size:13px">${esc(rdate(e.day,true))}</div></td><td><span class="num">${e.sold}${e.capacity?` / ${e.capacity}`:''}</span>${e.capacity?`<div class="rtrack sm"><i style="width:${Math.min(100,p)}%"></i></div>`:''}</td><td class="hide num">${e.invited||'–'}</td><td class="hide num">${e.checkedIn}</td><td class="num r">${P2(e.net)}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">No events in these dates.</div>'}</section>`:'';
-  const guests=`<section class="rcard"><h3>Top guests</h3><p class="rsub">All time, by spend at ${esc(VENUES[S.vi].name)}.</p>${r.topGuests.length?`<div class="scroll"><table class="gtable rtable"><thead><tr><th>Guest</th><th>Visits</th><th class="r">Spend</th></tr></thead><tbody>${r.topGuests.map((g,i)=>`<tr ${S.guests?.some(x=>x.id===g.id)?`class="click" data-a="guest" data-v="${g.id}"`:''}><td><span class="rk">${i+1}</span><b>${esc(g.name)}</b>${(g.tags||[]).includes('VIP')?' <span class="tag vip">VIP</span>':''}<div class="mute" style="font-size:13px;padding-left:30px">${esc(fmtPhone(g.phone))}${g.lastVisit?' · last '+esc(rdate(g.lastVisit)):''}</div></td><td class="num">${g.visits}</td><td class="num r">${P2(g.spend)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Guests show up here after their first visit or ticket.</div>'}</section>`;
-  const im=Math.max(1,...r.topItems.map(i=>i.total));
-  const items=showO?`<section class="rcard"><h3>Best sellers</h3>${r.topItems.length?`<div class="rbars">${r.topItems.map(i=>`<div class="rbar"><div><span>${esc(i.name)} <span class="mute">× ${i.qty}</span></span><b class="num">${P2(i.total)}</b></div><div class="rtrack"><i style="width:${i.total/im*100}%"></i></div></div>`).join('')}</div>`:'<div class="empty">No items sold in these dates.</div>'}</section>`:'';
-  return `<div class="rep">${top}${hero}${chart}<div class="rgrid">${statement}${showO?pays:''}${book}${week}</div>${events}<div class="rgrid">${guests}${items}</div><p class="rprint">${esc(VENUES[S.vi].name)} · ${esc(rspan(f,t))} · printed ${esc(rdate(nightYmd(),true))}</p></div>`;
-}
+  const funnel=rcard('From request to table',`<div class="rfun">${fun.map(([l,v],i)=>`<div class="rfr"><span>${l}</span><div class="rtrack"><i style="width:${v/fm*100}%;opacity:${1-i*.22}"></i></div><b class="num">${v}</b></div>`).join('')}</div>
+    <div class="rmini">${[['Declined',B.declined],['Cancelled',B.cancelled],['No-shows',B.noShows],['Waiting',B.waiting]].map(([l,v])=>`<div><span>${l}</span><b class="num">${v}</b></div>`).join('')}</div>`);
+  const src=rcard('Where they booked',(B.bySource||[]).length?rbarList(B.bySource.map(x=>({l:esc(srcName(x.source)),v:x.bookings,f:x.bookings,s:`${pl(x.people,'guest')} · ${rpct(x.bookings,B.confirmed)}%`}))):rempty('No bookings in these dates.'));
+  const ps=r.partySizes||[],pm=Math.max(1,...ps.map(p=>p.bookings));
+  const sizes=rcard('Party size',ps.length?`<div class="rweek rcols">${['1-2','3-4','5-6','7+'].map(k=>{const v=ps.find(p=>p.size===k)?.bookings||0;return `<div class="${v===pm?'best':''}"><b class="num">${v}</b><span><i style="height:${v/pm*100}%"></i></span><small>${k} guests</small></div>`}).join('')}</div>`:rempty('No bookings in these dates.'));
+  return `${tiles}${chart}<div class="rgrid">${funnel}${src}</div><div class="rgrid">${sizes}${r.days.length>=7?rcard('Bookings by night of the week',(()=>{const a=weekAvg(r.days,d=>d.bookings),m=Math.max(1,...a),b=a.indexOf(Math.max(...a));return `<div class="rweek">${WD.map((l,i)=>`<div class="${i===b?'best':''}"><b class="num">${a[i]?(+a[i].toFixed(1)):'–'}</b><span><i style="height:${a[i]/m*100}%"></i></span><small>${l}</small></div>`).join('')}</div>`})(),{sub:'Average bookings for each night.'}):''}</div>`}
+function secEvents(r){const M=r.money,T=r.tickets,PV=r.previous,E=r.events,cap=E.reduce((s,e)=>s+e.capacity,0),sold=E.reduce((s,e)=>s+e.sold+e.invited,0),came=E.reduce((s,e)=>s+e.checkedIn,0);
+  const tiles=`<div class="rkpis r4">${rkpi('Tickets, after promos',P2(M.tickets),{d:delta(M.tickets,PV.tickets),sub:`${P2(M.ticketDiscounts)} in promo discounts`})}${rkpi('Tickets sold',T.sold.toLocaleString('en-US'),{d:delta(T.sold,PV.ticketsSold),sub:`${T.invited} invited free`})}${rkpi('Filled',cap?`${rpct(sold,cap)}%`:'–',{sub:cap?`${sold.toLocaleString('en-US')} of ${cap.toLocaleString('en-US')} places`:'no capacity set'})}${rkpi('Showed up',sold?`${rpct(came,sold)}%`:'–',{sub:`${came.toLocaleString('en-US')} scanned at the door`})}</div>`;
+  const table=rcard('Events',E.length?`<div class="scroll"><table class="gtable rtable"><thead><tr><th>Event</th><th>Sold</th><th class="r hide">Invited</th><th class="r hide">Came</th><th class="r">After promos</th></tr></thead><tbody>${E.map(e=>{const p=rpct(e.sold+e.invited,e.capacity);return `<tr><td><b>${esc(e.title)}</b><div class="mute" style="font-size:13px">${esc(dparts(e.day)[0]+' '+rdate(e.day,true))}</div></td><td><span class="num">${e.sold}${e.capacity?` / ${e.capacity}`:''}</span>${e.capacity?`<div class="rtrack sm"><i style="width:${Math.min(100,p)}%"></i></div>`:''}</td><td class="hide num r">${e.invited||'–'}</td><td class="hide num r">${e.checkedIn}</td><td class="num r">${P2(e.net)}</td></tr>`}).join('')}</tbody><tfoot><tr><td><b>Total</b></td><td class="num">${E.reduce((s,e)=>s+e.sold,0)}</td><td class="hide num r">${E.reduce((s,e)=>s+e.invited,0)||'–'}</td><td class="hide num r">${came}</td><td class="num r"><b>${P2(E.reduce((s,e)=>s+e.net,0))}</b></td></tr></tfoot></table></div>`:rempty('No events in these dates.'));
+  return tiles+table}
+function secGuests(r){const G=r.guests||{came:0,fresh:0,returning:0,vip:0},sh=G.came?G.fresh/G.came*100:0;
+  const tiles=`<div class="rkpis r4">${rkpi('Guests who came',G.came.toLocaleString('en-US'),{sub:'with a name and number on file'})}${rkpi('First visit',G.fresh.toLocaleString('en-US'),{sub:`${Math.round(sh)}% of guests`})}${rkpi('Came back',G.returning.toLocaleString('en-US'),{sub:`${100-Math.round(sh)}% of guests`})}${rkpi('VIP guests',G.vip.toLocaleString('en-US'),{sub:'tagged VIP, all time'})}</div>`;
+  const split=G.came?rcard('New and returning',`<div class="rsplit lg" role="img" aria-label="New ${Math.round(sh)}%, returning ${100-Math.round(sh)}%"><i style="width:${sh}%;background:var(--c2)"></i><i style="width:${100-sh}%;background:var(--c1)"></i></div>${rleg([[`First visit ${Math.round(sh)}%`,'var(--c2)'],[`Came back ${100-Math.round(sh)}%`,'var(--c1)']])}`,{sub:'Guests who came in these dates.'}):'';
+  const guests=rcard('Top guests',r.topGuests.length?`<div class="scroll"><table class="gtable rtable"><thead><tr><th>Guest</th><th class="r">Visits</th><th class="r hide">Last visit</th><th class="r">Spend</th></tr></thead><tbody>${r.topGuests.map((g,i)=>`<tr ${S.guests?.some(x=>x.id===g.id)?`class="click" data-a="guest" data-v="${g.id}"`:''}><td><span class="rk">${i+1}</span><b>${esc(g.name)}</b>${(g.tags||[]).includes('VIP')?' <span class="rvip">VIP</span>':''}<div class="mute" style="font-size:13px;padding-left:30px">${esc(fmtPhone(g.phone))}</div></td><td class="num r">${g.visits}</td><td class="num r hide mute">${g.lastVisit?esc(rdate(g.lastVisit,true)):'–'}</td><td class="num r">${P2(g.spend)}</td></tr>`).join('')}</tbody></table></div>`:rempty('Guests show up here after their first visit or ticket.'),{sub:`All time, by spend at ${esc(VENUES[S.vi].name)}.`});
+  return tiles+split+guests}
+const REP_SECS=[['overview','Overview',()=>true,secOverview],['sales','Sales',()=>HAS('ordering'),secSales],['bookings','Bookings',()=>HAS('reservations'),secBookings],
+  ['events','Events',()=>HAS('ticketing'),secEvents],['guests','Guests',()=>true,secGuests]];
+
+/* ---------- all venues ---------- */
+function allSum(R){const V=R.venues,s=f=>V.reduce((a,v)=>a+f(v),0);
+  const conf=s(v=>v.bookings.confirmed),ns=s(v=>v.bookings.noShows),showed=s(v=>v.bookings.showed),pShowed=s(v=>v.previous.showed),pNs=s(v=>v.previous.noShows);
+  return {total:s(v=>v.money.total),prev:s(v=>v.previous.total),bills:s(v=>v.money.bills),pBills:s(v=>v.previous.bills),tables:s(v=>v.money.tables),covers:s(v=>v.bookings.covers),pCovers:s(v=>v.previous.covers),
+    tickets:s(v=>v.tickets.sold),pTickets:s(v=>v.previous.ticketsSold),conf,ns,rate:showed+ns?Math.round(ns/(showed+ns)*1000)/10:0,pRate:pShowed+pNs?Math.round(pNs/(pShowed+pNs)*1000)/10:0}}
+function vAllVenues(R){const V=[...R.venues].sort((a,b)=>b.money.total-a.money.total),A=allSum(R),n=V[0]?.days.length||0;
+  const days=Array.from({length:n},(_,i)=>({day:V[0].days[i].day,...Object.fromEntries(V.map(v=>[v.id,v.days[i].total]))}));
+  const hero=`<div class="rmain"><span>Money in, all venues</span><b class="num">${P2(A.total)}</b><div class="rkd">${delta(A.total,A.prev)}<small>before ${P2(A.prev)}</small></div>${spark(days.map(d=>V.reduce((s,v)=>s+d[v.id],0)),{w:300,h:56})}
+    <div class="rsplit multi" role="img" aria-label="Share of money by venue">${V.map((v,i)=>`<i style="width:${A.total?v.money.total/A.total*100:0}%;opacity:${1-i*(.7/Math.max(1,V.length-1))}"></i>`).join('')}</div><div class="rleg">${V.slice(0,4).map(v=>`<span>${esc(v.name)} ${rpct(v.money.total,A.total)}%</span>`).join('')}</div></div>`;
+  const avgBill=A.bills?Math.round(A.tables/A.bills):0;
+  const tiles=[rkpi('Bills',A.bills.toLocaleString('en-US'),{d:delta(A.bills,A.pBills),sub:`${P2(avgBill)} average bill`}),rkpi('Guests served',A.covers.toLocaleString('en-US'),{d:delta(A.covers,A.pCovers),sub:'bookings and walk-ins'}),
+    rkpi('Tickets sold',A.tickets.toLocaleString('en-US'),{d:delta(A.tickets,A.pTickets),sub:'all events'}),rkpi('No-shows',`${A.rate}%`,{d:delta(A.rate,A.pRate,{down:true,pts:true}),sub:`${A.ns} of ${A.conf} confirmed`})];
+  // Stacked by venue, shades of one ink, the biggest venue darkest.
+  const sh=i=>`color-mix(in srgb, var(--c1) ${Math.round(100-i*(70/Math.max(1,V.length-1)))}%, var(--panel2))`;
+  const series=V.map((v,i)=>({get:d=>d[v.id],fill:sh(i),label:esc(v.name)}));
+  const B=repBuckets(days,V.map(v=>v.id));
+  const chart=rcard(`Money in, per ${n>62?'week':'night'}`,A.total?repChart({B,series,aria:'Money in per night, by venue',tip:d=>`<b>${esc(d.label)}</b>${V.map((v,i)=>`<div><i style="background:${sh(i)}"></i>${esc(v.name)}<span class="num">${P2(d[v.id])}</span></div>`).join('')}<div class="rtt">Total<span class="num">${P2(V.reduce((s,v)=>s+d[v.id],0))}</span></div>`}):rempty('No money came in during these dates.'),
+    {right:V.length<=5?rleg(V.map((v,i)=>[esc(v.name),sh(i)])):''});
+  const nb=v=>v.bookings.showed+v.bookings.noShows;
+  const rank=[['Most money in',V[0],v=>P2(v.money.total)],
+    ['Best against before',[...V].filter(v=>v.previous.total).sort((a,b)=>b.money.total/b.previous.total-a.money.total/a.previous.total)[0],v=>delta(v.money.total,v.previous.total)],
+    ['Highest average bill',[...V].filter(v=>v.money.bills).sort((a,b)=>b.money.avgBill-a.money.avgBill)[0],v=>P2(v.money.avgBill)],
+    ['Fewest no-shows',[...V].filter(nb).sort((a,b)=>a.bookings.noShowRate-b.bookings.noShowRate)[0],v=>`${v.bookings.noShowRate}%`]].filter(x=>x[1]);
+  const facts=`<section class="rfacts">${rank.map(([l,v,f])=>`<div><span>${l}</span><b>${esc(v.name)}</b><small class="num">${f(v)}</small></div>`).join('')}</section>`;
+  const table=rcard('Venues side by side',`<div class="scroll"><table class="gtable rtable rvt"><thead><tr><th>Venue</th><th class="r">Money in</th><th class="hide">Share</th><th class="r hide">Bills</th><th class="r hide">Avg bill</th><th class="r hide">Guests</th><th class="r hide">No-shows</th><th class="hide">Trend</th><th aria-label="Open"></th></tr></thead><tbody>
+    ${V.map(v=>{const p=rpct(v.money.total,A.total);return `<tr class="click" data-a="repopen" data-v="${v.id}"><td><b>${esc(v.name)}</b><div class="mute" style="font-size:13px">${esc(v.where||'')}</div></td><td class="r"><b class="num">${P2(v.money.total)}</b><div>${delta(v.money.total,v.previous.total)}</div></td><td class="hide"><div class="rshare"><div class="rtrack"><i style="width:${p}%"></i></div><span class="num">${p}%</span></div></td><td class="num r hide">${v.money.bills.toLocaleString('en-US')}</td><td class="num r hide">${P2(v.money.avgBill)}</td><td class="num r hide">${v.bookings.covers.toLocaleString('en-US')}</td><td class="num r hide">${nb(v)?v.bookings.noShowRate+'%':'–'}</td><td class="hide">${spark(v.days.map(d=>d.total),{w:110,h:30})}</td><td class="r"><span class="rgo" aria-hidden="true">›</span></td></tr>`}).join('')}</tbody>
+    <tfoot><tr><td><b>All venues</b></td><td class="r"><b class="num">${P2(A.total)}</b></td><td class="hide"></td><td class="num r hide">${A.bills.toLocaleString('en-US')}</td><td class="num r hide">${P2(avgBill)}</td><td class="num r hide">${A.covers.toLocaleString('en-US')}</td><td class="num r hide">${A.rate}%</td><td class="hide"></td><td></td></tr></tfoot></table></div>`,{sub:'Tap a venue to open its full report.'});
+  return `<div class="rhero">${hero}<div class="rkpis">${tiles.join('')}</div></div>${V.length>1?facts:''}${table}${chart}`}
+
+/* ---------- exports ---------- */
+function csvDownload(rows,name){const q=v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v;
+  const url=URL.createObjectURL(new Blob(['﻿'+rows.map(x=>x.map(q).join(',')).join('\n')],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+const e2=v=>(v/100).toFixed(2);
+function repCsv(r){const M=r.money,B=r.bookings,T=r.tickets,e=e2;
+  csvDownload([[`${VENUES[S.vi].name} report`,`${r.from} to ${r.to}`,`compared with ${r.previous.from} to ${r.previous.to}`],[],['Summary','This range','Before'],
+    ['Money in (EGP)',e(M.total),e(r.previous.total)],['Tables and bar (EGP)',e(M.tables),e(r.previous.tables)],['Bills',M.bills,r.previous.bills],['Average bill (EGP)',e(M.avgBill),e(r.previous.avgBill)],
+    ['Service (EGP)',e(M.service)],['VAT on bills (EGP)',e(M.vat)],['Voided items (EGP)',e(r.voids?.total||0)],['Tickets after promos (EGP)',e(M.tickets),e(r.previous.tickets)],['Tickets sold',T.sold,r.previous.ticketsSold],['Invited guests',T.invited],
+    ['Promo discounts (EGP)',e(M.ticketDiscounts)],['Booking fees paid by guests (EGP)',e(M.bookingFees)],['Deposits paid (EGP)',e(M.deposits),e(r.previous.deposits)],['Refunds (EGP)',e(M.refunds||0)],
+    ['Booking requests',B.requests],['Confirmed bookings',B.confirmed,r.previous.confirmed],['Came',B.showed,r.previous.showed],['No-shows',B.noShows,r.previous.noShows],['No-show rate (%)',B.noShowRate,r.previous.noShowRate],['Guests served',B.covers,r.previous.covers],
+    ['Guests who came',r.guests?.came??''],['First visit',r.guests?.fresh??''],['Came back',r.guests?.returning??''],[],
+    ['Payment method','Bills','EGP'],...M.byMethod.map(m=>[METHOD[m.method]||m.method,m.bills,e(m.total)]),[],
+    ['Category','Sold','EGP before service and VAT'],...(r.byCategory||[]).map(c=>[c.category,c.qty,e(c.total)]),[],
+    ['Best seller','Sold','EGP before service and VAT'],...r.topItems.map(i=>[i.name,i.qty,e(i.total)]),[],
+    ['Booked through','Bookings','Guests'],...(B.bySource||[]).map(x=>[srcName(x.source),x.bookings,x.people]),[],
+    ['Night','Tables (EGP)','Tickets (EGP)','Bookings','No-shows'],...r.days.map(d=>[d.day,e(d.tables),e(d.tickets),d.bookings,d.noShows]),[],
+    ['Event','Night','Sold','Invited','Capacity','Came','After promos (EGP)'],...r.events.map(x=>[x.title,x.day,x.sold,x.invited,x.capacity,x.checkedIn,e(x.net)])],
+    `${VENUES[S.vi].slug}-report-${r.from}-to-${r.to}.csv`)}
+function allCsv(R){const V=R.venues;
+  csvDownload([['All venues report',`${R.from} to ${R.to}`,`compared with ${R.previous.from} to ${R.previous.to}`],[],
+    ['Venue','Money in (EGP)','Before (EGP)','Tables and bar (EGP)','Tickets (EGP)','Deposits (EGP)','Refunds (EGP)','Bills','Average bill (EGP)','Guests served','Tickets sold','Confirmed bookings','No-shows','No-show rate (%)'],
+    ...V.map(v=>[v.name,e2(v.money.total),e2(v.previous.total),e2(v.money.tables),e2(v.money.tickets),e2(v.money.deposits),e2(v.money.refunds||0),v.money.bills,e2(v.money.avgBill),v.bookings.covers,v.tickets.sold,v.bookings.confirmed,v.bookings.noShows,v.bookings.noShowRate]),[],
+    ['Night',...V.map(v=>`${v.name} (EGP)`)],...(V[0]?.days||[]).map((d,i)=>[d.day,...V.map(v=>e2(v.days[i].total))])],`all-venues-report-${R.from}-to-${R.to}.csv`)}
+
+/* ---------- the screen ---------- */
+function repTools(){const [f,t]=repRange(REP.range),today=nightYmd();
+  return `<div class="rtools"><div class="seg rpre">${REP_PRESETS.map(([k,l])=>`<button class="${REP.range===k?'on':''}" data-a="reprange" data-v="${k}" aria-pressed="${REP.range===k}">${l}</button>`).join('')}</div>
+  <div class="rdates"><label>From<input type="date" id="repfrom" value="${f}" max="${today}"></label><span aria-hidden="true">→</span><label>To<input type="date" id="repto" value="${t}" max="${today}"></label></div></div>`}
+function vReports(){const all=REP.scope==='all'&&repMulti(),r=all?repLoadAll():repLoad(),[f,t]=repRange(REP.range);
+  const secs=REP_SECS.filter(s=>s[2]());if(!secs.some(s=>s[0]===REP.sec))REP.sec='overview';
+  const right=`<div class="rbtns"><button class="btn ghost sm" data-a="repcsv" ${r?'':'disabled'}>Download CSV</button><button class="btn ghost sm" data-a="repprint" ${r?'':'disabled'}>Save as PDF</button></div>`;
+  const name=all?'All venues':VENUES[S.vi].name;
+  const scope=repMulti()?`<div class="rscope" role="tablist" aria-label="Which venues">${[['venue',esc(VENUES[S.vi].name)],['all',`All venues <span class="mute num">${repVenues().length}</span>`]].map(([k,l])=>`<button role="tab" class="${(all?'all':'venue')===k?'on':''}" aria-selected="${(all?'all':'venue')===k}" data-a="repscope" data-v="${k}">${l}</button>`).join('')}</div>`:'';
+  const tabs=all?'':`<nav class="rsecs" aria-label="Report sections">${secs.map(([k,l])=>`<button class="${REP.sec===k?'on':''}" ${REP.sec===k?'aria-current="true"':''} data-a="repsec" data-v="${k}">${l}</button>`).join('')}</nav>`;
+  const prev=r?.previous;
+  const top=`<header class="rprinthead">${LOGO}<div><b>${esc(name)}</b><span>${esc(rspan(f,t))}${prev?` · compared with ${esc(rspan(prev.from,prev.to))}`:''}</span></div></header>`+
+    head('Reports',`${esc(rspan(f,t))}${prev?` <span class="rvs">compared with ${esc(rspan(prev.from,prev.to))}</span>`:''}`,right)+scope+repTools()+tabs;
+  if(!r)return `<div class="rep">${top}<div class="loading">Loading…</div></div>`;
+  const body=all?vAllVenues(r):secs.map(([k,l,,fn])=>`<div class="rsec ${REP.sec===k?'on':''}" data-sec="${k}"><h2 class="rsech">${l}</h2>${fn(r)}</div>`).join('');
+  return `<div class="rep ${all?'rall':''}">${top}${body}<p class="rprint">${esc(name)} · ${esc(rspan(f,t))} · printed ${esc(rdate(nightYmd(),true))} · XTRA</p></div>`}
 Object.assign(ACT,{reprange:v=>{if(v==='custom'&&!REP.from){const [f,t]=repRange(REP.range);REP.from=f;REP.to=t}REP.range=v;render()},
-  repcsv:()=>{const [f,t]=repRange(REP.range),r=REP.data[VENUES[S.vi].id+f+t];if(r)repCsv(r)},repprint:()=>window.print()});
+  repsec:v=>{REP.sec=v;render()},
+  repscope:v=>{REP.scope=v;store.set('xtra.repScope',v);render()},
+  repopen:id=>{const i=ME.venues.findIndex(v=>v.id===id);REP.scope='venue';store.set('xtra.repScope','venue');REP.sec='overview';if(i===S.vi){render();return}ACT.setvenue(i)},
+  repall:()=>{closeSheet();REP.scope='all';VIEW='reports';render()},
+  repcsv:()=>{const [f,t]=repRange(REP.range);if(REP.scope==='all'&&repMulti()){const R=REP.all[f+t];if(R)allCsv(R)}else{const r=REP.data[VENUES[S.vi].id+f+t];if(r)repCsv(r)}},
+  repprint:()=>window.print()});
+REP.scope=store.get('xtra.repScope')||'venue';
 document.addEventListener('change',e=>{if(!S||VIEW!=='reports')return;const el=e.target;if(el.id!=='repfrom'&&el.id!=='repto')return;
   const [f,t]=repRange(REP.range);REP.from=f;REP.to=t;if(!el.value)return;REP[el.id==='repfrom'?'from':'to']=el.value;
   if(REP.from>REP.to){if(el.id==='repfrom')REP.to=REP.from;else REP.from=REP.to}
