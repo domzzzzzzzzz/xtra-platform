@@ -281,7 +281,7 @@ const LIVE=['request','accepted','confirmed','arrived','seated'];
 const atTable=tid=>S.bookings.filter(b=>b.table===tid&&!b.day&&LIVE.includes(b.status)).sort((a,b)=>LIVE.indexOf(b.status)-LIVE.indexOf(a.status))[0];
 function tstate(t){const b=atTable(t.id);if(!b)return 'free';return {request:'held',accepted:'held',confirmed:'booked',arrived:'arrived',seated:S.orders[b.id]?.bill?'bill':'seated'}[b.status]}
 const STL={free:'Free',held:'Accepted, unpaid',booked:'Booked',arrived:'At the door',seated:'Seated',bill:'Bill asked',request:'In review',accepted:'Accepted',confirmed:'Confirmed',done:'Paid',declined:'Declined',noshow:'No-show',cancelled:'Cancelled'};
-const SFILL={free:'var(--top)',held:'var(--yellow)',booked:'var(--sky)',arrived:'var(--green)',seated:'var(--teal)',bill:'var(--blue)'};
+const SFILL={free:'var(--top)',held:'var(--yellow)',booked:'var(--sky)',arrived:'var(--green)',seated:'var(--teal)',bill:'var(--bill)'};
 const pillFor=st=>{const m={request:'pending',accepted:'held',confirmed:'booked',arrived:'arrived',seated:'seated',done:'done',declined:'declined',noshow:'declined',cancelled:'declined'};return `<span class="pill p-${m[st]||st}">${STL[st]}</span>`};
 function subtotal(b){const o=S.orders[b.id];if(!o)return 0;if(o.srv)return P2E(o.srv.subtotal);return (o.rows||[]).reduce((s,r)=>s+r.unit*r.qty,0)}
 /* The bill comes from the server (it applies min spend, service, VAT and the deposit). */
@@ -359,7 +359,7 @@ function drawLayout({portrait=false,edit=false}={}){
   TT.forEach(t=>{const st=edit?'free':tstate(t),b=edit?null:atTable(t.id),[cx,cy]=P(t.x,t.y),rot=(t.rot+(portrait?90:0))%360;
     const occ=['seated','bill','arrived'].includes(st)&&b?Math.min(t.seats,st==='arrived'?b.arrivedN||b.party:Math.max(b.arrivedN,b.party)):0;
     const EZ=edit&&V().ev?tz(V().ev,areaOf(t)):null,f=furn(t,EZ?EZ.color:SFILL[st],!!EZ||st!=='free',occ);
-    const tc=EZ?EZ.ink:st==='free'?'var(--ink)':st==='bill'?'var(--blueink)':'var(--chipink)';
+    const tc=EZ?EZ.ink:st==='free'?'var(--ink)':st==='bill'?'var(--billink)':st==='seated'?'var(--seatink)':'var(--chipink)';
     const nm=edit?t.seats+' seats':b?first(b):t.seats+' seats';
     const fs1=portrait?21:18,fs2=portrait?14:12.5;
     const half=(rot%180?f.bw:f.bh)/2,off=f.cy*(rot===0?1:rot===180?-1:0),tag=edit?null:tableTag(st,b),dim=filt&&!tableHit(t);
