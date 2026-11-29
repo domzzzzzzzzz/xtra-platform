@@ -55,6 +55,8 @@ const RULES: [method: string, test: RegExp, rule: Rule][] = [
   ['POST', /^\/reservations\/:id\/seat$/, { any: ['floor', 'bookings'], feature: 'reservations' }],
   ['*', /^\/reservations(\/|$)/, { any: ['bookings'], feature: 'reservations' }],
   ['*', /^\/checkin(\/|$)/, { any: ['door'] }],
+  ['*', /^\/door(\/|$)/, { any: ['door'] }],
+  ['*', /^\/waitlist(\/|$)/, { any: ['floor', 'bookings', 'door'], feature: 'reservations' }],
   ['GET', /^\/guestlist$/, { any: ['door', 'promoters'], feature: 'reservations' }],
   ['POST', /^\/guestlist\/:entryId\/checkin$/, { any: ['door'], feature: 'reservations' }],
   ['*', /^\/(promoters|guestlist)(\/|$)/, { any: ['promoters'], feature: 'reservations' }],

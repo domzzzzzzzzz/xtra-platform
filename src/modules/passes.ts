@@ -109,6 +109,13 @@ export async function loadPass(token: string): Promise<LoadedPass | null> {
     return { info, logoUrl: t.v.logoUrl, posterUrl: t.e.posterUrl,
       view: { type: 'ticket', name: holder, event: t.e.title, posterUrl: t.e.posterUrl, venue: t.v.name, startsAt: t.e.startsAt, ticketType: t.z.name, zoneKind: t.z.kind, seat: t.s?.label ?? null, place: placeOf(t.z.kind, '', t.s?.label), used: Boolean(t.t.checkedInAt), map } };
   }
+  // The old QR of a ticket sent to someone else: a voided pass (wallets show it as no longer valid).
+  const [moved] = await db.select({ x: schema.ticketTransfers, qr: schema.tickets.qrToken }).from(schema.ticketTransfers)
+    .innerJoin(schema.tickets, eq(schema.tickets.id, schema.ticketTransfers.ticketId)).where(eq(schema.ticketTransfers.oldToken, token));
+  if (moved) {
+    const now = await loadPass(moved.qr);
+    if (now) return { ...now, info: { ...now.info, qrToken: token, holder: moved.x.fromName, voided: true, passUrl: `${config.publicAppUrl}/t/${token}` }, view: { ...now.view, name: moved.x.fromName, transferredTo: moved.x.toName } };
+  }
   return null;
 }
 
