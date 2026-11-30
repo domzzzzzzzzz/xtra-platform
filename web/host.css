@@ -1,0 +1,59 @@
+/* Door live count, ID check, table waitlist, guest profile extras, ticket transfer. */
+.topacts{display:flex;gap:8px;flex-wrap:wrap}
+.wlct{margin-left:6px;min-width:20px;border-radius:20px;background:var(--yellow);color:var(--chipink);font-size:12px;font-weight:800;padding:1px 7px}
+.wlct:empty{display:none}
+
+.dlive{margin:16px 0 10px;border-radius:22px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);padding:18px 18px 14px}
+.dlive.near{box-shadow:inset 0 0 0 2px var(--yellow)}
+.dlive.full{box-shadow:inset 0 0 0 2px var(--red)}
+.dl-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dl-n b{display:block;font-size:64px;font-stretch:120%;font-weight:800;letter-spacing:-.03em;line-height:1}
+.dl-n span{color:var(--mute);font-size:15px;font-weight:600}
+.dl-pm{display:flex;gap:10px}
+.dl-b{width:64px;height:64px;border-radius:18px;border:0;background:var(--panel2);color:var(--ink);font-size:30px;font-weight:700;line-height:1;cursor:pointer;touch-action:manipulation}
+.dl-b.in{background:var(--ink);color:var(--bg)}
+.dl-b:disabled{opacity:.35;cursor:default}
+.dl-b:active:not(:disabled){transform:scale(.96)}
+.dlive .meter{margin:14px 0 0}
+.meter.bad i{background:var(--red)}
+.dl-msg{margin:10px 0 0;font-weight:700;color:var(--red)}
+.dl-sub{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--mute)}
+.dl-away{all:unset;cursor:pointer;margin-left:auto;font-weight:700;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.dexp{font-size:14px;color:var(--mute)}
+.dexp b{color:var(--ink)}
+.dexp .meter{margin-top:6px;height:6px}
+
+.idchk{border-radius:22px;padding:22px;background:var(--yellow);color:var(--chipink);position:relative}
+.idchk .idk{display:block;font-size:14px;text-transform:uppercase;letter-spacing:.06em}
+.idchk h2{font-size:32px;font-stretch:120%;margin:6px 0 6px}
+.idmeta{font-size:16px;font-weight:600;line-height:1.4}
+.idrow{margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.55)}
+.idrow b{display:block;font-size:18px}
+.idrow span{font-size:14px}
+.idrow.bad{background:var(--red);color:#fff}
+.vipb{position:absolute;right:18px;top:18px;display:inline-flex;align-items:center;gap:2px;background:var(--chipink);color:var(--yellow);border-radius:20px;padding:3px 10px 3px 6px;font-size:13px;font-weight:800}
+.vipb .vip{margin:0 2px 0 0}
+.awaygrid{display:flex;flex-wrap:wrap;gap:8px}
+.awaygrid .chip{padding:10px 14px}
+
+.wlrow{grid-template-columns:32px minmax(0,1fr) auto!important}
+.wlpos{width:28px;height:28px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-weight:800;font-size:14px}
+
+.favs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.favs .chip b{margin-left:4px;font-weight:700}
+
+/* Guest pages */
+.wlpub{margin-top:12px;border-radius:14px;padding:14px;background:#f4f5f8;display:flex;gap:12px;align-items:center;justify-content:space-between;color:#12153f}
+.wlpub b{display:block}
+.wlpub>.btn{flex:none;white-space:nowrap}
+.wlpub span{display:block;font-size:13px;color:#5b6280}
+.wlpub.form{display:grid;gap:12px;align-items:stretch}
+.wlpub.done{display:block;background:#e6f7ee}
+.xferbtn{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;background:#f4f5f8;color:#12153f}
+.xferbtn b{display:block}
+.xferbtn small{display:block;color:#5b6280;font-size:13px;margin-top:2px}
+.xferbtn>span:last-child{font-size:22px;color:#5b6280}
+.xfer{display:grid;gap:12px;padding:16px;border-radius:14px;background:#f4f5f8;color:#12153f}
+.xfer p{margin:0;font-size:14px;color:#5b6280}
+.xfer.ok{background:#e6f7ee}
+@media(max-width:620px){.dl-n b{font-size:52px}.dl-b{width:56px;height:56px}}
