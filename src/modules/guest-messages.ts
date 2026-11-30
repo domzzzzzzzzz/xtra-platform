@@ -263,6 +263,66 @@ export function waitlistOpen(v: VenueLike, g: Person, x: { event: string; when: 
   };
 }
 
+/** Table waitlist, walk-in at the door: their table is ready now. */
+export function tableReady(v: VenueLike, g: Person, x: { partySize: number }): GuestMessage {
+  return {
+    kind: 'table_ready', subject: `Your table is ready · ${v.name}`,
+    body: `Hi ${g.firstName}, your table for ${guests(x.partySize)} at ${v.name} is ready. Please come to the host in the next 15 minutes.`,
+    wa: { name: 'xtra_table_ready', header: v.name, params: [g.firstName, String(x.partySize)] },
+    mail: { venue: v, doc: {
+      preheader: 'Your table is ready. Please come to the host.', title: `Your table is ready, ${g.firstName}.`,
+      intro: `Your table for ${guests(x.partySize)} is ready. Please come to the host in the next 15 minutes so we can keep it for you.`,
+    } },
+  };
+}
+
+/** Table waitlist, online: a table opened up on the night they wanted. */
+export function tableOpen(v: VenueLike & { slug: string }, g: Person, x: { date: string; partySize: number }): GuestMessage {
+  const date = prettyDate(x.date), path = `${bookPath(v.slug)}?date=${x.date}`, url = `${app()}/${path}`;
+  return {
+    kind: 'table_open', subject: `A table opened up · ${v.name} · ${date}`,
+    body: `Hi ${g.firstName}, a table for ${guests(x.partySize)} opened up at ${v.name} on ${date}. It goes to whoever books first: ${url}`,
+    wa: { name: 'xtra_table_open', header: v.name, params: [g.firstName, date, String(x.partySize)], button: path },
+    mail: { venue: v, doc: {
+      preheader: `A table opened up on ${date}.`, title: 'A table just opened up.',
+      intro: `Hi ${g.firstName}, you were on the waitlist at ${v.name} and a table for ${guests(x.partySize)} opened up on ${date}. It goes to whoever books first, so be quick.`,
+      button: { label: 'Book the table', url },
+      note: 'You got this because you joined the waitlist. We only tell you once.',
+    } },
+  };
+}
+
+/** A ticket someone sent to this guest through XTRA. */
+export function ticketReceived(v: VenueLike, x: { to: string; from: string; event: string; when: string; type: string; qrToken: string }): GuestMessage {
+  const url = `${app()}/t/${x.qrToken}`;
+  return {
+    kind: 'ticket_transfer', subject: `${x.from} sent you a ticket · ${x.event}`,
+    body: `Hi ${x.to}, ${x.from} sent you a ticket for ${x.event} at ${v.name}, ${x.when}. Show this QR at the door: ${url}`,
+    wa: { name: 'xtra_ticket', header: v.name, params: [x.to || 'there', x.event, x.when, x.type], button: `t/${x.qrToken}` },
+    mail: { venue: v, doc: {
+      preheader: `${x.event}, ${x.when}. Your ticket is ready.`, title: `${x.from} sent you a ticket.`,
+      intro: `Hi ${x.to}, this ticket for ${x.event} is now yours. It is in your name and the QR lets you in once.`,
+      rows: [['Event', x.event], ['When', x.when], ['Ticket', x.type], ['From', x.from]],
+      qrs: [{ token: x.qrToken, caption: `${x.to} · ${x.type}`, url, wallet: walletFor(x.qrToken) }],
+      button: { label: 'Open my ticket', url },
+      note: 'The venue may ask for an ID with this name at the door.',
+    } },
+  };
+}
+
+/** The old holder: their ticket now belongs to someone else. */
+export function ticketSent(v: VenueLike, x: { from: string; to: string; event: string; when: string }): GuestMessage {
+  return {
+    kind: 'ticket_sent', subject: `You sent your ticket to ${x.to} · ${x.event}`,
+    body: `Hi ${x.from}, your ticket for ${x.event} at ${v.name}, ${x.when}, now belongs to ${x.to}. Your old QR no longer works.`,
+    mail: { venue: v, doc: {
+      preheader: `Your ticket is now ${x.to}'s.`, title: `Your ticket is now ${x.to}'s.`,
+      intro: `Hi ${x.from}, you sent your ticket for ${x.event}, ${x.when}, to ${x.to}. They got it by WhatsApp and email. Your old QR no longer works at the door.`,
+      note: 'Did not do this? Reply to this email straight away.',
+    } },
+  };
+}
+
 /** Email only: what the guest paid at the venue, line by line, with a link to the e-receipt. */
 export function billReceipt(v: VenueLike, g: Person, rc: Receipt): GuestMessage {
   const receipt: [string, string][] = rc.lines.map((l) => [`${l.qty} × ${l.name}${l.extras ? ` (${l.extras})` : ''}`, egp(l.total)]);

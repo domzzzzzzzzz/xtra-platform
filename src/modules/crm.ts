@@ -105,6 +105,54 @@ export function startCampaignScheduler() {
   return t;
 }
 
+/**
+ * The numbers on a guest's profile: how often they come, what they spend
+ * (bills and tickets), what they order, and how reliable they are.
+ */
+async function guestProfile(venueId: string, guestId: string, vg: typeof schema.venueGuests.$inferSelect) {
+  const v = venueId, g = guestId;
+  const bills = await db.select({ id: schema.tabs.id, total: schema.tabs.total, paidAt: schema.tabs.paidAt, party: schema.tabs.partySize, table: schema.floorItems.label })
+    .from(schema.tabs).leftJoin(schema.floorItems, eq(schema.floorItems.id, schema.tabs.tableId))
+    .where(and(eq(schema.tabs.venueId, v), eq(schema.tabs.guestId, g), eq(schema.tabs.status, 'paid'))).orderBy(desc(schema.tabs.paidAt)).limit(30);
+  const [billSum] = await db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${schema.tabs.total} + ${schema.tabs.depositCredit}),0)::int` })
+    .from(schema.tabs).where(and(eq(schema.tabs.venueId, v), eq(schema.tabs.guestId, g), eq(schema.tabs.status, 'paid')));
+  const ticketRows = await db.select({ code: schema.ticketOrders.code, event: schema.events.title, startsAt: schema.events.startsAt, total: schema.ticketOrders.total, kind: schema.ticketOrders.kind, n: sql<number>`(select count(*)::int from tickets t where t.order_id = ${schema.ticketOrders.id})` })
+    .from(schema.ticketOrders).innerJoin(schema.events, eq(schema.events.id, schema.ticketOrders.eventId))
+    .where(and(eq(schema.ticketOrders.venueId, v), eq(schema.ticketOrders.guestId, g), eq(schema.ticketOrders.status, 'paid'))).orderBy(desc(schema.events.startsAt)).limit(30);
+  const [ticketSum] = await db.select({ total: sql<number>`coalesce(sum(${schema.ticketOrders.subtotal} - ${schema.ticketOrders.discount}),0)::int` })
+    .from(schema.ticketOrders).where(and(eq(schema.ticketOrders.venueId, v), eq(schema.ticketOrders.guestId, g), eq(schema.ticketOrders.status, 'paid'), eq(schema.ticketOrders.kind, 'sale')));
+  const favourites = await db.select({ name: schema.tabItems.name, qty: sql<number>`sum(${schema.tabItems.qty})::int` }).from(schema.tabItems)
+    .innerJoin(schema.tabs, eq(schema.tabs.id, schema.tabItems.tabId))
+    .where(and(eq(schema.tabs.venueId, v), eq(schema.tabs.guestId, g), eq(schema.tabs.status, 'paid'), sql`${schema.tabItems.status} <> 'void'`))
+    .groupBy(schema.tabItems.name).orderBy(desc(sql`sum(${schema.tabItems.qty})`)).limit(5);
+  const res = await db.select({ status: schema.reservations.status, n: sql<number>`count(*)::int`, first: sql<string | null>`min(${schema.reservations.date})::text` })
+    .from(schema.reservations).where(and(eq(schema.reservations.venueId, v), eq(schema.reservations.guestId, g))).groupBy(schema.reservations.status);
+  const count = (...st: string[]) => res.filter((r) => st.includes(r.status)).reduce((s, r) => s + r.n, 0);
+  const firsts = [...res.filter((r) => ['arrived', 'completed'].includes(r.status)).map((r) => r.first), ...ticketRows.map((t) => t.startsAt.toISOString().slice(0, 10)), ...bills.map((b) => b.paidAt?.toISOString().slice(0, 10))]
+    .filter((d): d is string => !!d).sort();
+  const visits = vg.visits;
+  return {
+    visits,
+    totalSpend: vg.totalSpend,
+    billsSpend: billSum.total,
+    ticketsSpend: ticketSum.total,
+    bills: billSum.n,
+    avgPerVisit: visits ? Math.round(vg.totalSpend / visits) : 0,
+    avgBill: billSum.n ? Math.round(billSum.total / billSum.n) : 0,
+    firstVisit: firsts[0] ?? null,
+    lastVisitAt: vg.lastVisitAt,
+    bookings: count('in_review', 'accepted', 'confirmed', 'arrived', 'completed', 'cancelled', 'no_show', 'declined'),
+    cameIn: count('arrived', 'completed'),
+    noShows: count('no_show'),
+    cancelled: count('cancelled'),
+    vip: vg.tags.includes('VIP'),
+    vipAuto: Boolean(vg.vipAutoAt) && vg.tags.includes('VIP'),
+    favourites,
+    recentBills: bills.map((b) => ({ id: b.id, total: b.total, paidAt: b.paidAt, party: b.party, table: b.table })),
+    ticketOrders: ticketRows,
+  };
+}
+
 export default async function crm(app: FastifyInstance) {
   /* ---------- guests */
   app.get<{ Params: P; Querystring: { q?: string; tag?: string; limit?: string; offset?: string } }>('/venues/:venueId/guests', async (req) => {
@@ -128,7 +176,7 @@ export default async function crm(app: FastifyInstance) {
       birthDate: g.birthDate, noShows: noShows.find((n) => n.g === g.id)?.n ?? 0, boughtTickets: buyers.has(g.id),
       id: g.id, firstName: g.firstName, lastName: g.lastName, phone: g.phone, email: g.email, instagram: g.instagram, gender: g.gender,
       whatsappOptIn: g.whatsappOptIn, emailOptIn: g.emailOptIn,
-      tags: vg.tags, notes: vg.notes, visits: vg.visits, totalSpend: vg.totalSpend, points: vg.points, blocked: vg.blocked, lastVisitAt: vg.lastVisitAt,
+      tags: vg.tags, vipAuto: Boolean(vg.vipAutoAt) && vg.tags.includes('VIP'), notes: vg.notes, visits: vg.visits, totalSpend: vg.totalSpend, points: vg.points, blocked: vg.blocked, lastVisitAt: vg.lastVisitAt,
       tier: tiers.find((t) => t.minSpend <= vg.totalSpend)?.name ?? null,
     }));
   });
@@ -144,7 +192,7 @@ export default async function crm(app: FastifyInstance) {
       .orderBy(desc(schema.reservations.date)).limit(50);
     const pointsHistory = await db.select().from(schema.pointsLedger)
       .where(and(eq(schema.pointsLedger.venueId, req.params.venueId), eq(schema.pointsLedger.guestId, row.g.id))).orderBy(desc(schema.pointsLedger.createdAt)).limit(50);
-    return { ...row.g, ...row.vg, tier: await tierFor(db, req.params.venueId, row.vg.totalSpend), history, pointsHistory };
+    return { ...row.g, ...row.vg, tier: await tierFor(db, req.params.venueId, row.vg.totalSpend), history, pointsHistory, profile: await guestProfile(req.params.venueId, row.g.id, row.vg) };
   });
 
   app.patch<{ Params: P & { guestId: string } }>('/venues/:venueId/guests/:guestId', async (req) => {

@@ -1,3 +1,4 @@
+import { freedLater } from './table-waitlist.js';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
@@ -109,6 +110,7 @@ export default async function reminders(app: FastifyInstance) {
     const [u] = await db.update(schema.reservations).set({ status: 'cancelled', declineReason: 'Cancelled by the guest' })
       .where(and(eq(schema.reservations.id, r.id), inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed']))).returning();
     if (!u) throw conflict('This booking can no longer be cancelled', 'closed');
+    freedLater(u.venueId, { date: u.date, slotId: u.slotId, seats: u.partySize });
     walletChanged(passTokens.reservation(r.id));
     const [g] = await db.select().from(schema.guests).where(eq(schema.guests.id, r.guestId));
     if (g) await notifyGuest({ channel: 'both', phone: g.phone, email: g.email, venueId: v.id, guestId: g.id, ...M.bookingCancelled(v, g, u) });

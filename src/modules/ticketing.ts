@@ -32,6 +32,8 @@ const eventBody = z.object({
   bookingFeeBps: z.number().int().min(0).max(5000).nullable().optional(),
   maxPerOrder: z.number().int().min(1).max(100).default(10),
   inviteOnly: z.boolean().default(false),
+  /** Guests may send a ticket to someone else once, through XTRA. */
+  allowTransfer: z.boolean().default(true),
 });
 
 const zoneBody = z.object({
@@ -215,7 +217,7 @@ export default async function ticketing(app: FastifyInstance) {
     const e = await loadEvent(req.params.venueId, req.params.eventId);
     return db.select({
       id: schema.tickets.id, firstName: schema.tickets.firstName, lastName: schema.tickets.lastName, phone: schema.tickets.phone,
-      zone: schema.eventZones.name, checkedInAt: schema.tickets.checkedInAt, orderCode: schema.ticketOrders.code, invite: sql<boolean>`${schema.ticketOrders.kind} = 'invite'`,
+      zone: schema.eventZones.name, checkedInAt: schema.tickets.checkedInAt, orderCode: schema.ticketOrders.code, invite: sql<boolean>`${schema.ticketOrders.kind} = 'invite'`, transfers: schema.tickets.transfers,
     }).from(schema.tickets).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
       .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
       .where(and(eq(schema.tickets.eventId, e.id), eq(schema.ticketOrders.status, 'paid'))).orderBy(asc(schema.tickets.firstName));
@@ -571,10 +573,11 @@ async function publicOrder(o: typeof schema.ticketOrders.$inferSelect) {
   let promo: string | null = null;
   if (o.promoCodeId) [{ code: promo }] = await db.select({ code: schema.promoCodes.code }).from(schema.promoCodes).where(eq(schema.promoCodes.id, o.promoCodeId));
   const tickets = o.status === 'paid'
-    ? (await db.select({ firstName: schema.tickets.firstName, lastName: schema.tickets.lastName, qrToken: schema.tickets.qrToken, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label })
+    ? (await db.select({ firstName: schema.tickets.firstName, lastName: schema.tickets.lastName, qrToken: schema.tickets.qrToken, transfers: schema.tickets.transfers, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label })
       .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
       .where(eq(schema.tickets.orderId, o.id)).orderBy(asc(schema.eventZones.sort), asc(schema.eventSeats.label), asc(schema.tickets.lastName)))
-      .map((t) => ({ name: `${t.firstName} ${t.lastName}`.trim(), label: t.kind === 'table' ? placeOf('table', '', t.seat) : placeOf(t.kind, t.zone, t.seat), url: `${config.publicAppUrl}/t/${t.qrToken}` }))
+      // A ticket sent to someone else is theirs now: the order page no longer shows its QR.
+      .map((t) => ({ name: `${t.firstName} ${t.lastName}`.trim(), label: t.kind === 'table' ? placeOf('table', '', t.seat) : placeOf(t.kind, t.zone, t.seat), url: t.transfers ? null : `${config.publicAppUrl}/t/${t.qrToken}`, transferred: t.transfers > 0 }))
     : [];
   return {
     code: o.code, status: o.status, eventId: o.eventId, holdExpiresAt: o.holdExpiresAt, paidAt: o.paidAt,

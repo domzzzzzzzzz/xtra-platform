@@ -1,5 +1,6 @@
-import { and, eq, sql, lte, desc } from 'drizzle-orm';
+import { and, eq, sql, lte, desc, gte, isNull, or } from 'drizzle-orm';
 import { schema, type Conn } from '../db/index.js';
+import type { VenueSettings } from '../db/schema.js';
 import { normalizePhone, referral } from '../lib/codes.js';
 import { pointsFor } from '../lib/pricing.js';
 
@@ -64,7 +65,34 @@ export async function recordSpend(c: Conn, venueId: string, guestId: string, amo
     ...(countVisit ? { visits: sql`${schema.venueGuests.visits} + 1`, lastVisitAt: new Date() } : {}),
   }).where(and(eq(schema.venueGuests.venueId, venueId), eq(schema.venueGuests.guestId, guestId)));
   if (pts > 0) await c.insert(schema.pointsLedger).values({ venueId, guestId, delta: pts, reason, refId });
+  await applyAutoVip(c, venueId, guestId);
   return pts;
+}
+
+/** The venue's VIP rule. On by default: 10 visits or EGP 25,000 spent. */
+export const vipRule = (s: VenueSettings | undefined) => ({ on: s?.vip?.on ?? true, visits: s?.vip?.visits ?? 10, spend: s?.vip?.spend ?? 2_500_000 });
+
+/**
+ * Tag guests VIP once they reach the venue's rule. Each guest is tagged by
+ * the rule only once, so a VIP tag staff took off stays off.
+ * Without guestId it runs for every guest of the venue (after the rule changes).
+ */
+export async function applyAutoVip(c: Conn, venueId: string, guestId?: string) {
+  const [v] = await c.select({ s: schema.venues.settings }).from(schema.venues).where(eq(schema.venues.id, venueId));
+  const rule = vipRule(v?.s);
+  if (!rule.on || (!rule.visits && !rule.spend)) return 0;
+  const reached = [
+    ...(rule.visits ? [gte(schema.venueGuests.visits, rule.visits)] : []),
+    ...(rule.spend ? [gte(schema.venueGuests.totalSpend, rule.spend)] : []),
+  ];
+  const rows = await c.update(schema.venueGuests).set({
+    tags: sql`case when ${schema.venueGuests.tags} ? 'VIP' then ${schema.venueGuests.tags} else ${schema.venueGuests.tags} || '["VIP"]'::jsonb end`,
+    vipAutoAt: new Date(),
+  }).where(and(
+    eq(schema.venueGuests.venueId, venueId), ...(guestId ? [eq(schema.venueGuests.guestId, guestId)] : []),
+    isNull(schema.venueGuests.vipAutoAt), or(...reached),
+  )).returning({ g: schema.venueGuests.guestId });
+  return rows.length;
 }
 
 /** The highest tier whose min spend the guest has reached. */
