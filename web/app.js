@@ -236,7 +236,7 @@ async function loadVenue(vi,keepUI){
   cfg.tiers=tiersR.map((t,i)=>({id:t.name.toLowerCase(),name:t.name,min:P2E(t.minSpend),perks:(t.perks||[]).join(', '),color:t.color||TIERCOL[i%TIERCOL.length]}));
   if(!cfg.tiers.length)cfg.tiers=[{id:'member',name:'Member',min:0,perks:'',color:TIERCOL[0]}];
   VDATA[vi]={layout,areas,cfg,slots:VDATA[vi]?.slots};
-  MENU={};ITEMS={};MENU_ALL=menu;menu.filter(m=>m.active).forEach(m=>{(MENU[m.category]=MENU[m.category]||[]).push(m);ITEMS[m.id]={id:m.id,cat:m.category,name:m.name,price:P2E(m.price),station:m.station||'bar',opts:m.options||[]}});
+  MENU={};ITEMS={};MENU_ALL=menu;menu.filter(m=>m.active&&(m.stock==null||m.stock>0)).forEach(m=>{(MENU[m.category]=MENU[m.category]||[]).push(m);ITEMS[m.id]={id:m.id,cat:m.category,name:m.name,price:P2E(m.price),station:m.station||'bar',opts:m.options||[],stock:m.stock}});
   const ui=keepUI&&S&&S.vi===vi?S:null;
   const tabByRes={};tabs.forEach(t=>{if(t.reservationId)tabByRes[t.reservationId]=t});
   const G2=guests.map(guestFrom);
@@ -480,17 +480,17 @@ function vDoor(){
 
 /* ---------- orders ---------- */
 function vOrders(){
-  const seated=S.bookings.filter(b=>b.status==='seated');
+  const seated=S.bookings.filter(b=>b.status==='seated'&&S.orders[b.id]?.mine!==false);
   if(!seated.find(b=>b.id===S.otable))S.otable=seated[0]?.id||null;
-  if(!S.otable)return head('Orders','',shiftBtn())+`<div class="bigbox empty">No seated tables yet. Seat a booking or a walk-in from the floor to start an order.</div>`;
+  if(!S.otable)return head('Orders','',ordersBtns())+`<div class="bigbox empty">${CAN('alltables')?'No seated tables yet. Seat a booking or a walk-in from the floor to start an order.':'No tables for you yet. Seat a walk-in from the floor, or take a table a host seated by adding its first order.'}</div>`;
   const b=B(S.otable),o=S.orders[b.id]||(S.orders[b.id]=newOrder()),bl=bill(b),A=AR(b.area);
   const unsent=o.rows.reduce((s,r)=>s+r.fresh,0),st=[...new Set(o.rows.filter(r=>r.fresh).map(r=>ITEMS[r.mid]?.station||'bar'))].sort((a,b)=>a===b?0:a==='kitchen'?-1:1);
   const pct=Math.min(100,bl.sub/Math.max(1,A.min)*100);
-  return head('Orders',`Table ${esc(TN(b.table))} · ${esc(G(b.gid).name)} · ${gN(b.party)}`,shiftBtn())+
+  return head('Orders',`Table ${esc(TN(b.table))} · ${esc(G(b.gid).name)} · ${gN(b.party)}`,ordersBtns())+
   `<div class="tblpick">${seated.map(x=>`<button class="chip ${x.id===b.id?'on':''}" data-a="otable" data-v="${x.id}">${esc(TN(x.table))}${S.orders[x.id]?.bill?' · bill':''}</button>`).join('')}</div>
   <div class="order"><div><div class="cats">${Object.keys(MENU).map(c=>`<button class="chip ${S.cat===c?'on':''}" data-a="cat" data-v="${c}">${c==='Soft'?'Soft drinks':c}</button>`).join('')}</div>
-  <div class="menu">${Object.values(ITEMS).filter(i=>i.cat===S.cat).map(i=>`<button class="item" data-a="add" data-v="${i.id}"><b>${esc(i.name)}</b><span class="num mute">${egp(i.price)}${i.opts.length?' <span class="ix">+ extras</span>':''}</span>${o.count[i.id]?`<span class="q">${o.count[i.id]}</span>`:''}</button>`).join('')}</div></div>
-  <div class="ticket bigbox"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>Table ${esc(TN(b.table))}</h3>${o.bill?'<span class="pill p-bill">Bill asked</span>':''}</div>
+  <div class="menu">${Object.values(ITEMS).filter(i=>i.cat===S.cat).map(i=>`<button class="item" data-a="add" data-v="${i.id}"><b>${esc(i.name)}</b><span class="num mute">${egp(i.price)}${i.opts.length?' <span class="ix">+ extras</span>':''}${i.stock!=null&&i.stock<=5?` <span class="ix left">${i.stock} left</span>`:''}</span>${o.count[i.id]?`<span class="q">${o.count[i.id]}</span>`:''}</button>`).join('')}</div></div>
+  <div class="ticket bigbox"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>Table ${esc(TN(b.table))}</h3>${o.bill?'<span class="pill p-bill">Bill asked</span>':''}</div>${waiterLine(b,o)}
   <div style="margin:10px 0 14px"><div class="sum" style="font-size:14px"><span>Minimum spend ${egp(A.min)}</span><span class="num">${bl.top?egp(bl.top)+' to go':'Reached'}</span></div><div class="meter ${bl.top?'':'ok'}"><i style="width:${pct}%"></i></div></div>
   ${o.rows.map((r,ix)=>{const sent=r.qty-r.fresh,ready=sent>0&&r.ready>=sent;return `<div class="line"><button class="lname" data-a="addnote" data-v="${r.mid}" title="Add one with extras or a note"><span>${esc(r.name)}${r.fresh>0?` <span class="pill" style="font-size:11px;background:var(--yellow);color:var(--chipink)">new</span>`:ready?` <span class="pill" style="font-size:11px;background:var(--green);color:var(--chipink)">ready</span>`:''}</span>${r.opts.length||r.note?`<small>${esc([optTxt(r.opts),r.note].filter(Boolean).join(' · '))}</small>`:''}</button><span class="qb"><button data-a="minus" data-v="${ix}" aria-label="Remove one">−</button><b class="num" style="min-width:20px;text-align:center">${r.qty}</b><button data-a="plus" data-v="${ix}" aria-label="Add one">+</button></span><span class="num">${egp(r.unit*r.qty)}</span></div>`}).join('')||'<div class="empty">Tap items on the menu to add them.</div>'}
   <div class="stack"><button class="btn teal" data-a="send" ${unsent?'':'disabled style="opacity:.45"'}>${unsent?`Send ${unsent} to ${st.join(' and ')}`:'Send to kitchen and bar'}</button><button class="btn" data-a="openbill" data-v="${b.id}">Bill · ${egp(bl.total)}</button></div></div></div>`;
@@ -674,7 +674,7 @@ function vSetup(){
   <div class="bigbox"><h3>Ticket fees</h3><p class="mute" style="font-size:14px;margin:4px 0 0">Added on top of the ticket price at checkout. VAT is charged on the fees only.</p>${ME.user.isSuperAdmin?`<div class="two" style="margin-top:12px"><label class="f">Booking fee %<input type="number" min="0" max="50" step="0.5" data-fee="feePct" value="${c.feePct??5}" inputmode="decimal"></label><label class="f">VAT on fees %<input type="number" min="0" max="30" step="0.5" data-fee="vatPct" value="${c.vatPct??14}" inputmode="decimal"></label></div><p class="mute" style="font-size:13px;margin:8px 0 0">You are an XTRA admin: this applies to every venue.</p>`:`<div class="conn"><div><b>Booking fee</b></div><b class="num">${c.feePct}%</b></div><div class="conn"><div><b>VAT on fees</b></div><b class="num">${c.vatPct}%</b></div><p class="mute" style="font-size:13px;margin:8px 0 0">Set by XTRA.</p>`}<p class="mute num" style="font-size:14px;margin:10px 0 0">Example: a ${egp(1000)} ticket pays ${egp(Math.round(1000*(c.feePct??5)/100))} fees + ${egp(Math.round(1000*(c.feePct??5)/100*(c.vatPct??14)/100))} VAT = ${egp(1000+Math.round(1000*(c.feePct??5)/100)+Math.round(1000*(c.feePct??5)/100*(c.vatPct??14)/100))}</p></div>
   ${CAN('reports')||CAN('setup')?drCard():''}
   ${CAN('setup')&&HAS('reservations')?nsCard():''}
-  ${CAN('setup')&&HAS('ordering')?rcCard():''}
+  ${CAN('setup')&&HAS('ordering')?rcCard()+toCard():''}
   ${venueBill()}
   <div class="bigbox"><h3>Payments and messages</h3>${[['paymob','Paymob','Cards, Meeza, wallets, InstaPay, valU'],['whatsapp','WhatsApp Business','Requests, confirmations, passes, campaigns'],['email','Email','Booking and ticket emails in your venue name'],['appleWallet','Apple Wallet','Add to Apple Wallet on passes and tickets'],['googleWallet','Google Wallet','Add to Google Wallet on passes and tickets']].map(([k,l,d])=>`<div class="conn"><div><b>${l}</b><div class="mute" style="font-size:14px">${d}</div></div><span class="pill ${LIVE_INT[k]?'p-arrived':'p-pending'}">${LIVE_INT[k]?'Live':'Test mode'}</span></div>`).join('')}<p class="mute" style="font-size:13px;margin:10px 0 0">Test mode: payments open a test checkout and messages are saved, not sent. XTRA connects the live accounts.</p></div>
   ${CAN('staff')?`<div class="bigbox"><h3>Staff</h3>${S.staff.map(m=>`<div class="conn"><div><b>${esc(m.name)}</b><div class="mute" style="font-size:14px">${esc(m.email)}</div></div>${roleSelect(m)}</div>`).join('')||'<div class="empty">No staff yet.</div>'}
@@ -727,9 +727,9 @@ function openSheet(d,refresh){
     ${bl.top?`<p class="sent">The table is ${egp(bl.top)} under the ${egp(bl.min)} minimum. Add more to the order or charge the top-up.</p>`:''}
     ${payBox(b,o,bl)}`;}
   if(d.k==='paid'){title='Paid';
-    body=`<div class="paidok"><span class="okic">${ic('ok')}</span><div><b class="num">${egp2(d.total/100)}</b><span>${d.method==='split'?'Paid in parts':'Paid by '+esc(d.method)} · Table ${esc(d.table)} is free</span></div></div>
+    body=`<div class="paidok"><span class="okic">${ic('ok')}</span><div><b class="num">${egp2(d.total/100)}</b><span>${d.method==='split'?'Paid in parts':'Paid by '+esc(d.method)} · Table ${esc(d.table)} is free${d.tip?` · tip ${egp2(d.tip/100)}`:''}</span></div></div>
     ${d.url?`<div class="rcqrbox">${qrSVG(d.url)}<p>Let the guest scan this to keep the receipt on their phone.</p></div>`:''}
-    <div class="stack"><button class="btn teal" data-a="rcprint" data-v="${d.tab}">${ic('print')}Print receipt</button>${d.url?'':`<button class="btn ghost" data-a="rcqr" data-v="${d.tab}">Show receipt QR</button>`}<button class="btn ghost" data-a="close">Done</button></div>`}
+    <div class="stack"><button class="btn teal" data-a="rcprint" data-v="${d.tab}">${ic('print')}Print receipt</button>${d.url?'':`<button class="btn ghost" data-a="rcqr" data-v="${d.tab}">Show receipt QR</button>`}<button class="btn ghost" data-a="close">Done</button></div>${rcAutoRow()}`}
   if(d.k==='new'){title='New booking';body=`<form id="newb" class="stack" style="margin-top:0"><label class="f">Guest name<input id="nname" required autocomplete="off" placeholder="Full name"></label><div class="two"><div class="f telf">WhatsApp${telField({id:'nphone',req:true,label:'WhatsApp number'})}</div><label class="f">Instagram<input id="nig" autocomplete="off" placeholder="@handle"></label></div><label class="f">Email<input id="nemail" type="email" autocomplete="off" placeholder="Optional"></label><div class="two"><label class="f">Time<select id="ntime">${slots().map(m=>`<option value="${m}">${t12(m)}</option>`).join('')}</select></label><label class="f">Guests<input id="nparty" type="number" min="1" max="20" value="4" inputmode="numeric"></label></div><label class="f">Area<select id="narea">${V().areas.map(a=>`<option value="${a.id}">${esc(a.name)} · min ${egp(a.min)}</option>`).join('')}</select></label><label class="f">Deposit<select id="ndep"><option value="link">Send payment link</option><option value="paid">Already paid</option><option value="none">No deposit</option></select></label><label class="f">Source<select id="nsrc">${['Phone call','WhatsApp','Instagram','Concierge'].map(s=>`<option>${s}</option>`).join('')}${PROMS.filter(p=>p.active).map(p=>`<option value="ref:${esc(p.code)}">Promoter · ${esc(p.name)}</option>`).join('')}</select></label><label class="f">Note<input id="nnote" autocomplete="off" placeholder="Birthday, allergies, preferred table"></label><button class="btn" type="submit">Book and notify guest</button><p class="sent" style="margin:0">We pick the best free table in the area and message the guest by ${{both:'email and WhatsApp',wa:'WhatsApp',email:'email'}[CFG().notify]}.</p></form>`}
   if(d.k==='guest'){const g=G(d.id),hist=S.bookings.filter(b=>b.gid===g.id);title=esc(g.name);
     body=`<p style="margin:0 0 6px"><span class="tag" style="background:${tierOf(g).color};color:var(--chipink)">${tierOf(g).name}</span> <span class="mute">${points(g).toLocaleString('en-US')} points</span></p><p class="mute num" style="margin:0">${esc(g.phone)} · ${esc(g.email||'no email')} · ${esc(g.ig||'')}</p><div class="facts"><div><span>Visits</span><b>${g.visits}</b></div><div><span>Total spend</span><b class="num">${egp(g.spend)}</b></div><div><span>Last visit</span><b>${g.last}</b></div><div><span>No-shows</span><b>${g.noShow}</b></div></div>
@@ -834,9 +834,9 @@ askbill:v=>{const id=tabOf(v);if(id)act(()=>POST(vurl(`/tabs/${id}/ask-bill`)),'
 pay:v=>{S.pay=v;render()},
 paid:async v=>{const b=B(v),id=tabOf(v),o=S.orders[v];if(!id||S.paying)return;const left=o?.srv?o.srv.remaining:Math.round(bill(b).total*100),amt=Math.min(left,splitAmt(o,left));
   if(amt<=0&&left>0)return toast('Pick what this person pays');S.paying=true;
-  const done={k:'paid',tab:id,table:TN(b.table),total:left,method:S.pay};
-  try{if(amt>=left&&!(o?.pays||[]).length){closeSheet();const r=await act(()=>POST(vurl(`/tabs/${id}/pay`),{method:S.pay.toLowerCase()}),`Paid by ${S.pay}. Table ${TN(b.table)} is free.`);if(r)openSheet(done)}
-  else{const t=await POST(vurl(`/tabs/${id}/payments`),{method:S.pay.toLowerCase(),amount:amt});
+  const tip=tipNow(o,amt),done={k:'paid',tab:id,table:TN(b.table),total:left,method:S.pay,tip};
+  try{if(amt>=left&&!(o?.pays||[]).length){closeSheet();const r=await act(()=>POST(vurl(`/tabs/${id}/pay`),{method:S.pay.toLowerCase(),tip}),`Paid by ${S.pay}. Table ${TN(b.table)} is free.`);if(r)openSheet(done)}
+  else{const t=await POST(vurl(`/tabs/${id}/payments`),{method:S.pay.toLowerCase(),amount:amt,tip});S.tip=null;
     if(t.status==='paid'){S.split=null;closeSheet();await refresh();toast(`Bill paid. Table ${TN(b.table)} is free.`);openSheet({...done,method:'split'})}
     else{S.orders[v]=tabToOrder(t);const sp=S.split;if(sp){sp.amt=null;sp.sel={};if(sp.mode==='even')sp.done=(sp.done||0)+1}openSheet(S.sheet,true);toast(`Took ${egp2(amt/100)} by ${S.pay}. ${egp2(t.bill.remaining/100)} left.`)}}}
   catch(e){toast(e.message)}S.paying=false},
@@ -1588,8 +1588,8 @@ async function bootGuest(path){
 
 /* ================= XTRA admin: venues, features, roles, accounts ================= */
 const FEAT_INFO=[['reservations','Reservations','Booking page, bookings, door check-in'],['ordering','Ordering and bills','Orders by table, bills with minimum spend'],['ticketing','Tickets and events','Ticket pages, seat maps, promo codes'],['marketing','Marketing','WhatsApp and email campaigns, automatic messages'],['guests','Guest list','Guest profiles, notes and tags'],['community','Community','Member tiers, points and perks']];
-const PERM_INFO=[['floor','Floor','Tonight\'s map and tables'],['bookings','Bookings','Accept, decline and add bookings'],['door','Door','Scan passes and tickets, check guests in'],['orders','Orders and bills','Take orders, close bills'],['events','Events','Events, ticket prices, promo codes'],['marketing','Marketing','Send campaigns'],['guests','Guests','Guest list, notes and tags'],['community','Community','Tiers and points'],['editor','Floor map','Draw and change the floor map'],['setup','Venue setup','Slots, areas, booking page, logo'],['staff','Staff and roles','Add staff, make roles'],['reports','Reports','Money, bookings, no-shows, top guests'],['messages','Messages','WhatsApp chats with guests, message history'],['kitchen','Kitchen','Kitchen and bar tickets, mark them ready'],['promoters','Promoters','Promoters, their links, guest list and commission']];
-const PERM_FEAT={bookings:'reservations',door:'reservations',orders:'ordering',kitchen:'ordering',promoters:'reservations',events:'ticketing',marketing:'marketing',guests:'guests',community:'community'};
+const PERM_INFO=[['floor','Floor','Tonight\'s map and tables'],['bookings','Bookings','Accept, decline and add bookings'],['door','Door','Scan passes and tickets, check guests in'],['orders','Orders and bills','Take orders, close bills'],['events','Events','Events, ticket prices, promo codes'],['marketing','Marketing','Send campaigns'],['guests','Guests','Guest list, notes and tags'],['community','Community','Tiers and points'],['editor','Floor map','Draw and change the floor map'],['setup','Venue setup','Slots, areas, booking page, logo'],['staff','Staff and roles','Add staff, make roles'],['reports','Reports','Money, bookings, no-shows, top guests'],['messages','Messages','WhatsApp chats with guests, message history'],['kitchen','Kitchen','Kitchen and bar tickets, mark them ready'],['promoters','Promoters','Promoters, their links, guest list and commission'],['alltables','All tables','See and serve every table. Without it a waiter only sees their own tables']];
+const PERM_FEAT={bookings:'reservations',door:'reservations',orders:'ordering',kitchen:'ordering',alltables:'ordering',promoters:'reservations',events:'ticketing',marketing:'marketing',guests:'guests',community:'community'};
 const BUILTIN=[['owner','Owner'],['manager','Manager'],['door','Door'],['waiter','Waiter']];
 /** Options for a role picker: built-in roles, then the venue's own roles (value "r:<id>"). */
 function roleOptions(R,cur){const own=(R?.roles||[]);
@@ -1687,6 +1687,7 @@ loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep)await afterLoad()}
 
 /* ---------- start ---------- */
 (()=>{const p=location.pathname;
+  if(/^\/q\/[^/]+$/.test(p))return addEventListener('DOMContentLoaded',()=>bootTable(p));
   if(/^\/(book|b|e|o|t|p|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return bootGuest(p);
   if(TOKEN)bootStaff();else loginScreen()})();
 
@@ -1901,7 +1902,7 @@ const MEN={cat:null};
 function vMenu(){const cats=[...new Set(MENU_ALL.map(m=>m.category))];
   if(!cats.length)return head('Menu','What waiters tap when they take an order',`<button class="btn" data-a="mnew">Add item</button>`)+`<div class="bigbox empty">No items yet. Add your first drink or dish, choose whether it goes to the kitchen or the bar, and add extras like size or sauce.</div>`;
   return head('Menu',`${MENU_ALL.filter(m=>m.active).length} items on the menu · tap one to change it`,`<button class="btn" data-a="mnew">Add item</button>`)+
-  cats.map(c=>`<section class="mcat"><h3>${esc(c)}</h3>${MENU_ALL.filter(m=>m.category===c).map(m=>`<div class="mrow ${m.active?'':'off'}" data-a="medit" data-v="${m.id}" tabindex="0" role="button"><div><b>${esc(m.name)}</b><span class="mute">${m.station==='kitchen'?'Kitchen':'Bar'}${(m.options||[]).length?' · '+(m.options||[]).map(g=>esc(g.name)).join(', '):''}${m.active?'':' · hidden'}</span></div><span class="num">${egp(P2E(m.price))}</span></div>`).join('')}</section>`).join('')}
+  cats.map(c=>`<section class="mcat"><h3>${esc(c)}</h3>${MENU_ALL.filter(m=>m.category===c).map(m=>`<div class="mrow ${m.active?'':'off'}" data-a="medit" data-v="${m.id}" tabindex="0" role="button"><div><b>${esc(m.name)}</b><span class="mute">${m.station==='kitchen'?'Kitchen':'Bar'}${(m.options||[]).length?' · '+(m.options||[]).map(g=>esc(g.name)).join(', '):''}${m.active?'':' · hidden'}</span></div>${stockTag(m)}<span class="num">${egp(P2E(m.price))}</span></div>`).join('')}</section>`).join('')}
 const blankGroup=()=>({name:'',required:false,multi:false,choices:[{name:'',price:0},{name:'',price:0}]});
 function orderSheet(d){
   if(d.k==='opts'){const P=S.opk,i=ITEMS[P.id];if(!i)return null;const extra=i.opts.reduce((s,g)=>s+(P.pick[g.name]||[]).reduce((a,n)=>a+P2E(g.choices.find(c=>c.name===n)?.price||0),0),0);
@@ -1918,10 +1919,11 @@ function orderSheet(d){
       ${g.choices.map((c,ci)=>`<div class="mch"><input data-me="c:${gi}:${ci}" maxlength="40" value="${esc(c.name)}" placeholder="${['Small','Large','Medium'][ci%3]}" aria-label="Choice"><label class="mpr">+EGP<input data-me="p:${gi}:${ci}" type="number" min="0" inputmode="decimal" value="${P2E(c.price)||''}" placeholder="0" aria-label="Extra price"></label><button class="x" type="button" data-a="mcdel" data-v="${gi}:${ci}" aria-label="Remove choice">×</button></div>`).join('')}
       <button class="chip" type="button" data-a="mcadd" data-v="${gi}" style="align-self:flex-start">+ Choice</button></div>`).join('')}
     <button class="btn ghost" type="button" data-a="mgadd" style="align-self:flex-start">+ Add extras</button>
+    ${stockBox(E)}
     ${E.id?`<label class="conn" style="cursor:pointer"><span><b>On the menu</b><br><span class="mute" style="font-size:14px">${E.active?'Waiters can order it':'Hidden from waiters'}</span></span><button type="button" class="toggle ${E.active?'on':''}" data-a="mactive" aria-pressed="${E.active}" aria-label="On the menu"></button></label>`:''}
     <button class="btn teal" data-a="msave">${E.id?'Save':'Add to menu'}</button></div>`]}
   return null}
-const mOpen=m=>{S.medit=m?{id:m.id,name:m.name,category:m.category,price:P2E(m.price),station:m.station||'bar',active:m.active,options:JSON.parse(JSON.stringify(m.options||[]))}:{name:'',category:MEN.cat||'',price:'',station:'bar',active:true,options:[]};openSheet({k:'mitem'})};
+const mOpen=m=>{S.medit=m?{id:m.id,name:m.name,category:m.category,price:P2E(m.price),station:m.station||'bar',active:m.active,options:JSON.parse(JSON.stringify(m.options||[])),count:m.stock!=null,stock:m.stock??'',stock0:m.stock,bottle:!!m.bottle}:{name:'',category:MEN.cat||'',price:'',station:'bar',active:true,options:[],count:false,stock:'',stock0:null,bottle:false};openSheet({k:'mitem'})};
 const mRe=()=>openSheet(S.sheet,true);
 Object.assign(ACT,{
 mnew:()=>mOpen(null),
@@ -1937,8 +1939,11 @@ msave:async()=>{const E=S.medit,price=Math.round(parseFloat(E.price)*100);
   if(!E.name.trim()||!E.category.trim())return toast('Add a name and a category');if(!(price>=0))return toast('Add a price');
   const options=E.options.map(g=>({name:g.name.trim(),required:g.required,multi:g.multi,choices:g.choices.filter(c=>c.name.trim()).map(c=>({name:c.name.trim(),price:c.price||0}))})).filter(g=>g.choices.length);
   if(options.some(g=>!g.name))return toast('Give each set of extras a name, like Size');
-  const body={name:E.name.trim(),category:E.category.trim(),price,station:E.station,options,...(E.id?{active:E.active}:{})};MEN.cat=body.category;
-  const r=await act(()=>E.id?PATCH(vurl(`/menu/${E.id}`),body):POST(vurl('/menu'),body),E.id?'Saved':`${body.name} is on the menu`);if(r)closeSheet()},
+  const st=E.count?Math.max(0,parseInt(E.stock,10)||0):null;
+  const body={name:E.name.trim(),category:E.category.trim(),price,station:E.station,options,bottle:E.bottle,...(E.id?{active:E.active}:{stock:st})};MEN.cat=body.category;
+  const r=await act(async()=>{const m=E.id?await PATCH(vurl(`/menu/${E.id}`),body):await POST(vurl('/menu'),body);
+    // Stock changes go through the stock log, so a count made while waiters order is not lost.
+    if(E.id&&st!==E.stock0)await POST(vurl(`/menu/${E.id}/stock`),{set:st});return m},E.id?'Saved':`${body.name} is on the menu`);if(r)closeSheet()},
 });
 document.addEventListener('input',e=>{const el=e.target;if(!S)return;
   if(el.id==='optnote'&&S.opk){S.opk.note=el.value;return}
@@ -1968,6 +1973,7 @@ function payBox(b,o,bl){
   ${sp.mode==='even'?`<div class="splitrow"><span>Between</span><div class="stepper"><button type="button" data-a="splitn" data-v="-1" aria-label="Fewer people">−</button><b class="num">${sp.n}</b><button type="button" data-a="splitn" data-v="1" aria-label="More people">+</button></div><span>people · ${egp2(Math.round((o.srv?.total||left)/sp.n)/100)} each${sp.done?` · ${sp.done} paid`:''}</span></div>`:''}
   ${sp.mode==='items'?`<div class="splitit">${o.rows.map((r,i)=>`<button type="button" class="chip ${sp.sel[i]?'on':''}" data-a="splititem" data-v="${i}">${sp.sel[i]?sp.sel[i]+'/':''}${r.qty} × ${esc(r.name)}</button>`).join('')}</div><p class="mute" style="font-size:13px;margin:6px 0 0">Tap an item once for each one this person had. Service and VAT are shared the same way.</p>`:''}
   <label class="f splitamt">Amount (EGP)<input id="splitamt" type="number" min="0" step="0.01" inputmode="decimal" value="${(amt/100).toFixed(2).replace(/\.00$/,'')}"></label>
+  ${tipBox(o,amt)}
   <h3 style="margin-top:14px">Paid by</h3><div class="paym">${[['Card','POS terminal'],['Cash','Count at the till'],['InstaPay','Show the venue QR'],['Wallet','Vodafone Cash and others']].map(([k,s])=>`<button class="${S.pay===k?'on':''}" data-a="pay" data-v="${k}">${k}<small>${s}</small></button>`).join('')}</div>
   <div class="stack" style="margin-top:4px"><button class="btn teal" data-a="paid" data-v="${b.id}">${amt>=left?(pays.length?`Take the last ${egp2(left/100)} and free table`:'Mark paid and free table'):`Take ${egp2(amt/100)} by ${S.pay}`}</button>${S.orders[b.id]?.bill?'':`<button class="btn ghost" data-a="askbill" data-v="${b.id}">Show bill to table</button>`}</div>`:''}
   <button class="btn ghost wide" style="margin-top:8px" data-a="printbill" data-v="${b.id}">${ic('print')}Print bill</button>`}

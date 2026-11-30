@@ -28,6 +28,7 @@ import shift from './modules/shift.js';
 import promoters from './modules/promoters.js';
 import reminders from './modules/reminders.js';
 import receipts from './modules/receipts.js';
+import service from './modules/service.js';
 import billing from './modules/billing.js';
 import { embedScript, metaFor, withMeta } from './modules/share.js';
 import accounts from './modules/accounts.js';
@@ -57,7 +58,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts]) await api.register(m);
+    for (const m of [auth, admin, venues, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, service]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);
@@ -72,7 +73,10 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   const version = Date.now().toString(36);
   const html = (await readFile(path.join(webRoot, 'index.html'), 'utf8')).replace(/(\/web\/[\w./-]+\.(?:css|js))"/g, `$1?v=${version}"`);
   const page = async (_req: unknown, reply: any) => reply.header('Cache-Control', 'no-cache').type('text/html').send(html);
-  for (const route of ['/', '/b/:code', '/p/:token', '/t/:token', '/o/:code', '/me', '/paid', '/pl/:token', '/r/:token']) app.get(route, page);
+  for (const route of ['/', '/b/:code', '/p/:token', '/t/:token', '/o/:code', '/me', '/paid', '/pl/:token', '/r/:token', '/q/:token']) app.get(route, page);
+  // Offline mode: the service worker keeps the staff app working when the connection drops.
+  app.get('/sw.js', async (_req, reply) => reply.header('Cache-Control', 'no-cache').header('Service-Worker-Allowed', '/').type('application/javascript')
+    .send((await readFile(path.join(webRoot, 'sw.js'), 'utf8')).replace('__VERSION__', version)));
   // Venue and event links get their own title, preview picture and schema.org data, for WhatsApp, Instagram and Google.
   const shared = (kind: 'book' | 'event', key: string) => async (req: any, reply: any) => {
     const m = await metaFor(kind, req.params[key]).catch(() => null);
