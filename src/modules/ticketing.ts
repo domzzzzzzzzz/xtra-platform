@@ -13,7 +13,9 @@ import {
   availability, applyPromo, byCount, changeHold, changeHoldInput, checkoutInput, expireHolds, feeRatesFor, hold, holdInput, onTicketsPaid, orderByCode, placeOf, prepareCheckout, sendTickets,
 } from './ticketing-service.js';
 import { upsertGuest, ensureVenueGuest } from './guests-service.js';
-import { notifyWaitlist } from './waitlist.js';
+import { notifyWaitlist, waOn } from './waitlist.js';
+import { eventChanged } from './guest-messages.js';
+import { notifyGuest } from '../integrations/notify.js';
 
 type P = { venueId: string };
 type PE = P & { eventId: string };
@@ -75,6 +77,31 @@ async function ticketPlaces(eventId: string) {
   return new Map(rows.map((r) => [r.q, `${r.zone}|${r.seat ?? ''}`]));
 }
 
+/** Tell every ticket holder of an event that it moved. One message per person. Returns how many were told. */
+async function tellHolders(e: typeof schema.events.$inferSelect, was: Date) {
+  const [v] = await db.select().from(schema.venues).where(eq(schema.venues.id, e.venueId));
+  const rows = await db.select({ t: schema.tickets, buyerPhone: schema.ticketOrders.buyerPhone, buyerEmail: schema.ticketOrders.buyerEmail, guestId: schema.ticketOrders.guestId })
+    .from(schema.tickets).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
+    .where(and(eq(schema.tickets.eventId, e.id), eq(schema.ticketOrders.status, 'paid')));
+  const fmt = (d: Date) => d.toLocaleString('en-GB', { timeZone: v.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  const when = fmt(e.startsAt), wasTxt = fmt(was);
+  const seen = new Set<string>(), wa = waOn('xtra_event_changed');
+  let told = 0;
+  for (const r of rows) {
+    // The holder's own phone/email, else the buyer's (who passed the ticket on).
+    let phone = wa ? r.t.phone ?? r.buyerPhone : null, email = (r.t.email ?? r.buyerEmail)?.toLowerCase() ?? null;
+    if (phone && seen.has(phone)) phone = null;
+    if (email && seen.has(email)) email = null;
+    if (!phone && !email) continue;
+    if (phone) seen.add(phone);
+    if (email) seen.add(email);
+    const msg = eventChanged(v, { firstName: r.t.firstName || 'there' }, { event: e.title, when, was: wasTxt, qrToken: r.t.qrToken });
+    await notifyGuest({ channel: 'both', phone, email, venueId: v.id, guestId: r.guestId ?? undefined, ...msg }).catch(() => {});
+    told++;
+  }
+  return told;
+}
+
 export default async function ticketing(app: FastifyInstance) {
   /* ================= staff ================= */
 
@@ -120,16 +147,24 @@ export default async function ticketing(app: FastifyInstance) {
 
   app.patch<{ Params: PE }>('/venues/:venueId/events/:eventId', async (req) => {
     await venueAccess(req, req.params.venueId, MANAGERS);
-    await loadEvent(req.params.venueId, req.params.eventId);
-    const b = parse(eventBody.partial().omit({ slug: true }).extend({ status: z.enum(schema.eventStatus.enumValues).optional() }), req.body);
+    const before = await loadEvent(req.params.venueId, req.params.eventId);
+    const { notifyHolders, ...b } = parse(eventBody.partial().omit({ slug: true }).extend({
+      status: z.enum(schema.eventStatus.enumValues).optional(),
+      /** Date or time changed: tell everyone holding a ticket (WhatsApp + email). */
+      notifyHolders: z.boolean().optional(),
+    }), req.body);
     if (b.status === 'published') {
       const zones = await db.select().from(schema.eventZones).where(eq(schema.eventZones.eventId, req.params.eventId));
       if (!zones.some((z) => z.kind !== 'decor')) throw badRequest('Add at least one ticket type before publishing', 'no_tickets');
     }
+    const startsAt = b.startsAt ?? before.startsAt, endsAt = b.endsAt === undefined ? before.endsAt : b.endsAt;
+    if (endsAt && endsAt <= startsAt) throw badRequest('The end time must be after the start', 'bad_times');
     const [e] = await db.update(schema.events).set(b).where(eq(schema.events.id, req.params.eventId)).returning();
     // New name, time, poster or colour: update the tickets already in wallets.
     if (['title', 'startsAt', 'endsAt', 'posterUrl', 'color', 'status'].some((k) => k in b)) walletChanged(passTokens.event(e.id));
-    return e;
+    const moved = b.startsAt !== undefined && b.startsAt.getTime() !== before.startsAt.getTime();
+    const told = moved && notifyHolders ? await tellHolders(e, before.startsAt) : 0;
+    return { ...e, told };
   });
 
   /** Save the event's own seat map and ticket types (whole map at once). */

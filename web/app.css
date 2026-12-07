@@ -67,6 +67,7 @@ h3{font-size:17px;font-stretch:108%}
 main{overflow-y:auto;height:100%;padding:28px max(3vw,16px) 40px}
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .top p{margin:6px 0 0;color:var(--mute)}
+.topacts{display:flex;gap:10px;flex-wrap:wrap}
 .mbar,.tabs{display:none}
 .btn{border:0;border-radius:12px;padding:12px 18px;font-weight:700;background:var(--blue);color:var(--blueink);min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 .btn:active{transform:translateY(1px)}
@@ -283,6 +284,7 @@ main{padding:20px 16px 28px;padding-left:max(16px,env(safe-area-inset-left,0px))
 @media(max-width:600px){
 :root{--map-portrait:1}
 .top .btn{width:100%}
+.topacts{width:100%}.topacts .btn{flex:1;width:auto}
 .row{grid-template-columns:58px minmax(0,1fr)}
 .row .acts{grid-column:1/-1;justify-content:flex-start}
 .side .row{grid-template-columns:58px minmax(0,1fr) auto}
@@ -415,6 +417,12 @@ main{padding:20px 16px 28px;padding-left:max(16px,env(safe-area-inset-left,0px))
 .evd{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
 .ttype{display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,1fr) 90px auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .ttype:last-child{border-bottom:0}
+.ttype.std{grid-template-columns:minmax(0,1.2fr) minmax(60px,1fr) auto auto}
+.ttype .tname{font:inherit;font-weight:700;border:1.5px solid transparent;background:none;border-radius:8px;padding:3px 6px;margin:-4px 0 2px -7px;width:100%;max-width:260px}
+.ttype .tname:hover{border-color:var(--line)}.ttype .tname:focus{outline:none;border-color:var(--accent);background:var(--bg)}
+.tqin{display:flex;gap:8px}.tqin .f{width:90px}
+.tqend{display:flex;align-items:center;gap:8px;min-width:98px}
+.evabout{margin:4px 0 0;white-space:pre-line;line-height:1.55;color:#3a3f5c}
 .tkrow{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:6px}
 .tkrow.out{opacity:.5}
 .tkrow .stepper button{width:36px;height:36px}
@@ -479,7 +487,7 @@ main{padding:20px 16px 28px;padding-left:max(16px,env(safe-area-inset-left,0px))
 .mrow{display:flex;gap:24px;position:relative;font-weight:700}
 .mrow small{display:block;font-size:11px;font-weight:600;opacity:.7}
 @media(max-width:1100px){.evd{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.tiers{grid-template-columns:minmax(0,1fr)}.ttype{grid-template-columns:minmax(0,1fr) 90px auto}.ttype .meter{grid-column:1/-1;grid-row:2}}
+@media(max-width:700px){.tiers{grid-template-columns:minmax(0,1fr)}.ttype{grid-template-columns:minmax(0,1fr) 90px auto}.ttype .meter{grid-column:1/-1;grid-row:2}.ttype.std{grid-template-columns:minmax(0,1fr) auto}.ttype.std .tqin{grid-column:1/-1;grid-row:3}.tqin .f{flex:1;width:auto}}
 
 @media(max-width:1100px){.ed{grid-template-columns:minmax(0,1fr)}.pal{flex-direction:row;flex-wrap:wrap}.pal h3{width:100%}.insp{position:static}}
 .vlogo{width:54px;height:54px;border-radius:14px;background:#fff;object-fit:contain;flex:none;display:grid;place-items:center;padding:4px}

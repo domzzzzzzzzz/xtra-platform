@@ -275,6 +275,23 @@ describe('ticketing', () => {
     ticketToken = token;
   });
 
+  it('edits an event after sales: new time, wallet update, holders told once each', async () => {
+    const before = (await api.get(`${v()}/events/${eventId}`)).body;
+    expect((await api.patch(`${v()}/events/${eventId}`, { endsAt: new Date(Date.parse(before.startsAt) - 3600_000).toISOString() })).status).toBe(400);
+    const moved = new Date(Date.parse(before.startsAt) + 86400_000).toISOString();
+    const r = await api.patch(`${v()}/events/${eventId}`, { title: 'Amr Diab Live', startsAt: moved, description: 'Two hours, full band', notifyHolders: true });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ title: 'Amr Diab Live', description: 'Two hours, full band' });
+    expect(r.body.told).toBeGreaterThan(0);
+    const sent = await db.select().from(schema.messages).where(eq(schema.messages.kind, 'event_changed'));
+    const to = sent.map((m) => m.to);
+    expect(new Set(to).size).toBe(to.length);
+    expect(to).toContain('lina@example.com');
+    // Same time again or no notify: nobody is told.
+    expect((await api.patch(`${v()}/events/${eventId}`, { startsAt: moved, notifyHolders: true })).body.told).toBe(0);
+    expect((await api.patch(`${v()}/events/${eventId}`, { startsAt: before.startsAt })).body.told).toBe(0);
+  });
+
   it('wallets: Google link and Apple pass with the table, and the Apple update service', async () => {
     const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
     Object.assign(config.googleWallet, { issuerId: '3388000000012345678', serviceAccountEmail: 'w@x.iam.gserviceaccount.com', privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() });
