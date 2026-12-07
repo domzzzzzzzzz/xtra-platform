@@ -1471,7 +1471,7 @@ function evDetSheet(id){const e=EVL(id);if(!e)return ['Edit event','<div class="
     <div class="two"><label class="f">Date<input id="eddate" type="date" required value="${tzYmd(r.startsAt)}"></label><label class="f">Doors open<input id="edtime" type="time" required value="${tzHm(r.startsAt)}"></label></div>
     <label class="f"><span>Ends <span class="mute" style="font-weight:400">(optional)</span></span><input id="edend" type="time" value="${r.endsAt?tzHm(r.endsAt):''}"></label>
     <p class="sent" style="margin:-8px 0 0">An end time earlier than the doors means the next morning, like 3:00 AM.</p>
-    ${sold?`<div class="warnbox" id="edmove" hidden><b>${sold} ticket${sold===1?' is':'s are'} already out.</b><span>Their QR codes keep working and wallet passes update by themselves.</span><label class="chk" style="margin-top:6px"><input type="checkbox" id="edtell" checked>Tell every ticket holder about the new time on WhatsApp and email</label></div>`:''}
+    ${sold?`<div class="warnbox" id="edmove" hidden><b>${sold} ticket${sold===1?' is':'s are'} already out.</b><span>Their QR codes keep working and wallet passes update by themselves.</span><label class="chk" style="margin-top:6px"><input type="checkbox" id="edtell" checked>Email every ticket holder about the new time</label></div>`:''}
     <label class="f">Line-up<input id="edline" maxlength="200" value="${esc(e.lineup)}" placeholder="DJ names, music" autocomplete="off"></label>
     <label class="f"><span>About <span class="mute" style="font-weight:400">(optional)</span></span><textarea id="eddesc" rows="4" maxlength="5000" placeholder="What the night is about. Shown on the ticket page.">${esc(e.description)}</textarea></label>
     <label class="f"><span>Rules <span class="mute" style="font-weight:400">(one per line)</span></span><textarea id="edrules" rows="4" placeholder="21+ only&#10;Smart casual">${esc((r.rules||[]).join('\n'))}</textarea></label>
@@ -1486,7 +1486,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target;if(f.id!=='evdet
   const moved=startsAt!==new Date(e.raw.startsAt).toISOString(),tell=moved&&!!$('#edtell')?.checked;
   const body={title:val('edname'),startsAt,endsAt,lineup:val('edline'),description:$('#eddesc').value.trim(),rules:$('#edrules').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,30),maxPerOrder:Math.max(1,Math.min(100,Math.round(+val('edmax')||10))),...(tell?{notifyHolders:true}:{})};
   const btn=f.querySelector('button[type=submit]');btn.disabled=true;btn.textContent='Saving…';
-  const r=await act(()=>PATCH(vurl(`/events/${e.id}`),body).then(x=>{delete PEV[e.id];return x}),x=>x.told?`Saved. ${x.told} ticket holder${x.told===1?'':'s'} told about the new time.`:'Event updated');
+  const r=await act(()=>PATCH(vurl(`/events/${e.id}`),body).then(x=>{delete PEV[e.id];return x}),x=>x.told?`Saved. ${x.told} ticket holder${x.told===1?'':'s'} emailed about the new time.`:'Event updated');
   if(r)closeSheet();else{btn.disabled=false;btn.textContent='Save changes'}});
 function growthSheet(d){
   if(d.k==='camp')return campSheet();

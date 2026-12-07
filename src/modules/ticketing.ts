@@ -13,7 +13,7 @@ import {
   availability, applyPromo, byCount, changeHold, changeHoldInput, checkoutInput, expireHolds, feeRatesFor, hold, holdInput, onTicketsPaid, orderByCode, placeOf, prepareCheckout, sendTickets,
 } from './ticketing-service.js';
 import { upsertGuest, ensureVenueGuest } from './guests-service.js';
-import { notifyWaitlist, waOn } from './waitlist.js';
+import { notifyWaitlist } from './waitlist.js';
 import { eventChanged } from './guest-messages.js';
 import { notifyGuest } from '../integrations/notify.js';
 
@@ -85,18 +85,15 @@ async function tellHolders(e: typeof schema.events.$inferSelect, was: Date) {
     .where(and(eq(schema.tickets.eventId, e.id), eq(schema.ticketOrders.status, 'paid')));
   const fmt = (d: Date) => d.toLocaleString('en-GB', { timeZone: v.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
   const when = fmt(e.startsAt), wasTxt = fmt(was);
-  const seen = new Set<string>(), wa = waOn('xtra_event_changed');
+  const seen = new Set<string>();
   let told = 0;
   for (const r of rows) {
-    // The holder's own phone/email, else the buyer's (who passed the ticket on).
-    let phone = wa ? r.t.phone ?? r.buyerPhone : null, email = (r.t.email ?? r.buyerEmail)?.toLowerCase() ?? null;
-    if (phone && seen.has(phone)) phone = null;
-    if (email && seen.has(email)) email = null;
-    if (!phone && !email) continue;
-    if (phone) seen.add(phone);
-    if (email) seen.add(email);
+    // Email only for now (owner's call). The holder's own email, else the buyer's (who passed the ticket on).
+    const email = (r.t.email ?? r.buyerEmail)?.toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
     const msg = eventChanged(v, { firstName: r.t.firstName || 'there' }, { event: e.title, when, was: wasTxt, qrToken: r.t.qrToken });
-    await notifyGuest({ channel: 'both', phone, email, venueId: v.id, guestId: r.guestId ?? undefined, ...msg }).catch(() => {});
+    await notifyGuest({ channel: 'email', email, venueId: v.id, guestId: r.guestId ?? undefined, ...msg }).catch(() => {});
     told++;
   }
   return told;
@@ -150,7 +147,7 @@ export default async function ticketing(app: FastifyInstance) {
     const before = await loadEvent(req.params.venueId, req.params.eventId);
     const { notifyHolders, ...b } = parse(eventBody.partial().omit({ slug: true }).extend({
       status: z.enum(schema.eventStatus.enumValues).optional(),
-      /** Date or time changed: tell everyone holding a ticket (WhatsApp + email). */
+      /** Date or time changed: email everyone holding a ticket. */
       notifyHolders: z.boolean().optional(),
     }), req.body);
     if (b.status === 'published') {
