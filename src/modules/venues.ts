@@ -58,6 +58,7 @@ const settingsBody = z.object({
   reminder: z.object({ on: z.boolean(), hours: z.number().int().min(1).max(12).default(3) }),
   noShows: z.object({ auto: z.boolean(), blockAfter: z.number().int().min(0).max(10).default(0) }),
   receipt: z.object({ taxId: z.string().trim().max(40), crNo: z.string().trim().max(40), footer: z.string().trim().max(120) }).partial(),
+  tableOrdering: z.object({ on: z.boolean(), pay: z.boolean().default(false) }),
   vip: z.object({ on: z.boolean(), visits: z.number().int().min(0).max(1000), spend: z.number().int().min(0).max(1_000_000_000) }),
   tableWaitlist: z.object({ on: z.boolean() }),
   door: z.object({ idCheck: z.boolean(), minAge: z.number().int().min(0).max(30), capacity: z.number().int().min(0).max(100_000) }),

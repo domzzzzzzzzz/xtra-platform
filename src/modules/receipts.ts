@@ -11,7 +11,7 @@ import { and, eq, lte, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { config } from '../config.js';
 import { venueAccess, SERVICE } from '../lib/http.js';
-import { notFound } from '../lib/errors.js';
+import { forbidden, notFound } from '../lib/errors.js';
 import { billFor } from './tabs.js';
 
 type Tab = typeof schema.tabs.$inferSelect;
@@ -101,9 +101,12 @@ export async function buildReceipt(tab: Tab, venue?: Venue) {
 export default async function receipts(app: FastifyInstance) {
   /* Staff: the bill or receipt of a table, for the 80mm print. */
   app.get<{ Params: { venueId: string; tabId: string } }>('/venues/:venueId/tabs/:tabId/receipt', async (req) => {
-    await venueAccess(req, req.params.venueId, SERVICE);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
     const [t] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.id, req.params.tabId), eq(schema.tabs.venueId, req.params.venueId)));
     if (!t) throw notFound('Bill not found');
+    // A waiter without "All tables" prints only their own tables' bills.
+    const owner = t.waiterId ?? (t.status === 'paid' ? t.openedBy : null);
+    if (!perms.includes('alltables') && owner && owner !== user.sub) throw forbidden('This is another waiter\'s bill');
     return buildReceipt(t);
   });
 

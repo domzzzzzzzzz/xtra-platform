@@ -12,6 +12,7 @@ import { startPayment } from './payments.js';
 import { notifyGuest } from '../integrations/notify.js';
 import { billReceipt } from './guest-messages.js';
 import { buildReceipt } from './receipts.js';
+import type { Perm } from '../lib/access.js';
 
 type P = { venueId: string };
 type PT = P & { tabId: string };
@@ -76,8 +77,105 @@ const openOnly = (t: Tab) => {
   if (t.status !== 'open') throw conflict('This bill is closed', 'tab_closed');
 };
 
+type MenuItem = typeof schema.menuItems.$inferSelect;
+/** On the menu right now: switched on and not run out. */
+export const available = (m: MenuItem) => m.active && (m.stock == null || m.stock > 0);
+
+/* ---------- whose table: a waiter without "All tables" only sees and serves their own */
+export const seesAll = (perms: Perm[]) => perms.includes('alltables');
+
+/** Throws when a waiter touches another waiter's table; a table nobody took yet becomes theirs. */
+export async function mayServe(tab: Tab, user: { sub: string }, perms: Perm[]) {
+  if (seesAll(perms) || tab.waiterId === user.sub) return tab;
+  if (tab.waiterId) {
+    const [w] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, tab.waiterId));
+    throw forbidden(`This is ${w?.name ?? 'another waiter'}'s table. Ask a manager to move it to you.`);
+  }
+  const [u] = await db.update(schema.tabs).set({ waiterId: user.sub })
+    .where(and(eq(schema.tabs.id, tab.id), sql`${schema.tabs.waiterId} is null`)).returning();
+  if (!u) return mayServe((await db.select().from(schema.tabs).where(eq(schema.tabs.id, tab.id)))[0], user, perms);
+  return u;
+}
+
+/* ---------- requests sent again after a lost connection (offline mode) are done once */
+const keyOf = (req: { headers: Record<string, unknown> }, venueId: string) => {
+  const k = req.headers['idempotency-key'];
+  return typeof k === 'string' && k.length >= 8 && k.length <= 80 ? `${venueId}:${k}` : null;
+};
+export async function alreadyDone(req: { headers: Record<string, unknown> }, venueId: string) {
+  const k = keyOf(req, venueId);
+  if (!k) return false;
+  const [r] = await db.select({ key: schema.requestKeys.key }).from(schema.requestKeys).where(eq(schema.requestKeys.key, k));
+  return !!r;
+}
+export async function markDone(req: { headers: Record<string, unknown> }, venueId: string) {
+  const k = keyOf(req, venueId);
+  if (!k) return;
+  await db.insert(schema.requestKeys).values({ key: k, venueId }).onConflictDoNothing();
+  if (Math.random() < 0.02) await db.delete(schema.requestKeys).where(sql`${schema.requestKeys.createdAt} < now() - interval '3 days'`);
+}
+
+export const orderLine = z.object({
+  menuItemId: z.string().uuid(), qty: z.number().int().min(1).max(99), note: z.string().trim().max(200).default(''),
+  /** Picked extras, by group and choice name. */
+  options: z.array(z.object({ group: z.string(), name: z.string() })).max(40).default([]),
+});
+
+/**
+ * Put items on a bill. Counted items come off their stock in the same step,
+ * so two tables can never order the last bottle; at 0 the item leaves the menu.
+ */
+export async function addItems(tab: Tab, items: z.infer<typeof orderLine>[], by: { userId: string | null; byGuest?: boolean }) {
+  const menu = await db.select().from(schema.menuItems)
+    .where(and(eq(schema.menuItems.venueId, tab.venueId), inArray(schema.menuItems.id, items.map((i) => i.menuItemId))));
+  const rows = items.map((i) => {
+    const m = menu.find((x) => x.id === i.menuItemId);
+    if (!m || !m.active) throw badRequest('An item is not on the menu', 'not_on_menu');
+    if (m.stock != null && m.stock <= 0) throw conflict(`${m.name} is sold out`, 'sold_out');
+    const options = pickOptions(m, i.options);
+    const unitPrice = m.price + options.reduce((s, o) => s + o.price, 0);
+    return {
+      tabId: tab.id, menuItemId: m.id, name: m.name, unitPrice, qty: i.qty, note: i.note, options, station: m.station,
+      addedBy: by.userId, byGuest: !!by.byGuest, stockTaken: m.stock != null,
+    };
+  });
+  await db.transaction(async (tx) => {
+    const need = new Map<string, number>();
+    for (const r of rows) if (r.stockTaken) need.set(r.menuItemId, (need.get(r.menuItemId) ?? 0) + r.qty);
+    for (const [mid, qty] of need) {
+      const [ok] = await tx.update(schema.menuItems).set({ stock: sql`${schema.menuItems.stock} - ${qty}` })
+        .where(and(eq(schema.menuItems.id, mid), sql`${schema.menuItems.stock} >= ${qty}`)).returning({ id: schema.menuItems.id });
+      if (!ok) {
+        const [m] = await tx.select().from(schema.menuItems).where(eq(schema.menuItems.id, mid));
+        throw conflict(m?.stock ? `Only ${m.stock} ${m.name} left` : `${m?.name ?? 'This item'} is sold out`, m?.stock ? 'low_stock' : 'sold_out');
+      }
+    }
+    await tx.insert(schema.tabItems).values(rows);
+  });
+}
+
+/** Put back on the shelf what a removed line took. */
+async function giveBack(it: typeof schema.tabItems.$inferSelect, qty: number) {
+  if (!it.stockTaken || !it.menuItemId) return;
+  await db.update(schema.menuItems).set({ stock: sql`${schema.menuItems.stock} + ${qty}` })
+    .where(and(eq(schema.menuItems.id, it.menuItemId), sql`${schema.menuItems.stock} is not null`));
+}
+
+/** "Send": every new item goes to the kitchen or bar screen under one ticket number. */
+export async function sendTab(tab: Tab) {
+  return db.transaction(async (tx) => {
+    // One venue at a time so two waiters never get the same ticket number.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'ticket:' + tab.venueId}))`);
+    const [{ n }] = await tx.select({ n: sql<number>`coalesce(max(${schema.tabItems.ticketNo}), 0)::int` })
+      .from(schema.tabItems).innerJoin(schema.tabs, eq(schema.tabs.id, schema.tabItems.tabId))
+      .where(eq(schema.tabs.venueId, tab.venueId));
+    return tx.update(schema.tabItems).set({ status: 'sent', ticketNo: n + 1, sentAt: new Date() })
+      .where(and(eq(schema.tabItems.tabId, tab.id), eq(schema.tabItems.status, 'new'))).returning();
+  });
+}
+
 /** Freeze totals, record the guest's spend and points. Safe to call twice. */
-export async function onTabPaid(tabId: string, method: (typeof schema.payMethod.enumValues)[number]) {
+export async function onTabPaid(tabId: string, method: (typeof schema.payMethod.enumValues)[number], o: { tip?: number; paidAmount?: number; by?: string } = {}) {
   const [tab] = await db.select().from(schema.tabs).where(eq(schema.tabs.id, tabId));
   if (!tab || tab.status !== 'open') return null;
   const { bill, payments } = await billFor(tab);
@@ -89,7 +187,9 @@ export async function onTabPaid(tabId: string, method: (typeof schema.payMethod.
       depositCredit: bill.depositCredit, total: bill.total, payMethod: methods.size > 1 ? 'mixed' : ([...methods][0] ?? method), paidAt: new Date(),
     }).where(and(eq(schema.tabs.id, tab.id), eq(schema.tabs.status, 'open'))).returning();
     if (!u) return null;
-    if (rest > 0) await tx.insert(schema.tabPayments).values({ venueId: u.venueId, tabId: u.id, amount: rest, method });
+    // Paid online: whatever came in above the bill is the guest's tip.
+    const tip = Math.max(0, o.tip ?? (o.paidAmount != null ? o.paidAmount - rest : 0));
+    if (rest > 0 || tip > 0) await tx.insert(schema.tabPayments).values({ venueId: u.venueId, tabId: u.id, amount: Math.max(0, rest), method, tip, takenBy: o.by ?? null });
     if (u.guestId) await recordSpend(tx, u.venueId, u.guestId, bill.total + bill.depositCredit, u.id, 'bill', false);
     if (u.reservationId) await tx.update(schema.reservations).set({ status: 'completed' }).where(eq(schema.reservations.id, u.reservationId));
     return u;
@@ -129,6 +229,8 @@ export default async function tabs(app: FastifyInstance) {
     category: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(80), description: z.string().max(300).default(''),
     price: z.number().int().min(0), active: z.boolean().default(true), sort: z.number().int().default(0),
     station: z.enum(schema.STATIONS).default('bar'), options: z.array(optionGroup).max(8).default([]),
+    /** null = not counted. */
+    stock: z.number().int().min(0).max(100000).nullable().default(null), bottle: z.boolean().default(false),
   });
 
   app.post<{ Params: P }>('/venues/:venueId/menu', async (req, reply) => {
@@ -149,16 +251,70 @@ export default async function tabs(app: FastifyInstance) {
   });
 
   /* ---------- tabs (a table's running bill) */
+  /*
+   * Open bills. Every table shows on the floor, but a waiter without "All tables"
+   * only gets the order and bill of their own tables (and ones nobody took yet).
+   */
   app.get<{ Params: P; Querystring: { status?: 'open' | 'paid' } }>('/venues/:venueId/tabs', async (req) => {
-    await venueAccess(req, req.params.venueId, SERVICE);
-    const rows = await db.select().from(schema.tabs)
-      .where(and(eq(schema.tabs.venueId, req.params.venueId), eq(schema.tabs.status, req.query.status ?? 'open')))
-      .orderBy(asc(schema.tabs.createdAt));
-    return Promise.all(rows.map(async (t) => ({ ...t, ...(await billFor(t)) })));
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    const status = parse(z.enum(['open', 'paid']).default('open'), req.query.status);
+    const rows = await db.select({ t: schema.tabs, waiter: schema.users.name }).from(schema.tabs)
+      .leftJoin(schema.users, eq(schema.users.id, schema.tabs.waiterId))
+      .where(and(eq(schema.tabs.venueId, req.params.venueId), eq(schema.tabs.status, status)))
+      .orderBy(desc(schema.tabs.createdAt)).limit(status === 'open' ? 500 : 100);
+    const all = seesAll(perms);
+    return Promise.all(rows.reverse().map(async ({ t, waiter }) => {
+      const mine = all || !t.waiterId || t.waiterId === user.sub;
+      return { ...t, waiterName: waiter ?? null, mine, ...(mine ? await billFor(t) : { items: [], payments: [], bill: null }) };
+    }));
+  });
+
+  /*
+   * Bills already paid, newest first, to print a receipt again. One night
+   * (6 AM to 6 AM) or a search by table, guest or receipt number.
+   */
+  app.get<{ Params: P; Querystring: { night?: string; q?: string } }>('/venues/:venueId/tabs/history', async (req) => {
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    const night = parse(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), req.query.night);
+    const q = parse(z.string().trim().max(60).optional(), req.query.q)?.toLowerCase() ?? '';
+    const nightOf = sql`((t.paid_at at time zone 'Africa/Cairo') - interval '6 hours')::date`;
+    const rows = await db.execute(sql`
+      select t.id, t.total, t.pay_method as "payMethod", t.paid_at as "paidAt", t.created_at as "openedAt", t.party_size as "partySize",
+        t.waiter_id as "waiterId", coalesce(t.waiter_id, t.opened_by) as "servedBy", f.label as "table", w.name as "waiter",
+        coalesce(nullif(trim(concat(g.first_name, ' ', g.last_name)), ''), t.guest_name) as "guest",
+        (select count(*)::int from tabs x where x.venue_id = t.venue_id and x.status = 'paid' and x.paid_at <= t.paid_at) as "number",
+        (select coalesce(sum(p.tip), 0)::int from tab_payments p where p.tab_id = t.id) as "tip",
+        (select coalesce(sum(i.qty), 0)::int from tab_items i where i.tab_id = t.id and i.status <> 'void') as "items"
+      from tabs t
+      left join floor_items f on f.id = t.table_id
+      left join guests g on g.id = t.guest_id
+      left join users w on w.id = coalesce(t.waiter_id, t.opened_by)
+      where t.venue_id = ${req.params.venueId} and t.status = 'paid'
+        ${night && !q ? sql`and ${nightOf} = ${night}` : sql``}
+        ${seesAll(perms) ? sql`` : sql`and coalesce(t.waiter_id, t.opened_by) = ${user.sub}`}
+      order by t.paid_at desc limit ${q ? 400 : 300}`);
+    let list = rows.rows as any[];
+    if (q) list = list.filter((r) => [r.table, r.guest, r.waiter, String(r.number), String(r.id).slice(0, 8)].some((x) => x && String(x).toLowerCase().includes(q.replace(/^#/, '')))).slice(0, 60);
+    return list;
+  });
+
+  /* Who looks after a table. Managers move it to anyone; a waiter can take a table nobody has. */
+  app.post<{ Params: PT }>('/venues/:venueId/tabs/:tabId/waiter', async (req) => {
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    const tab = await loadTab(req.params.venueId, req.params.tabId);
+    openOnly(tab);
+    const { userId } = parse(z.object({ userId: z.string().uuid().nullable() }), req.body);
+    if (!seesAll(perms) && !(userId === user.sub && !tab.waiterId)) throw forbidden('Ask a manager to move this table');
+    if (userId) {
+      const [st] = await db.select().from(schema.venueStaff).where(and(eq(schema.venueStaff.venueId, tab.venueId), eq(schema.venueStaff.userId, userId)));
+      if (!st && !(userId === user.sub && user.sa)) throw badRequest('Not on this venue\'s staff');
+    }
+    const [u] = await db.update(schema.tabs).set({ waiterId: userId }).where(eq(schema.tabs.id, tab.id)).returning();
+    return { ...u, ...(await billFor(u)) };
   });
 
   app.post<{ Params: P }>('/venues/:venueId/tabs', async (req, reply) => {
-    const { user } = await venueAccess(req, req.params.venueId, SERVICE);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
     const b = parse(z.object({
       tableId: z.string().uuid().optional(), reservationId: z.string().uuid().optional(),
       /** Walk-ins: name and party size, phone to keep them as a guest. */
@@ -192,6 +348,8 @@ export default async function tabs(app: FastifyInstance) {
     }
     const [tab] = await db.insert(schema.tabs).values({
       venueId: req.params.venueId, tableId: tableId ?? null, reservationId: b.reservationId ?? null, guestId, openedBy: user.sub,
+      // A waiter who opens a table looks after it; managers and hosts leave it for a waiter to take.
+      waiterId: perms.includes('orders') && !seesAll(perms) ? user.sub : null,
       guestName: b.guestName ?? null, partySize,
     }).returning();
     reply.code(201);
@@ -199,57 +357,41 @@ export default async function tabs(app: FastifyInstance) {
   });
 
   app.get<{ Params: PT }>('/venues/:venueId/tabs/:tabId', async (req) => {
-    await venueAccess(req, req.params.venueId, SERVICE);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
     const tab = await loadTab(req.params.venueId, req.params.tabId);
+    if (!seesAll(perms) && tab.waiterId && tab.waiterId !== user.sub) throw forbidden('This is another waiter\'s table');
     return { ...tab, ...(await billFor(tab)) };
   });
 
   app.post<{ Params: PT }>('/venues/:venueId/tabs/:tabId/items', async (req) => {
-    const { user } = await venueAccess(req, req.params.venueId, SERVICE);
-    const tab = await loadTab(req.params.venueId, req.params.tabId);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    let tab = await loadTab(req.params.venueId, req.params.tabId);
     openOnly(tab);
-    const { items } = parse(z.object({
-      items: z.array(z.object({
-        menuItemId: z.string().uuid(), qty: z.number().int().min(1).max(99), note: z.string().trim().max(200).default(''),
-        /** Picked extras, by group and choice name. */
-        options: z.array(z.object({ group: z.string(), name: z.string() })).max(40).default([]),
-      })).min(1).max(50),
-    }), req.body);
-    const menu = await db.select().from(schema.menuItems)
-      .where(and(eq(schema.menuItems.venueId, tab.venueId), inArray(schema.menuItems.id, items.map((i) => i.menuItemId))));
-    const rows = items.map((i) => {
-      const m = menu.find((x) => x.id === i.menuItemId);
-      if (!m || !m.active) throw badRequest('An item is not on the menu');
-      const options = pickOptions(m, i.options);
-      const unitPrice = m.price + options.reduce((s, o) => s + o.price, 0);
-      return { tabId: tab.id, menuItemId: m.id, name: m.name, unitPrice, qty: i.qty, note: i.note, options, station: m.station, addedBy: user.sub };
-    });
-    await db.insert(schema.tabItems).values(rows);
+    const { items } = parse(z.object({ items: z.array(orderLine).min(1).max(50) }), req.body);
+    tab = await mayServe(tab, user, perms);
+    if (!(await alreadyDone(req, tab.venueId))) {
+      await addItems(tab, items, { userId: user.sub });
+      await markDone(req, tab.venueId);
+    }
     return { ...tab, ...(await billFor(tab)) };
   });
 
-  /* "Send": every new item goes to the kitchen or bar screen under one ticket number. */
   app.post<{ Params: PT }>('/venues/:venueId/tabs/:tabId/send', async (req) => {
-    await venueAccess(req, req.params.venueId, SERVICE);
-    const tab = await loadTab(req.params.venueId, req.params.tabId);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    let tab = await loadTab(req.params.venueId, req.params.tabId);
     openOnly(tab);
-    const sent = await db.transaction(async (tx) => {
-      // One venue at a time so two waiters never get the same ticket number.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'ticket:' + tab.venueId}))`);
-      const [{ n }] = await tx.select({ n: sql<number>`coalesce(max(${schema.tabItems.ticketNo}), 0)::int` })
-        .from(schema.tabItems).innerJoin(schema.tabs, eq(schema.tabs.id, schema.tabItems.tabId))
-        .where(eq(schema.tabs.venueId, tab.venueId));
-      return tx.update(schema.tabItems).set({ status: 'sent', ticketNo: n + 1, sentAt: new Date() })
-        .where(and(eq(schema.tabItems.tabId, tab.id), eq(schema.tabItems.status, 'new'))).returning();
-    });
+    tab = await mayServe(tab, user, perms);
+    const sent = await sendTab(tab);
     return { sent: sent.length, ticketNo: sent[0]?.ticketNo ?? null, items: sent };
   });
 
   /* Take one off: a given line, or the newest of an item (not sent yet first). Sent items need a manager. */
   app.post<{ Params: PT }>('/venues/:venueId/tabs/:tabId/remove', async (req) => {
-    const { role } = await venueAccess(req, req.params.venueId, SERVICE);
-    const tab = await loadTab(req.params.venueId, req.params.tabId);
+    const { role, user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    let tab = await loadTab(req.params.venueId, req.params.tabId);
     openOnly(tab);
+    tab = await mayServe(tab, user, perms);
+    if (await alreadyDone(req, tab.venueId)) return { ...tab, ...(await billFor(tab)) };
     const b = parse(z.object({ menuItemId: z.string().uuid().optional(), itemId: z.string().uuid().optional() })
       .refine((x) => x.menuItemId || x.itemId, 'Say which item'), req.body);
     const rows = await db.select().from(schema.tabItems)
@@ -261,14 +403,17 @@ export default async function tabs(app: FastifyInstance) {
     if (it.status !== 'new' && !MANAGERS.includes(role)) throw forbidden('Ask a manager to remove an item that was sent to the bar');
     if (it.qty > 1) await db.update(schema.tabItems).set({ qty: it.qty - 1 }).where(eq(schema.tabItems.id, it.id));
     else await db.update(schema.tabItems).set({ status: 'void' }).where(eq(schema.tabItems.id, it.id));
+    await giveBack(it, 1);
+    await markDone(req, tab.venueId);
     return { ...tab, ...(await billFor(tab)) };
   });
 
   /* The table asked for the bill: shows on the floor map. */
   app.post<{ Params: PT }>('/venues/:venueId/tabs/:tabId/ask-bill', async (req) => {
-    await venueAccess(req, req.params.venueId, SERVICE);
-    const tab = await loadTab(req.params.venueId, req.params.tabId);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    let tab = await loadTab(req.params.venueId, req.params.tabId);
     openOnly(tab);
+    tab = await mayServe(tab, user, perms);
     const [u] = await db.update(schema.tabs).set({ billRequestedAt: new Date() }).where(eq(schema.tabs.id, tab.id)).returning();
     return u;
   });
@@ -280,6 +425,7 @@ export default async function tabs(app: FastifyInstance) {
     const [it] = await db.update(schema.tabItems).set({ status: 'void' })
       .where(and(eq(schema.tabItems.id, req.params.itemId), eq(schema.tabItems.tabId, tab.id), ne(schema.tabItems.status, 'void'))).returning();
     if (!it) throw notFound('Item not found');
+    await giveBack(it, it.qty);
     return { ...tab, ...(await billFor(tab)) };
   });
 
@@ -288,10 +434,12 @@ export default async function tabs(app: FastifyInstance) {
    * When the parts reach the total the bill closes and the table is free.
    */
   app.post<{ Params: PT }>('/venues/:venueId/tabs/:tabId/payments', async (req) => {
-    const { user } = await venueAccess(req, req.params.venueId, SERVICE);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
     const b = parse(z.object({
       method: z.enum(['card', 'cash', 'instapay', 'wallet']), amount: z.number().int().min(1), label: z.string().trim().max(40).default(''),
+      tip: z.number().int().min(0).max(10_000_000).default(0),
     }), req.body);
+    await mayServe(await loadTab(req.params.venueId, req.params.tabId), user, perms);
     const res = await db.transaction(async (tx) => {
       // One payment at a time per bill, so two waiters can't overpay it.
       await tx.execute(sql`select 1 from tabs where id = ${req.params.tabId} for update`);
@@ -299,7 +447,7 @@ export default async function tabs(app: FastifyInstance) {
       openOnly(tab);
       const { bill } = await billFor(tab);
       if (b.amount > bill.remaining) throw badRequest(`Only ${(bill.remaining / 100).toLocaleString('en-US')} EGP is left on this bill`, 'over_pay');
-      await tx.insert(schema.tabPayments).values({ venueId: tab.venueId, tabId: tab.id, amount: b.amount, method: b.method, label: b.label, takenBy: user.sub });
+      await tx.insert(schema.tabPayments).values({ venueId: tab.venueId, tabId: tab.id, amount: b.amount, method: b.method, label: b.label, tip: b.tip, takenBy: user.sub });
       return { tab, closes: b.amount === bill.remaining };
     });
     if (res.closes) {
@@ -325,25 +473,34 @@ export default async function tabs(app: FastifyInstance) {
    * staff on the spot. "paymob" returns a link the guest pays on their phone.
    */
   app.post<{ Params: PT }>('/venues/:venueId/tabs/:tabId/pay', async (req) => {
-    await venueAccess(req, req.params.venueId, SERVICE);
-    const tab = await loadTab(req.params.venueId, req.params.tabId);
+    const { user, perms } = await venueAccess(req, req.params.venueId, SERVICE);
+    let tab = await loadTab(req.params.venueId, req.params.tabId);
     openOnly(tab);
-    const { method } = parse(z.object({ method: z.enum(['card', 'cash', 'instapay', 'wallet', 'paymob']) }), req.body);
+    tab = await mayServe(tab, user, perms);
+    const { method, tip } = parse(z.object({
+      method: z.enum(['card', 'cash', 'instapay', 'wallet', 'paymob']), tip: z.number().int().min(0).max(10_000_000).default(0),
+    }), req.body);
     const { bill } = await billFor(tab);
     if (method === 'paymob' && bill.remaining > 0) {
+      return { status: 'pending', bill, ...(await payOnline(tab, bill.remaining, tip)) };
+    }
+    const paid = await onTabPaid(tab.id, bill.total === 0 ? 'free' : method, { tip, by: user.sub });
+    if (!paid) throw conflict('This bill is closed', 'tab_closed');
+    return { status: 'paid', bill, tab: paid };
+  });
+}
+
+/** A Paymob link for the rest of the bill plus the tip; the webhook closes the bill. */
+export async function payOnline(tab: Tab, remaining: number, tip: number, redirectUrl = `${config.publicAppUrl}/paid`) {
+  {
       let customer = { firstName: 'Guest', lastName: '', email: null as string | null, phone: '+200000000000' };
       if (tab.guestId) {
         const [g] = await db.select().from(schema.guests).where(eq(schema.guests.id, tab.guestId));
         if (g) customer = { firstName: g.firstName, lastName: g.lastName, email: g.email, phone: g.phone };
       }
-      const pay = await startPayment({
-        venueId: tab.venueId, purpose: 'tab', refId: tab.id, amount: bill.remaining, description: 'Table bill',
-        customer, redirectUrl: `${config.publicAppUrl}/paid`,
+      return startPayment({
+        venueId: tab.venueId, purpose: 'tab', refId: tab.id, amount: remaining + tip, description: 'Table bill',
+        customer, redirectUrl,
       });
-      return { status: 'pending', bill, ...pay };
-    }
-    const paid = await onTabPaid(tab.id, bill.total === 0 ? 'free' : method);
-    if (!paid) throw conflict('This bill is closed', 'tab_closed');
-    return { status: 'paid', bill, tab: paid };
-  });
+  }
 }

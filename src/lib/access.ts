@@ -11,7 +11,7 @@
 export const FEATURES = ['reservations', 'ordering', 'ticketing', 'marketing', 'guests', 'community'] as const;
 export type Feature = (typeof FEATURES)[number];
 
-export const PERMS = ['floor', 'bookings', 'door', 'orders', 'events', 'marketing', 'guests', 'community', 'editor', 'setup', 'staff', 'reports', 'messages', 'kitchen', 'promoters'] as const;
+export const PERMS = ['floor', 'bookings', 'door', 'orders', 'events', 'marketing', 'guests', 'community', 'editor', 'setup', 'staff', 'reports', 'messages', 'kitchen', 'promoters', 'alltables'] as const;
 export type Perm = (typeof PERMS)[number];
 
 export const PRESETS: Record<'owner' | 'manager' | 'door' | 'waiter', Perm[]> = {
@@ -23,7 +23,7 @@ export const PRESETS: Record<'owner' | 'manager' | 'door' | 'waiter', Perm[]> = 
 
 /** Which feature a screen belongs to (screens with none are always there). */
 export const PERM_FEATURE: Partial<Record<Perm, Feature>> = {
-  bookings: 'reservations', door: 'reservations', orders: 'ordering', kitchen: 'ordering', promoters: 'reservations', events: 'ticketing',
+  bookings: 'reservations', door: 'reservations', orders: 'ordering', kitchen: 'ordering', alltables: 'ordering', promoters: 'reservations', events: 'ticketing',
   marketing: 'marketing', guests: 'guests', community: 'community',
 };
 
@@ -50,6 +50,9 @@ const RULES: [method: string, test: RegExp, rule: Rule][] = [
   ['GET', /^\/tiers$/, ANY],
   ['*', /^\/tiers$/, { any: ['community'], feature: 'community' }],
   ['GET', /^\/menu$/, ANY],
+  ['*', /^\/menu\/stock$/, { any: ['orders', 'setup', 'reports'], feature: 'ordering' }],
+  ['GET', /^\/table-qr$/, { any: ['setup', 'editor'], feature: 'ordering' }],
+  ['GET', /^\/team$/, ANY],
   ['*', /^\/menu(\/|$)/, { any: ['orders', 'setup'], feature: 'ordering' }],
   ['GET', /^\/(reservations|tonight)$/, { any: ['floor', 'bookings', 'door'], feature: 'reservations' }],
   ['POST', /^\/reservations\/:id\/seat$/, { any: ['floor', 'bookings'], feature: 'reservations' }],

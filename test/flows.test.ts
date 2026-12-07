@@ -540,7 +540,39 @@ describe('Reports', () => {
     await api.post(`${v()}/staff`, { name: 'Dina Door', email: 'dina@lumen.eg', password: 'password1', role: 'door' });
     await api.login('dina@lumen.eg', 'password1');
     expect((await api.get(`${v()}/reports`)).status).toBe(403);
+    // ...and have no branches to compare.
+    expect((await api.get('/api/reports/venues')).body.venues).toEqual([]);
     api.setToken(ownerToken);
+  });
+
+  it('has the deeper cuts: hours, categories, voids, party sizes, guests and the range before', async () => {
+    api.setToken(ownerToken);
+    const r = (await api.get(`${v()}/reports`)).body;
+    expect(r.previousDays.length).toBe(r.days.length);
+    expect(r.byHour.reduce((s: number, x: any) => s + x.total, 0)).toBe(r.byCategory.reduce((s: number, x: any) => s + x.total, 0));
+    expect(r.byHour.every((x: any) => x.dow >= 1 && x.dow <= 7 && x.hour >= 0 && x.hour < 24)).toBe(true);
+    expect(r.voids).toMatchObject({ items: expect.any(Number), total: expect.any(Number) });
+    expect(r.partySizes.reduce((s: number, x: any) => s + x.bookings, 0)).toBe(r.bookings.confirmed);
+    expect(r.guests.came).toBe(r.guests.fresh + r.guests.returning);
+  });
+
+  it('puts every branch an owner runs side by side', async () => {
+    api.setToken(ownerToken);
+    const one = (await api.get('/api/reports/venues')).body;
+    expect(one.venues.map((x: any) => x.id)).toEqual([v().split('/').pop()]);
+    expect(one.venues[0].money.total).toBe((await api.get(`${v()}/reports`)).body.money.total);
+    expect(one.venues[0].days.length).toBe(30);
+    // A second branch for the same owner shows up next to the first.
+    await api.login('admin@xtra.eg', 'admin1234');
+    const zayed = await api.post('/api/admin/venues', { name: 'Lumen Zayed', owner: { name: 'Owner', email: 'owner@lumen.eg', password: 'password1' } });
+    expect(zayed.status).toBe(201);
+    expect((await api.get('/api/reports/venues?from=2026-01-01&to=2026-01-07')).body.venues.length).toBeGreaterThanOrEqual(2);
+    api.setToken(ownerToken);
+    const two = (await api.get('/api/reports/venues?from=2026-01-01&to=2026-01-07')).body;
+    expect(two.venues.map((x: any) => x.name).sort()).toEqual(['Lumen Rooftop', 'Lumen Zayed']);
+    expect(two.previous).toEqual({ from: '2025-12-25', to: '2025-12-31' });
+    expect(two.venues.every((x: any) => x.days.length === 7 && typeof x.previous.total === 'number')).toBe(true);
+    expect((await api.get('/api/reports/venues?from=2026-02-01&to=2026-01-01')).status).toBe(400);
   });
 });
 

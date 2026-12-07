@@ -269,7 +269,7 @@ export default async function reservations(app: FastifyInstance) {
 
   /* Seat a booking: marks it arrived (if not scanned yet) and opens its bill. */
   app.post<{ Params: PR }>('/venues/:venueId/reservations/:id/seat', async (req) => {
-    const { user } = await venueAccess(req, req.params.venueId, FLOOR);
+    const { user, perms } = await venueAccess(req, req.params.venueId, FLOOR);
     const b = parse(z.object({ tableId: z.string().uuid().optional() }), req.body ?? {});
     let r = await loadRes(req.params.venueId, req.params.id);
     if (!['confirmed', 'arrived', 'accepted'].includes(r.status)) throw conflict('This booking cannot be seated', 'not_confirmed');
@@ -288,6 +288,8 @@ export default async function reservations(app: FastifyInstance) {
     const [open] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.reservationId, r.id), eq(schema.tabs.status, 'open')));
     const tab = open ?? (await db.insert(schema.tabs).values({
       venueId: r.venueId, reservationId: r.id, tableId, guestId: r.guestId, partySize: r.partySize, openedBy: user.sub,
+      // A waiter who seats the table looks after it; a host or manager leaves it for a waiter to take.
+      waiterId: perms.includes('orders') && !perms.includes('alltables') ? user.sub : null,
     }).returning())[0];
     return { reservation: r, tab };
   });

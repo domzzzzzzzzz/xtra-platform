@@ -60,6 +60,8 @@ export type VenueSettings = {
   noShows?: { auto: boolean; blockAfter: number };
   /** Printed on bills and receipts: tax registration number, commercial register, a closing line. */
   receipt?: { taxId?: string; crNo?: string; footer?: string };
+  /** Guests order (and, with `pay`, pay) from their phone by the QR on their table. Off unless switched on. */
+  tableOrdering?: { on: boolean; pay: boolean };
   /** Tag guests VIP by themselves once they reach `visits` visits or `spend` piastres (0 = that rule is not used). On unless switched off. */
   vip?: { on: boolean; visits: number; spend: number };
   /** Table waitlist when the venue is full, with a WhatsApp when a table frees. Off unless switched on. */
@@ -312,7 +314,24 @@ export const menuItems = pgTable('menu_items', {
   station: text('station').$type<Station>().notNull().default('bar'),
   /** Extras the waiter picks when ordering (size, sauce, "no ice"). Prices add to the item. */
   options: jsonb('options').$type<MenuOptionGroup[]>().notNull().default([]),
+  /** How many are left. null = not counted. At 0 the item drops off every menu until restocked. */
+  stock: integer('stock'),
+  /** Counted as a bottle in the bottles report. */
+  bottle: boolean('bottle').notNull().default(false),
 });
+
+/** Stock added or counted by staff (sales are read from the bills). */
+export const stockMoves = pgTable('stock_moves', {
+  id: id(),
+  venueId: venueRef(),
+  menuItemId: uuid('menu_item_id').notNull().references(() => menuItems.id, { onDelete: 'cascade' }),
+  /** restock = bottles came in, count = the stock was corrected after a count. */
+  kind: text('kind').$type<'restock' | 'count'>().notNull(),
+  change: integer('change').notNull(),
+  after: integer('after').notNull(),
+  by: uuid('by'),
+  createdAt: createdAt(),
+}, (t) => [index('stock_moves_venue_idx').on(t.venueId, t.createdAt)]);
 
 export const STATIONS = ['kitchen', 'bar'] as const;
 export type Station = (typeof STATIONS)[number];
@@ -336,6 +355,8 @@ export const tabs = pgTable('tabs', {
   billRequestedAt: timestamp('bill_requested_at', { withTimezone: true }),
   status: tabStatus('status').notNull().default('open'),
   openedBy: uuid('opened_by'),
+  /** The waiter looking after the table. Gets the tips. null = nobody took it yet. */
+  waiterId: uuid('waiter_id'),
   subtotal: integer('subtotal').notNull().default(0),
   minSpendTopUp: integer('min_spend_top_up').notNull().default(0),
   service: integer('service').notNull().default(0),
@@ -367,6 +388,10 @@ export const tabItems = pgTable('tab_items', {
   sentAt: timestamp('sent_at', { withTimezone: true }),
   readyAt: timestamp('ready_at', { withTimezone: true }),
   addedBy: uuid('added_by'),
+  /** Ordered by the guest from the QR on the table. */
+  byGuest: boolean('by_guest').notNull().default(false),
+  /** Taken off the item's stock when ordered (given back if removed). */
+  stockTaken: boolean('stock_taken').notNull().default(false),
   createdAt: createdAt(),
 }, (t) => [index('tab_items_tab_idx').on(t.tabId)]);
 
@@ -382,6 +407,8 @@ export const tabPayments = pgTable('tab_payments', {
   method: payMethod('method').notNull(),
   /** Who paid this part, if staff typed it ("Omar"). */
   label: text('label').notNull().default(''),
+  /** Tip on top of `amount` (not part of the bill). Goes to the table's waiter. */
+  tip: integer('tip').notNull().default(0),
   takenBy: uuid('taken_by'),
   createdAt: createdAt(),
 }, (t) => [index('tab_payments_tab_idx').on(t.tabId), index('tab_payments_venue_idx').on(t.venueId, t.createdAt)]);
@@ -793,6 +820,12 @@ export const waitlist = pgTable('waitlist', {
   createdAt: createdAt(),
 }, (t) => [index('waitlist_event_idx').on(t.eventId, t.status)]);
 
+/** Requests already done, so an order sent again after a lost connection is not added twice. */
+export const requestKeys = pgTable('request_keys', {
+  key: text('key').primaryKey(),
+  venueId: venueRef(),
+  createdAt: createdAt(),
+});
 /** A ticket sent from one person to another. The old QR (oldToken) no longer works. */
 export const ticketTransfers = pgTable('ticket_transfers', {
   id: id(),
