@@ -6,6 +6,7 @@ import { parse, venueAccess, MANAGERS, SERVICE } from '../lib/http.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { computeBill, type Bill } from '../lib/pricing.js';
 import { config } from '../config.js';
+import { freedLater } from './table-waitlist.js';
 import { recordSpend, upsertGuest, ensureVenueGuest } from './guests-service.js';
 import { startPayment } from './payments.js';
 import { notifyGuest } from '../integrations/notify.js';
@@ -194,6 +195,11 @@ export async function onTabPaid(tabId: string, method: (typeof schema.payMethod.
     return u;
   }).then(async (u) => {
     if (u) await sendReceipt(u).catch(() => {});
+    // The table is free again: the next guest on the waitlist hears about it.
+    if (u?.tableId) {
+      const [t] = await db.select({ seats: schema.floorItems.seats }).from(schema.floorItems).where(eq(schema.floorItems.id, u.tableId));
+      freedLater(u.venueId, { seats: t?.seats ?? 0 });
+    }
     return u;
   });
 }

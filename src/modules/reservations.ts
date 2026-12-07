@@ -14,6 +14,7 @@ import { config } from '../config.js';
 import { upsertGuest, ensureVenueGuest, recordSpend } from './guests-service.js';
 import { placeOf } from './ticketing-service.js';
 import { passTokens, walletChanged } from './passes.js';
+import { freedLater, markTableWaitlistBooked } from './table-waitlist.js';
 
 type Venue = typeof schema.venues.$inferSelect;
 type Reservation = typeof schema.reservations.$inferSelect;
@@ -125,6 +126,7 @@ export async function createBooking(venue: Venue, input: z.infer<typeof bookingI
     }
     return { reservation: res, guest };
   }).then(async (r) => {
+    await markTableWaitlistBooked(venue.id, r.reservation.date, r.guest.phone);
     await tell(venue, { phone: r.guest.phone, email: r.guest.email, guestId: r.guest.id }, M.bookingReceived(venue, r.guest, r.reservation));
     return r.reservation;
   });
@@ -299,13 +301,13 @@ export default async function reservations(app: FastifyInstance) {
     if (b.ticketId) {
       const [t] = await db.select({ qr: schema.tickets.qrToken }).from(schema.tickets).where(eq(schema.tickets.id, b.ticketId));
       if (!t) throw notFound('Ticket not found');
-      return checkIn(req.params.venueId, t.qr);
+      return checkIn(req.params.venueId, t.qr, { idOk: true });
     }
     if (!b.reservationId) throw badRequest('Pick a booking or a ticket');
     const r = await loadRes(req.params.venueId, b.reservationId);
     const party = await db.select().from(schema.reservationGuests).where(eq(schema.reservationGuests.reservationId, r.id));
     let last: CheckInResult = { ok: false, reason: 'unknown' };
-    for (const p of party) if (!p.checkedInAt) last = await checkIn(req.params.venueId, p.qrToken);
+    for (const p of party) if (!p.checkedInAt) last = await checkIn(req.params.venueId, p.qrToken, { idOk: true });
     const booker = party.find((p) => p.isBooker);
     return last.ok && booker ? { ...last, name: booker.name } : last;
   });
@@ -325,6 +327,7 @@ export default async function reservations(app: FastifyInstance) {
     const [u] = await db.update(schema.reservations).set({ status: 'declined', declineReason: b.reason ?? null, decidedBy: user.sub, decidedAt: new Date() })
       .where(and(eq(schema.reservations.id, req.params.id), eq(schema.reservations.venueId, venue.id), eq(schema.reservations.status, 'in_review'))).returning();
     if (!u) throw conflict('This booking was already handled', 'already_decided');
+    freedLater(venue.id, { date: u.date, slotId: u.slotId, seats: u.partySize });
     const g = await bookerOf(u);
     await tell(venue, { ...g, guestId: g.id }, M.bookingCancelled(venue, g, u, { declined: true, reason: b.reason }));
     return u;
@@ -356,6 +359,7 @@ export default async function reservations(app: FastifyInstance) {
       const [u] = await db.update(schema.reservations).set({ status }).where(eq(schema.reservations.id, r.id)).returning();
       // Cancelled or no-show: saved wallet passes show as no longer valid.
       if (status !== 'completed') walletChanged(passTokens.reservation(r.id));
+      if (status !== 'completed') freedLater(r.venueId, { date: r.date, slotId: r.slotId, seats: r.partySize });
       if (status === 'no_show') {
         const venue = await venueOf(r.venueId), limit = venue.settings.noShows?.blockAfter ?? 0;
         if (limit > 0) await blockRepeatNoShows(venue.id, [r.guestId], limit);
@@ -396,8 +400,8 @@ export default async function reservations(app: FastifyInstance) {
   /* ---------- door check-in: one scan works for booking passes and tickets */
   app.post<{ Params: P }>('/venues/:venueId/checkin', async (req) => {
     await venueAccess(req, req.params.venueId, DOOR);
-    const { token } = parse(z.object({ token: z.string().min(10).max(200) }), req.body);
-    return checkIn(req.params.venueId, token);
+    const { token, idOk } = parse(z.object({ token: z.string().min(10).max(200), idOk: z.boolean().optional() }), req.body);
+    return checkIn(req.params.venueId, token, { idOk });
   });
 }
 
@@ -412,14 +416,49 @@ async function checkTable(venueId: string, tableId: string, r: Reservation) {
   if (clash) throw conflict('That table is already booked for this time', 'table_taken');
 }
 
-export type CheckInResult =
-  | { ok: true; type: 'booking'; name: string; party: number; arrivedCount: number; table: string | null; minSpend: number; note: string }
-  | { ok: true; type: 'ticket'; name: string; ticketType: string; event: string; seat: string | null }
-  | { ok: false; reason: 'unknown' | 'already_in' | 'not_confirmed' | 'wrong_night' | 'wrong_venue'; name?: string; at?: Date | null };
+/** Who the door is letting in: VIP, how often they came, and their age when we know their birth date. */
+export type DoorGuest = { vip: boolean; visits: number; tags: string[]; birthDate: string | null; age: number | null };
 
-export async function checkIn(venueId: string, token: string): Promise<CheckInResult> {
+export type CheckInResult =
+  | ({ ok: true; type: 'booking'; name: string; party: number; arrivedCount: number; table: string | null; minSpend: number; note: string; needsId?: boolean; minAge?: number } & DoorGuest)
+  | ({ ok: true; type: 'ticket'; name: string; ticketType: string; event: string; seat: string | null; needsId?: boolean; minAge?: number } & DoorGuest)
+  | { ok: false; reason: 'unknown' | 'already_in' | 'not_confirmed' | 'wrong_night' | 'wrong_venue' | 'transferred'; name?: string; at?: Date | null; to?: string };
+
+export const ageOn = (birth: string | null, at = new Date()) => {
+  if (!birth) return null;
+  const [y, m, d] = birth.split('-').map(Number);
+  const a = at.getUTCFullYear() - y - ((at.getUTCMonth() + 1 < m || (at.getUTCMonth() + 1 === m && at.getUTCDate() < d)) ? 1 : 0);
+  return a >= 0 && a < 130 ? a : null;
+};
+
+async function doorGuest(venueId: string, guestId: string | null, birth: string | null): Promise<DoorGuest> {
+  const [row] = guestId ? await db.select({ vg: schema.venueGuests, b: schema.guests.birthDate }).from(schema.venueGuests)
+    .innerJoin(schema.guests, eq(schema.guests.id, schema.venueGuests.guestId))
+    .where(and(eq(schema.venueGuests.venueId, venueId), eq(schema.venueGuests.guestId, guestId))) : [];
+  const birthDate = birth ?? row?.b ?? null;
+  return { vip: row?.vg.tags.includes('VIP') ?? false, visits: row?.vg.visits ?? 0, tags: row?.vg.tags ?? [], birthDate, age: ageOn(birthDate) };
+}
+
+/** A visit from a ticket scan, at most once a night per guest. */
+async function ticketVisit(venueId: string, guestId: string) {
+  await ensureVenueGuest(db, venueId, guestId);
+  const [vg] = await db.select({ at: schema.venueGuests.lastVisitAt }).from(schema.venueGuests)
+    .where(and(eq(schema.venueGuests.venueId, venueId), eq(schema.venueGuests.guestId, guestId)));
+  if (vg?.at && Date.now() - vg.at.getTime() < 10 * 3600_000) return;
+  await recordSpend(db, venueId, guestId, 0, guestId, 'visit', true);
+}
+
+/**
+ * Check a pass at the door. When the venue asks for an ID check, the first
+ * scan only shows who it is (needsId) and nothing is marked; the door then
+ * sends the same token again with idOk once the ID matches.
+ */
+export async function checkIn(venueId: string, token: string, opts: { idOk?: boolean } = {}): Promise<CheckInResult> {
   const venue = await venueOf(venueId);
   const tonight = nightOf(new Date(), venue.timezone);
+  const door = venue.settings.door;
+  const askId = Boolean(door?.idCheck) && !opts.idOk;
+  const minAge = door?.minAge ?? 0;
 
   const [rg] = await db.select({ p: schema.reservationGuests, r: schema.reservations }).from(schema.reservationGuests)
     .innerJoin(schema.reservations, eq(schema.reservations.id, schema.reservationGuests.reservationId))
@@ -429,6 +468,14 @@ export async function checkIn(venueId: string, token: string): Promise<CheckInRe
     if (r.venueId !== venueId) return { ok: false, reason: 'wrong_venue', name: p.name };
     if (r.date !== tonight) return { ok: false, reason: 'wrong_night', name: p.name };
     if (!['confirmed', 'arrived'].includes(r.status)) return { ok: false, reason: 'not_confirmed', name: p.name };
+    if (p.checkedInAt) return { ok: false, reason: 'already_in', name: p.name, at: p.checkedInAt };
+    const who = await doorGuest(venueId, p.guestId ?? (p.isBooker ? r.guestId : null), null);
+    let table: string | null = null;
+    if (r.tableId) table = (await db.select({ label: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.id, r.tableId)))[0]?.label ?? null;
+    const count = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(schema.reservationGuests)
+      .where(and(eq(schema.reservationGuests.reservationId, r.id), sql`${schema.reservationGuests.checkedInAt} is not null`)))[0].n;
+    const base = { ok: true as const, type: 'booking' as const, name: p.name, party: r.partySize, table, minSpend: r.minSpend, note: r.guestNote, ...who };
+    if (askId) return { ...base, arrivedCount: await count(), needsId: true, minAge };
     const [mark] = await db.update(schema.reservationGuests).set({ checkedInAt: new Date() })
       .where(and(eq(schema.reservationGuests.id, p.id), sql`${schema.reservationGuests.checkedInAt} is null`)).returning();
     if (!mark) return { ok: false, reason: 'already_in', name: p.name, at: p.checkedInAt };
@@ -436,28 +483,37 @@ export async function checkIn(venueId: string, token: string): Promise<CheckInRe
       await db.update(schema.reservations).set({ status: 'arrived', arrivedAt: new Date() }).where(eq(schema.reservations.id, r.id));
       await recordSpend(db, venueId, r.guestId, 0, r.id, 'visit', true);
     }
-    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.reservationGuests)
-      .where(and(eq(schema.reservationGuests.reservationId, r.id), sql`${schema.reservationGuests.checkedInAt} is not null`));
-    let table: string | null = null;
-    if (r.tableId) table = (await db.select({ label: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.id, r.tableId)))[0]?.label ?? null;
-    return { ok: true, type: 'booking', name: p.name, party: r.partySize, arrivedCount: n, table, minSpend: r.minSpend, note: r.guestNote };
+    return { ...base, arrivedCount: await count() };
   }
 
-  const [t] = await db.select({ t: schema.tickets, o: schema.ticketOrders, e: schema.events, z: schema.eventZones, seat: schema.eventSeats.label }).from(schema.tickets)
+  const ticketBy = async (tok: string) => (await db.select({ t: schema.tickets, o: schema.ticketOrders, e: schema.events, z: schema.eventZones, seat: schema.eventSeats.label }).from(schema.tickets)
     .innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
     .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId))
     .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
     .leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
-    .where(eq(schema.tickets.qrToken, token));
+    .where(eq(schema.tickets.qrToken, tok)))[0];
+  const t = await ticketBy(token);
   if (t) {
     const name = `${t.t.firstName} ${t.t.lastName}`.trim();
     if (t.e.venueId !== venueId) return { ok: false, reason: 'wrong_venue', name };
     if (t.o.status !== 'paid') return { ok: false, reason: 'not_confirmed', name };
     if (nightOf(t.e.startsAt, venue.timezone) !== tonight) return { ok: false, reason: 'wrong_night', name };
+    if (t.t.checkedInAt) return { ok: false, reason: 'already_in', name, at: t.t.checkedInAt };
+    // The holder's own profile when the ticket carries their phone, else the buyer's.
+    const holder = t.t.phone ? (await db.select({ id: schema.guests.id }).from(schema.guests).where(eq(schema.guests.phone, t.t.phone)))[0]?.id ?? null : t.o.guestId;
+    const who = await doorGuest(venueId, holder, t.t.birthDate);
+    const base = { ok: true as const, type: 'ticket' as const, name, ticketType: t.z.name, event: t.e.title, seat: t.seat ? placeOf(t.z.kind, '', t.seat) : null, ...who };
+    if (askId) return { ...base, needsId: true, minAge };
     const [mark] = await db.update(schema.tickets).set({ checkedInAt: new Date() })
       .where(and(eq(schema.tickets.id, t.t.id), sql`${schema.tickets.checkedInAt} is null`)).returning();
     if (!mark) return { ok: false, reason: 'already_in', name, at: t.t.checkedInAt };
-    return { ok: true, type: 'ticket', name, ticketType: t.z.name, event: t.e.title, seat: t.seat ? placeOf(t.z.kind, '', t.seat) : null };
+    if (holder) await ticketVisit(venueId, holder);
+    return base;
   }
+
+  // An old QR of a ticket that was sent to someone else.
+  const [moved] = await db.select({ x: schema.ticketTransfers, to: schema.tickets }).from(schema.ticketTransfers)
+    .innerJoin(schema.tickets, eq(schema.tickets.id, schema.ticketTransfers.ticketId)).where(eq(schema.ticketTransfers.oldToken, token));
+  if (moved) return { ok: false, reason: 'transferred', name: moved.x.fromName, to: `${moved.to.firstName} ${moved.to.lastName}`.trim() };
   return { ok: false, reason: 'unknown' };
 }

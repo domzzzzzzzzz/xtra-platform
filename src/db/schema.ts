@@ -62,6 +62,12 @@ export type VenueSettings = {
   receipt?: { taxId?: string; crNo?: string; footer?: string };
   /** Guests order (and, with `pay`, pay) from their phone by the QR on their table. Off unless switched on. */
   tableOrdering?: { on: boolean; pay: boolean };
+  /** Tag guests VIP by themselves once they reach `visits` visits or `spend` piastres (0 = that rule is not used). On unless switched off. */
+  vip?: { on: boolean; visits: number; spend: number };
+  /** Table waitlist when the venue is full, with a WhatsApp when a table frees. Off unless switched on. */
+  tableWaitlist?: { on: boolean };
+  /** Door: ask staff to check an ID before letting a pass in, the minimum age, and how many people fit inside (0 = no limit). */
+  door?: { idCheck: boolean; minAge: number; capacity: number };
 };
 
 export const notifyChannel = pgEnum('notify_channel', ['email', 'whatsapp', 'both']);
@@ -223,6 +229,8 @@ export const venueGuests = pgTable('venue_guests', {
   points: integer('points').notNull().default(0),
   blocked: boolean('blocked').notNull().default(false),
   lastVisitAt: timestamp('last_visit_at', { withTimezone: true }),
+  /** When the VIP tag was added by itself. Set once: if staff take the tag off, it does not come back. */
+  vipAutoAt: timestamp('vip_auto_at', { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.venueId, t.guestId] })]);
 
@@ -482,6 +490,8 @@ export const events = pgTable('events', {
   maxPerOrder: integer('max_per_order').notNull().default(10),
   /** Corporate / private events: nothing is sold, guests only get in with an invitation. */
   inviteOnly: boolean('invite_only').notNull().default(false),
+  /** Guests may send a bought ticket to someone else, once, through XTRA (the old QR stops working). */
+  allowTransfer: boolean('allow_transfer').notNull().default(true),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('events_venue_slug_uq').on(t.venueId, t.slug)]);
 
@@ -604,6 +614,8 @@ export const tickets = pgTable('tickets', {
   gender: gender('gender'),
   qrToken: text('qr_token').notNull(),
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+  /** How many times the ticket was sent to someone else. */
+  transfers: integer('transfers').notNull().default(0),
 }, (t) => [uniqueIndex('tickets_qr_uq').on(t.qrToken), index('tickets_event_idx').on(t.eventId)]);
 
 /* ---------------------------------------------------------------- payments */
@@ -814,3 +826,65 @@ export const requestKeys = pgTable('request_keys', {
   venueId: venueRef(),
   createdAt: createdAt(),
 });
+/** A ticket sent from one person to another. The old QR (oldToken) no longer works. */
+export const ticketTransfers = pgTable('ticket_transfers', {
+  id: id(),
+  venueId: venueRef(),
+  ticketId: uuid('ticket_id').notNull().references(() => tickets.id, { onDelete: 'cascade' }),
+  fromName: text('from_name').notNull(),
+  fromPhone: text('from_phone'),
+  toName: text('to_name').notNull(),
+  toPhone: text('to_phone').notNull(),
+  toEmail: text('to_email'),
+  oldToken: text('old_token').notNull(),
+  /** guest = the holder did it with a WhatsApp code; staff = done at the venue. */
+  by: text('by').notNull().default('guest'),
+  staffId: uuid('staff_id'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('ticket_transfers_old_uq').on(t.oldToken), index('ticket_transfers_ticket_idx').on(t.ticketId)]);
+
+/* ---------------------------------------------------------------- table waitlist */
+
+/**
+ * Guests waiting for a table when the venue is full: online for a night that
+ * is booked out, or walk-ins at the door tonight.
+ */
+export const tableWaitlist = pgTable('table_waitlist', {
+  id: id(),
+  venueId: venueRef(),
+  date: date('date').notNull(),
+  /** null = any time that night. */
+  slotId: uuid('slot_id').references(() => timeSlots.id, { onDelete: 'set null' }),
+  guestId: uuid('guest_id').references(() => guests.id),
+  name: text('name').notNull(),
+  phone: text('phone').notNull(),
+  email: text('email'),
+  partySize: integer('party_size').notNull(),
+  note: text('note').notNull().default(''),
+  /** online = from the booking page, door = a walk-in added by staff. */
+  source: text('source').$type<'online' | 'door'>().notNull().default('online'),
+  /** waiting, notified, seated, booked, removed */
+  status: text('status').notNull().default('waiting'),
+  notifiedAt: timestamp('notified_at', { withTimezone: true }),
+  addedBy: uuid('added_by'),
+  createdAt: createdAt(),
+}, (t) => [index('table_waitlist_venue_idx').on(t.venueId, t.date, t.status)]);
+
+/* ---------------------------------------------------------------- door */
+
+/**
+ * What the door counts by hand: walk-ins in, people going out, guests turned
+ * away (with why). Scanned passes count from their check-in time instead.
+ */
+export const doorLog = pgTable('door_log', {
+  id: id(),
+  venueId: venueRef(),
+  night: date('night').notNull(),
+  /** in = walk-in or back in, out = left, turned_away = not let in. */
+  kind: text('kind').$type<'in' | 'out' | 'turned_away'>().notNull(),
+  qty: integer('qty').notNull().default(1),
+  name: text('name'),
+  reason: text('reason'),
+  by: uuid('by'),
+  createdAt: createdAt(),
+}, (t) => [index('door_log_night_idx').on(t.venueId, t.night)]);

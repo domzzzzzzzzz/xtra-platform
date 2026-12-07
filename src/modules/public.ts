@@ -9,7 +9,7 @@ import { conflict, notFound } from '../lib/errors.js';
 import { byNight, nightOf, weekdayOf } from '../lib/dates.js';
 import { qrPng } from '../integrations/qr.js';
 import { applePass, applePkpass, appleWalletReady, googleWalletLink, googleWalletReady } from '../integrations/wallet.js';
-import { appleImages, livePass } from './passes.js';
+import { appleImages, livePass, loadPass } from './passes.js';
 import { config } from '../config.js';
 import { acceptReservation, bookingInput, createBooking, statusUrl } from './reservations.js';
 import { startPayment } from './payments.js';
@@ -35,6 +35,8 @@ export default async function publicRoutes(app: FastifyInstance) {
       notifyChannel: 'both',
       askNames: s.askNames ?? true,
       mapPick: s.mapPick ?? false,
+      /** Full nights offer "Join the waitlist". */
+      waitlist: s.tableWaitlist?.on === true,
       socials: s.socials ?? {},
       areas: items.filter((i) => i.kind === 'zone').map((z) => ({ id: z.id, name: z.label, minSpend: z.minSpend, deposit: z.deposit, color: z.color })),
       /** The floor map, for venues that let guests pick their table. */
@@ -122,6 +124,9 @@ export default async function publicRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { token: string } }>('/public/pass/:token', async (req) => {
+    // An old link of a ticket that was sent to someone else: say so, without a QR.
+    const old = await loadPass(req.params.token);
+    if (old?.view.transferredTo) return { type: 'ticket', transferred: true, transferredTo: old.view.transferredTo, name: old.view.name, event: old.view.event, venue: old.view.venue, startsAt: old.view.startsAt, ticketType: old.view.ticketType };
     const { info, view } = await livePass(req.params.token);
     return { ...view, qrImage: `${config.publicAppUrl}/public/qr/${req.params.token}.png`, googleWalletUrl: googleWalletReady() ? googleWalletLink(info.qrToken) : null, appleWallet: applePass(info) };
   });
