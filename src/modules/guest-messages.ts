@@ -9,8 +9,7 @@ import { config } from '../config.js';
 import { prettyDate } from '../lib/dates.js';
 import { egp } from '../lib/http.js';
 import { emailParts, type VenueLike, type WaTemplate } from '../integrations/notify.js';
-import type { EmailDoc, WalletLinks } from '../integrations/email-html.js';
-import { appleWalletLink, appleWalletReady, googleWalletLink, googleWalletReady } from '../integrations/wallet.js';
+import type { EmailDoc } from '../integrations/email-html.js';
 
 type Res = { code: string; date: string; slotLabel: string; partySize: number; depositAmount: number; depositPaidAt?: Date | null; minSpend?: number };
 type Person = { id?: string; firstName: string };
@@ -18,11 +17,6 @@ type Doc = Omit<EmailDoc, 'venue'>;
 export type GuestMessage = { kind: string; subject: string; body: string; wa?: WaTemplate; mail: { venue: VenueLike; doc: Doc } };
 
 const app = () => config.publicAppUrl;
-/** Wallet buttons for one pass, only for the wallets that are set up. */
-const walletFor = (token: string): WalletLinks | undefined => {
-  const w = { apple: appleWalletReady() ? appleWalletLink(token) : null, google: googleWalletReady() ? googleWalletLink(token) : null };
-  return w.apple || w.google ? w : undefined;
-};
 const statusPath = (code: string) => `b/${code}`;
 const bookPath = (slug: string) => `book/${slug}`;
 
@@ -102,19 +96,19 @@ export function bookingCancelled(v: VenueLike & { slug: string }, g: Person, r: 
  * The booker's one message once the table is confirmed: the booking, their own
  * pass with its QR, and the deposit receipt when one was paid.
  */
-export function bookingConfirmed(v: VenueLike, g: Person, r: Res, pass: { name: string; qrToken: string }): GuestMessage {
-  const date = prettyDate(r.date), time = prettyTime(r.slotLabel), url = `${app()}/p/${pass.qrToken}`;
+export function bookingConfirmed(v: VenueLike, g: Person, r: Res, pass: { name: string; link: string }): GuestMessage {
+  const date = prettyDate(r.date), time = prettyTime(r.slotLabel), url = `${app()}/p/${pass.link}`;
   const dep = r.depositPaidAt && r.depositAmount > 0 ? egp(r.depositAmount) : null;
   return {
     kind: 'booking_confirmed', subject: `You're booked · ${v.name} · ${date}`,
     body: `Hi ${g.firstName}, your booking at ${v.name} is confirmed for ${date} at ${time}, ${guests(r.partySize)}.${dep ? ` We received your ${dep} deposit, it comes off your bill.` : ''} Your pass for the door: ${url}`,
-    wa: { name: 'xtra_booking_pass', header: v.name, params: [g.firstName, date, time], button: `p/${pass.qrToken}` },
+    wa: { name: 'xtra_booking_pass', header: v.name, params: [g.firstName, date, time], button: `p/${pass.link}` },
     mail: { venue: v, doc: {
       preheader: `${date} at ${time}, ${guests(r.partySize)}. Your pass is inside.`, title: `You're booked, ${g.firstName}.`,
-      intro: `Please arrive within 30 minutes of your time and show this QR at the door.${r.partySize > 1 ? ' Guests you added with a phone or email get their own pass.' : ''}`,
+      intro: `Please arrive within 30 minutes of your time and show your pass at the door.${r.partySize > 1 ? ' Guests you added with a phone or email get their own pass.' : ''}`,
       rows: bookingRows(r),
       ...(dep ? { receipt: [['Deposit', dep], ['Paid', dep]] as [string, string][] } : {}),
-      qrs: [{ token: pass.qrToken, caption: pass.name, url, wallet: walletFor(pass.qrToken) }],
+      passes: [{ caption: pass.name, url }],
       button: { label: 'View my booking', url: `${app()}/${statusPath(r.code)}` },
       note: dep ? 'The deposit comes off your bill on the night. Cancel at least 24 hours before and you get it back.' : undefined,
     } },
@@ -126,12 +120,12 @@ export function bookingConfirmed(v: VenueLike, g: Person, r: Res, pass: { name: 
  * xtra_booking_reminder template; the email also lets them cancel so the
  * table can go to someone else.
  */
-export function bookingReminder(v: VenueLike, g: Person, r: Res, passToken: string): GuestMessage {
-  const time = prettyTime(r.slotLabel), url = `${app()}/p/${passToken}`, manage = `${app()}/${statusPath(r.code)}`;
+export function bookingReminder(v: VenueLike, g: Person, r: Res, passLink: string): GuestMessage {
+  const time = prettyTime(r.slotLabel), url = `${app()}/p/${passLink}`, manage = `${app()}/${statusPath(r.code)}`;
   return {
     kind: `booking_reminder:${r.code}`, subject: `See you tonight · ${v.name} · ${time}`,
     body: `Hi ${g.firstName}, this is a reminder of your booking tonight at ${v.name} at ${time}. Please have your entry pass ready at the door: ${url}`,
-    wa: { name: 'xtra_booking_reminder', header: v.name, params: [g.firstName, time], button: `p/${passToken}` },
+    wa: { name: 'xtra_booking_reminder', header: v.name, params: [g.firstName, time], button: `p/${passLink}` },
     mail: { venue: v, doc: {
       preheader: `Tonight at ${time}. Your pass is inside.`, title: `See you tonight, ${g.firstName}.`,
       intro: `Your table is ready for ${time}, ${guests(r.partySize)}. Show your pass at the door. Plans changed? Cancel from your booking page so we can give the table to someone else.`,
@@ -142,19 +136,18 @@ export function bookingReminder(v: VenueLike, g: Person, r: Res, passToken: stri
   };
 }
 
-export function bookingPass(v: VenueLike, p: { name: string; qrToken: string }, r: Res): GuestMessage {
-  const date = prettyDate(r.date), time = prettyTime(r.slotLabel), url = `${app()}/p/${p.qrToken}`;
+export function bookingPass(v: VenueLike, p: { name: string; link: string }, r: Res): GuestMessage {
+  const date = prettyDate(r.date), time = prettyTime(r.slotLabel), url = `${app()}/p/${p.link}`;
   const first = p.name.split(' ')[0] || p.name;
   return {
     kind: 'booking_pass', subject: `Your pass · ${v.name} · ${date}`,
     body: `Hi ${first}, you are on the guest list at ${v.name} for ${date} at ${time}. Your entry pass is ready, please show it at the door: ${url}`,
-    wa: { name: 'xtra_booking_pass', header: v.name, params: [first, date, time], button: `p/${p.qrToken}` },
+    wa: { name: 'xtra_booking_pass', header: v.name, params: [first, date, time], button: `p/${p.link}` },
     mail: { venue: v, doc: {
-      preheader: `${date} at ${time}. Show this QR at the door.`, title: `You're on the list, ${first}.`,
-      intro: 'Show this QR at the door. It is yours only and works once.',
+      preheader: `${date} at ${time}. Your pass is ready.`, title: `You're on the list, ${first}.`,
+      intro: 'Your pass is yours only and works once at the door.',
       rows: [['Date', date], ['Time', time]],
-      qrs: [{ token: p.qrToken, caption: p.name, url, wallet: walletFor(p.qrToken) }],
-      button: { label: 'Open my pass', url },
+      passes: [{ caption: p.name, url }],
     } },
   };
 }
@@ -184,14 +177,14 @@ export const winback = (v: VenueLike & { slug: string }, g: Person & { id: strin
   `Hi ${g.firstName}, it has been a while and ${v.name} misses you. Come back this week:`);
 
 /** One ticket, for its holder's WhatsApp. */
-export function ticketWa(v: VenueLike, t: { firstName: string; qrToken: string; type: string }, event: string, when: string): WaTemplate {
-  return { name: 'xtra_ticket', header: v.name, params: [t.firstName || 'there', event, when, t.type], button: `t/${t.qrToken}` };
+export function ticketWa(v: VenueLike, t: { firstName: string; link: string; type: string }, event: string, when: string): WaTemplate {
+  return { name: 'xtra_ticket', header: v.name, params: [t.firstName || 'there', event, when, t.type], button: `t/${t.link}` };
 }
 
-/** The order email: every ticket with its QR, and the receipt. */
+/** The order email: a link to every ticket, and the receipt. */
 export function ticketOrderEmail(
   v: VenueLike, o: { code: string; subtotal: number; discount: number; fee: number; feeVat: number; total: number },
-  event: string, when: string, tickets: { name: string; type: string; qrToken: string }[], buyer: string,
+  event: string, when: string, tickets: { name: string; type: string; link: string }[], buyer: string,
   invite?: { note?: string | null },
 ): Omit<GuestMessage, 'wa'> {
   const n = tickets.length;
@@ -201,10 +194,10 @@ export function ticketOrderEmail(
       body: `Hi ${buyer}, ${v.name} invited you to ${event}, ${when}. Your ${n === 1 ? 'ticket is' : `${n} tickets are`} free. Order ${o.code}.`,
       mail: { venue: v, doc: {
         preheader: `${v.name} invited you. ${event}, ${when}.`, title: `You're invited to ${event}.`,
-        intro: `Hi ${buyer}, ${v.name} has invited you${n > 1 ? ` and ${n - 1} ${n === 2 ? 'guest' : 'guests'}` : ''}. ${n === 1 ? 'Your ticket is' : 'Your tickets are'} below, free of charge. Each QR lets one person in once.${invite.note ? ` A note from ${v.name}: "${invite.note}"` : ''}`,
+        intro: `Hi ${buyer}, ${v.name} has invited you${n > 1 ? ` and ${n - 1} ${n === 2 ? 'guest' : 'guests'}` : ''}. ${n === 1 ? 'Your ticket is' : 'Your tickets are'} below, free of charge. Each ticket lets one person in once.${invite.note ? ` A note from ${v.name}: "${invite.note}"` : ''}`,
         rows: [['Event', event], ['When', when], ['Venue', v.name], ['Invitation', o.code]],
-        qrs: tickets.map((t) => ({ token: t.qrToken, caption: `${t.name} · ${t.type}`, url: `${app()}/t/${t.qrToken}`, wallet: walletFor(t.qrToken) })),
-        note: 'Screenshots work too. The venue may ask for an ID at the door.',
+        passes: tickets.map((t) => ({ caption: `${t.name} · ${t.type}`, url: `${app()}/t/${t.link}` })),
+        note: 'The venue may ask for an ID at the door.',
       } },
     };
   }
@@ -217,12 +210,12 @@ export function ticketOrderEmail(
     kind: 'ticket_order', subject: `Your ${n === 1 ? 'ticket' : `${n} tickets`} · ${event} · ${when}`,
     body: `Hi ${buyer}, your ${n === 1 ? 'ticket is' : 'tickets are'} ready for ${event} at ${v.name}, ${when}. Order ${o.code}.`,
     mail: { venue: v, doc: {
-      preheader: `${event}, ${when}. Show each QR at the door.`, title: `You're going to ${event}.`,
-      intro: `Hi ${buyer}, here ${n === 1 ? 'is your ticket' : `are your ${n} tickets`}. Each QR lets one person in once, so share each one with its guest.`,
+      preheader: `${event}, ${when}. Your tickets are ready.`, title: `You're going to ${event}.`,
+      intro: `Hi ${buyer}, here ${n === 1 ? 'is your ticket' : `are your ${n} tickets`}. Each ticket lets one person in once. Guests whose WhatsApp number you added open their own; to give one of yours to a friend, open it and tap Send to a friend.`,
       rows: [['Event', event], ['When', when], ['Venue', v.name], ['Order', o.code]],
       receipt,
-      qrs: tickets.map((t) => ({ token: t.qrToken, caption: `${t.name} · ${t.type}`, url: `${app()}/t/${t.qrToken}`, wallet: walletFor(t.qrToken) })),
-      note: 'Screenshots work too. The venue may ask for an ID at the door.',
+      passes: tickets.map((t) => ({ caption: `${t.name} · ${t.type}`, url: `${app()}/t/${t.link}` })),
+      note: 'The venue may ask for an ID at the door.',
     } },
   };
 }
@@ -264,8 +257,8 @@ export function waitlistOpen(v: VenueLike, g: Person, x: { event: string; when: 
 }
 
 /** The event moved to a new date or time. Their ticket and QR stay the same. */
-export function eventChanged(v: VenueLike, g: Person, x: { event: string; when: string; was: string; qrToken: string }): GuestMessage {
-  const url = `${app()}/t/${x.qrToken}`;
+export function eventChanged(v: VenueLike, g: Person, x: { event: string; when: string; was: string; link: string }): GuestMessage {
+  const url = `${app()}/t/${x.link}`;
   return {
     kind: 'event_changed', subject: `New time for ${x.event} · ${x.when}`,
     body: `Hi ${g.firstName}, an update on your ticket for ${x.event} at ${v.name}: it is now on ${x.when} (it was ${x.was}). Your ticket and QR code stay the same: ${url}`,
@@ -309,18 +302,17 @@ export function tableOpen(v: VenueLike & { slug: string }, g: Person, x: { date:
 }
 
 /** A ticket someone sent to this guest through XTRA. */
-export function ticketReceived(v: VenueLike, x: { to: string; from: string; event: string; when: string; type: string; qrToken: string }): GuestMessage {
-  const url = `${app()}/t/${x.qrToken}`;
+export function ticketReceived(v: VenueLike, x: { to: string; from: string; event: string; when: string; type: string; link: string }): GuestMessage {
+  const url = `${app()}/t/${x.link}`;
   return {
     kind: 'ticket_transfer', subject: `${x.from} sent you a ticket · ${x.event}`,
-    body: `Hi ${x.to}, ${x.from} sent you a ticket for ${x.event} at ${v.name}, ${x.when}. Show this QR at the door: ${url}`,
-    wa: { name: 'xtra_ticket', header: v.name, params: [x.to || 'there', x.event, x.when, x.type], button: `t/${x.qrToken}` },
+    body: `Hi ${x.to}, ${x.from} sent you a ticket for ${x.event} at ${v.name}, ${x.when}. Open it with this WhatsApp number: ${url}`,
+    wa: { name: 'xtra_ticket', header: v.name, params: [x.to || 'there', x.event, x.when, x.type], button: `t/${x.link}` },
     mail: { venue: v, doc: {
       preheader: `${x.event}, ${x.when}. Your ticket is ready.`, title: `${x.from} sent you a ticket.`,
-      intro: `Hi ${x.to}, this ticket for ${x.event} is now yours. It is in your name and the QR lets you in once.`,
+      intro: `Hi ${x.to}, this ticket for ${x.event} is now yours. It is in your name and lets you in once.`,
       rows: [['Event', x.event], ['When', x.when], ['Ticket', x.type], ['From', x.from]],
-      qrs: [{ token: x.qrToken, caption: `${x.to} · ${x.type}`, url, wallet: walletFor(x.qrToken) }],
-      button: { label: 'Open my ticket', url },
+      passes: [{ caption: `${x.to} · ${x.type}`, url }],
       note: 'The venue may ask for an ID with this name at the door.',
     } },
   };

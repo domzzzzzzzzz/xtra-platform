@@ -2,14 +2,18 @@
 import { sourceOf } from './share.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { placeOf } from './ticketing-service.js';
 import { db, schema } from '../db/index.js';
 import { guestUser, parse } from '../lib/http.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { byNight, nightOf, weekdayOf } from '../lib/dates.js';
-import { qrPng } from '../integrations/qr.js';
-import { applePass, applePkpass, appleWalletReady, googleWalletLink, googleWalletReady } from '../integrations/wallet.js';
+import { appleWalletLink, applePkpass, appleWalletReady, googleWalletLink, googleWalletReady } from '../integrations/wallet.js';
+import { findPass, maskPhone, mayOpen, samePhone, viewerPhone, walletKey, walletKeyOk } from './pass-access.js';
 import { appleImages, livePass, loadPass } from './passes.js';
+
+const passLink = (link?: string | null) => (link ? `${config.publicAppUrl}/p/${link}` : null);
+const movedView = (v: Record<string, unknown>) => ({ type: 'ticket', transferred: true, transferredTo: v.transferredTo, name: v.name, event: v.event, venue: v.venue, startsAt: v.startsAt, ticketType: v.ticketType });
 import { config } from '../config.js';
 import { acceptReservation, bookingInput, createBooking, statusUrl } from './reservations.js';
 import { startPayment } from './payments.js';
@@ -95,19 +99,21 @@ export default async function publicRoutes(app: FastifyInstance) {
       .innerJoin(schema.venues, eq(schema.venues.id, schema.reservations.venueId)).where(eq(schema.reservations.code, req.params.code.toUpperCase()));
     if (!row) throw notFound('Booking not found');
     const { r, v } = row;
-    const party = await db.select({ name: schema.reservationGuests.name, isBooker: schema.reservationGuests.isBooker, qrToken: schema.reservationGuests.qrToken, checkedInAt: schema.reservationGuests.checkedInAt })
+    const party = await db.select({ name: schema.reservationGuests.name, isBooker: schema.reservationGuests.isBooker, link: schema.reservationGuests.linkToken, checkedInAt: schema.reservationGuests.checkedInAt })
       .from(schema.reservationGuests).where(eq(schema.reservationGuests.reservationId, r.id)).orderBy(desc(schema.reservationGuests.isBooker));
     const label = async (id: string | null) => id ? (await db.select({ l: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.id, id)))[0]?.l ?? null : null;
     const area = await label(r.zoneId);
     const table = await label(r.tableId);
     const showPasses = ['confirmed', 'arrived'].includes(r.status);
     return {
-      code: r.code, status: r.status, date: r.date, time: r.slotLabel, partySize: r.partySize, area, table, minSpend: r.minSpend, qrToken: showPasses ? party.find((p) => p.isBooker)?.qrToken ?? null : null,
+      code: r.code, status: r.status, date: r.date, time: r.slotLabel, partySize: r.partySize, area, table, minSpend: r.minSpend,
+      // Links only: each pass opens for its own guest after a WhatsApp sign in.
+      passUrl: showPasses ? passLink(party.find((p) => p.isBooker)?.link) : null,
       deposit: { amount: r.depositAmount, paid: Boolean(r.depositPaidAt), due: r.status === 'accepted' && r.depositAmount > 0 },
       declineReason: r.status === 'declined' ? r.declineReason : null,
       venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, phone: v.phone, instagram: v.instagram, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null },
       notifyChannel: 'both',
-      party: party.map((p) => ({ name: p.name, isBooker: p.isBooker, arrived: Boolean(p.checkedInAt), passUrl: showPasses ? `${config.publicAppUrl}/p/${p.qrToken}` : null })),
+      party: party.map((p) => ({ name: p.name, isBooker: p.isBooker, arrived: Boolean(p.checkedInAt), passUrl: showPasses ? passLink(p.link) : null })),
     };
   });
 
@@ -123,26 +129,55 @@ export default async function publicRoutes(app: FastifyInstance) {
     });
   });
 
+  /*
+   * A ticket or booking pass. The QR shows only to the guest it belongs to,
+   * signed in with a WhatsApp code on that number. Everyone else gets what it
+   * is and which number to sign in with.
+   */
   app.get<{ Params: { token: string } }>('/public/pass/:token', async (req) => {
-    // An old link of a ticket that was sent to someone else: say so, without a QR.
-    const old = await loadPass(req.params.token);
-    if (old?.view.transferredTo) return { type: 'ticket', transferred: true, transferredTo: old.view.transferredTo, name: old.view.name, event: old.view.event, venue: old.view.venue, startsAt: old.view.startsAt, ticketType: old.view.ticketType };
-    const { info, view } = await livePass(req.params.token);
-    return { ...view, qrImage: `${config.publicAppUrl}/public/qr/${req.params.token}.png`, googleWalletUrl: googleWalletReady() ? googleWalletLink(info.qrToken) : null, appleWallet: applePass(info) };
+    const token = req.params.token;
+    const ref = await findPass(token);
+    if (!ref) {
+      // An old link of a ticket that was sent to someone else: say so, without a QR.
+      const old = await loadPass(token);
+      if (old?.view.transferredTo) return movedView(old.view);
+      throw notFound('Pass not found');
+    }
+    const p = await loadPass(ref.qrToken);
+    if (!p || p.info.voided) throw notFound('Pass not found');
+    const viewer = await viewerPhone(req);
+    if (!mayOpen(ref, viewer)) {
+      // The guest who sent this ticket to a friend, opening their old link.
+      if (ref.kind === 'ticket' && viewer) {
+        const sent = await db.select({ fromPhone: schema.ticketTransfers.fromPhone, toName: schema.ticketTransfers.toName }).from(schema.ticketTransfers)
+          .where(eq(schema.ticketTransfers.ticketId, ref.id)).orderBy(desc(schema.ticketTransfers.createdAt));
+        const mine = sent.find((x) => samePhone(x.fromPhone, viewer));
+        if (mine) return movedView({ ...p.view, transferredTo: mine.toName });
+      }
+      const v = p.view;
+      return {
+        locked: true, type: v.type, event: v.event ?? null, venue: v.venue, startsAt: v.startsAt ?? null, date: v.date ?? null, time: v.time ?? null,
+        ticketType: v.ticketType ?? null, posterUrl: v.posterUrl ?? null, phoneHint: maskPhone(ref.owner!), signedInAs: viewer ? maskPhone(viewer) : null,
+      };
+    }
+    const link = ref.linkToken;
+    return {
+      ...p.view, locked: false, qr: ref.qrToken, link, mine: Boolean(ref.owner),
+      googleWalletUrl: googleWalletReady() ? `${googleWalletLink(link)}?k=${walletKey(link)}` : null,
+      appleWallet: appleWalletReady() ? { configured: true, url: `${appleWalletLink(link)}?k=${walletKey(link)}` } : { configured: false },
+    };
   });
 
-  /** The signed Apple Wallet pass. */
-  app.get<{ Params: { token: string } }>('/public/pass/:token/apple.pkpass', async (req, reply) => {
+  /** The signed Apple Wallet pass (the link from the pass page, good for an hour). */
+  app.get<{ Params: { token: string }; Querystring: { k?: string } }>('/public/pass/:token/apple.pkpass', async (req, reply) => {
     if (!appleWalletReady()) throw notFound('Apple Wallet is not set up yet');
-    const p = await livePass(req.params.token);
+    const ref = await findPass(req.params.token);
+    if (!ref || !walletKeyOk(req.params.token, req.query.k)) throw notFound('Open your ticket again to add it to your wallet');
+    const p = await livePass(ref.qrToken);
     const buf = await applePkpass(p.info, await appleImages(p));
     return reply.type('application/vnd.apple.pkpass').header('Content-Disposition', `attachment; filename="${p.info.kind}.pkpass"`).header('Cache-Control', 'no-store').send(buf);
   });
 
-  app.get<{ Params: { token: string } }>('/public/qr/:token.png', async (req, reply) => {
-    const token = parse(z.string().regex(/^[A-Za-z0-9_-]{10,100}$/), req.params.token);
-    reply.type('image/png').header('Cache-Control', 'public, max-age=86400').send(await qrPng(token));
-  });
 
   /* ---------- guest account */
   app.get('/guest/me', async (req) => {
@@ -157,7 +192,25 @@ export default async function publicRoutes(app: FastifyInstance) {
     const orders = await db.select({ code: schema.ticketOrders.code, event: schema.events.title, startsAt: schema.events.startsAt, total: schema.ticketOrders.total })
       .from(schema.ticketOrders).innerJoin(schema.events, eq(schema.events.id, schema.ticketOrders.eventId))
       .where(and(eq(schema.ticketOrders.guestId, g.id), eq(schema.ticketOrders.status, 'paid'))).orderBy(desc(schema.events.startsAt)).limit(50);
+    // Every upcoming ticket and booking pass on this number, each opening straight away.
+    const phone = g.phone;
+    const tickets = (await db.select({ link: schema.tickets.linkToken, used: schema.tickets.checkedInAt, event: schema.events.title, startsAt: schema.events.startsAt, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label, venue: schema.venues.name })
+      .from(schema.tickets).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
+      .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId)).innerJoin(schema.venues, eq(schema.venues.id, schema.events.venueId))
+      .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
+      .where(and(eq(schema.ticketOrders.status, 'paid'), ne(schema.events.status, 'cancelled'), gt(schema.events.startsAt, new Date(Date.now() - 12 * 3600_000)),
+        or(eq(schema.tickets.phone, phone), and(isNull(schema.tickets.phone), eq(schema.ticketOrders.buyerPhone, phone)))))
+      .orderBy(asc(schema.events.startsAt)).limit(100))
+      .map((t) => ({ url: `${config.publicAppUrl}/t/${t.link}`, event: t.event, venue: t.venue, startsAt: t.startsAt, place: placeOf(t.kind, t.zone, t.seat) || t.zone, used: Boolean(t.used) }));
+    const passes = (await db.select({ link: schema.reservationGuests.linkToken, name: schema.reservationGuests.name, date: schema.reservations.date, time: schema.reservations.slotLabel, venue: schema.venues.name })
+      .from(schema.reservationGuests).innerJoin(schema.reservations, eq(schema.reservations.id, schema.reservationGuests.reservationId))
+      .innerJoin(schema.venues, eq(schema.venues.id, schema.reservations.venueId))
+      .where(and(inArray(schema.reservations.status, ['confirmed', 'arrived']), gte(schema.reservations.date, new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10)),
+        or(eq(schema.reservationGuests.phone, phone), and(isNull(schema.reservationGuests.phone), eq(schema.reservations.guestId, g.id)))))
+      .orderBy(asc(schema.reservations.date)).limit(50))
+      .map((p) => ({ url: passLink(p.link), venue: p.venue, date: p.date, time: p.time, name: p.name }));
     return {
+      tickets, passes,
       guest: { id: g.id, firstName: g.firstName, lastName: g.lastName, phone: g.phone, email: g.email, instagram: g.instagram, gender: g.gender, birthDate: g.birthDate, whatsappOptIn: g.whatsappOptIn, emailOptIn: g.emailOptIn, referralCode: g.referralCode },
       memberships: await Promise.all(memberships.map(async ({ vg, v }) => {
         const tier = await tierFor(db, v.id, vg.totalSpend);

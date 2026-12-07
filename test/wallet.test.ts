@@ -100,11 +100,11 @@ describe('Wallet passes', () => {
     expect(bookingTimes('2026-12-05', '').start).toEqual(new Date('2026-12-05T18:00:00Z'));
   });
 
-  it('emails show wallet buttons under each QR', () => {
-    const html = renderEmail({ venue: { name: 'Lumen' }, preheader: 'x', title: 'Your pass', qrs: [{ token: 'TOKEN_abc123xyz', caption: 'Nour', wallet: { apple: 'https://a/pk', google: 'https://g/save' } }] });
-    expect(html).toContain('Add to Apple Wallet');
-    expect(html).toContain('href="https://g/save"');
-    expect(renderEmail({ venue: { name: 'Lumen' }, preheader: 'x', title: 'Your pass', qrs: [{ token: 'TOKEN_abc123xyz', caption: 'Nour' }] })).not.toContain('Wallet');
+  it('emails link to the pass, with no QR or wallet button (those need the log in)', () => {
+    const html = renderEmail({ venue: { name: 'Lumen' }, preheader: 'x', title: 'Your pass', passes: [{ caption: 'Nour', url: 'https://x/t/LINK123' }] });
+    expect(html).toContain('href="https://x/t/LINK123"');
+    expect(html).not.toContain('Wallet');
+    expect(html).not.toContain('/api/public/qr/');
     // Every email ends with "Powered by" and the XTRA logo (an image, not text).
     expect(html).toMatch(/Powered by<\/td>[\s\S]*\/web\/brand\/xtra-gray\.png" alt="XTRA"/);
   });

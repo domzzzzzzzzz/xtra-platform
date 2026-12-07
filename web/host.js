@@ -147,28 +147,31 @@ document.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='wlpubf'
 
 /* ---------- ticket page: send to a friend ---------- */
 const passTok=()=>location.pathname.split('/').pop();
+/** Ticket calls carry the guest's log in, so the owner needs no second code. */
+const gTx=(m,u,b)=>api(m,'/public'+u,b,GTOKEN||null);
 function txBlock(p){if(p.type!=='ticket'||p.used)return '';const t=HX.tx;
   if(!t)return `<button class="xferbtn" data-a="txopen"><span><b>Can't go? Send it to a friend</b><small>The ticket moves to their name with a new QR.</small></span><span aria-hidden="true">›</span></button>`;
   if(t.loading)return '<div class="xfer"><div class="loading" style="padding:8px 0">Checking…</div></div>';
   if(!t.allowed)return `<div class="xfer"><b>Send to a friend</b><p>${esc(t.reason)}</p></div>`;
   if(t.done)return `<div class="xfer ok"><b>Sent to ${esc(t.to)}</b><p>It is theirs now: they got it by WhatsApp${t.email?' and email':''}. The QR on this page no longer works.</p></div>`;
   const err=t.err?`<div class="err" role="alert">${esc(t.err)}</div>`:'';
-  if(t.step==='who')return `<form class="xfer" id="txwho"><b>Send to a friend</b><p>Free, and only through XTRA. After this, your QR stops working and the ticket is theirs. You can send it once.</p>
+  if(t.step==='who')return `<form class="xfer" id="txwho"><b>Send to a friend</b><p>Free, and only through XTRA. After this, your QR stops working and the ticket is theirs: they open it with their own WhatsApp number. You can send it once.</p>
     <label class="f">Their full name<input id="txname" required minlength="2" autocomplete="off" placeholder="As on their ID" value="${esc(t.name||'')}"></label><div class="f telf">Their WhatsApp${telField({id:'txphone',req:true,value:t.phone||'',label:'Their WhatsApp number'})}</div>
     <label class="f">Their email<input id="txemail" type="email" autocomplete="off" placeholder="Optional" value="${esc(t.email||'')}"></label>${err}
-    <button class="gbtn" type="submit" ${t.busy?'disabled':''}>${t.busy?'Sending code…':'Continue'}</button><button type="button" class="btn ghost" data-a="txclose">Keep my ticket</button></form>`;
+    <button class="gbtn" type="submit" ${t.busy?'disabled':''}>${t.busy?'Sending…':t.signedIn?'Send ticket':'Continue'}</button><button type="button" class="btn ghost" data-a="txclose">Keep my ticket</button></form>`;
   return `<form class="xfer" id="txcode"><b>Is it you?</b><p>We sent a code by WhatsApp to ${esc(t.codeTo)}, the number on this ticket.${t.test?` Test mode code: <b class="num">${esc(t.test)}</b>`:''}</p>
     <label class="f">Code<input id="txotp" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 digits"></label>${err}
     <button class="gbtn" type="submit" ${t.busy?'disabled':''}>${t.busy?'Sending…':`Send ticket to ${esc(t.name.split(' ')[0])}`}</button><button type="button" class="btn ghost" data-a="txback">Back</button></form>`}
 Object.assign(ACT,{
-txopen:async()=>{HX.tx={loading:true};render();try{const r=await pubGet(`/tickets/${passTok()}/transfer`);HX.tx={...r,step:'who'}}catch(e){HX.tx={allowed:false,reason:e.message}}render()},
+txopen:async()=>{HX.tx={loading:true};render();try{const r=await gTx('GET',`/tickets/${passTok()}/transfer`);HX.tx={...r,step:'who'}}catch(e){HX.tx={allowed:false,reason:e.message}}render()},
 txclose:()=>{HX.tx=null;render()},
 txback:()=>{HX.tx={...HX.tx,step:'who',err:null};render()},
 });
 document.addEventListener('submit',async e=>{const f=e.target;if(!['txwho','txcode'].includes(f.id))return;e.preventDefault();const t=HX.tx;
   if(f.id==='txwho'){Object.assign(t,{name:$('#txname').value.trim(),phone:telRead('txphone'),email:$('#txemail').value.trim(),busy:true,err:null});render();
+    if(t.signedIn){try{await gTx('POST',`/tickets/${passTok()}/transfer`,{name:t.name,phone:t.phone,...(t.email?{email:t.email}:{})});t.done=true;t.to=t.name;try{await loadPass()}catch(_){}}catch(err){t.err=err.message}t.busy=false;render();return}
     try{const r=await pubPost(`/tickets/${passTok()}/transfer/code`);Object.assign(t,{step:'code',codeTo:r.to,test:r.code||null})}catch(err){t.err=err.message}t.busy=false;render();return}
   t.busy=true;t.err=null;const code=$('#txotp').value.trim();render();
-  try{await pubPost(`/tickets/${passTok()}/transfer`,{code,name:t.name,phone:t.phone,...(t.email?{email:t.email}:{})});t.done=true;t.to=t.name;try{GUEST.pass=await pubGet(`/pass/${passTok()}`)}catch(_){}}catch(err){t.err=err.message}t.busy=false;render()});
+  try{await gTx('POST',`/tickets/${passTok()}/transfer`,{code,name:t.name,phone:t.phone,...(t.email?{email:t.email}:{})});t.done=true;t.to=t.name;try{await loadPass()}catch(_){}}catch(err){t.err=err.message}t.busy=false;render()});
 function movedScreen(p){const night=new Date(p.startsAt).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:TZ});
   return `<div class="gdone"><h2 style="font-size:22px">This ticket now belongs to ${esc(p.transferredTo)}</h2><p style="margin:0;color:#5b6280">${esc(p.event)} · ${esc(night)} · ${esc(p.venue)}. It was sent through XTRA, so this old QR no longer works at the door.</p></div>`}

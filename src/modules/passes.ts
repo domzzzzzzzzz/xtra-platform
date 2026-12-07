@@ -14,6 +14,7 @@ import {
   type AppleImages, type PassField, type PassInfo,
 } from '../integrations/wallet.js';
 import { placeOf } from './ticketing-service.js';
+import { findPass, walletKeyOk } from './pass-access.js';
 
 const VOID_BOOKING = ['declined', 'cancelled', 'no_show'];
 const LIVE_BOOKING = ['confirmed', 'arrived', 'completed'];
@@ -66,7 +67,7 @@ export async function loadPass(token: string): Promise<LoadedPass | null> {
       title: rg.v.name, subtitle: [area?.label, table ? `Table ${table.label}` : null, `${rg.r.partySize} ${rg.r.partySize === 1 ? 'guest' : 'guests'}`].filter(Boolean).join(' · '),
       holder: rg.p.name, startsAt: start, endsAt: end, venueName: rg.v.name, address: rg.v.address, lat: rg.v.mapLat, lng: rg.v.mapLng,
       color: rg.v.settings.color, code: rg.r.code, place, ticketType: 'Booking', hasLogo: Boolean(rg.v.logoUrl), hasHero: Boolean(rg.v.photoUrl),
-      voided: VOID_BOOKING.includes(rg.r.status), passUrl: `${config.publicAppUrl}/p/${token}`,
+      voided: VOID_BOOKING.includes(rg.r.status), passUrl: `${config.publicAppUrl}/p/${rg.p.linkToken}`,
     };
     // The floor map with the booked table, so the guest can see the way from the door.
     const map = table ? {
@@ -93,7 +94,7 @@ export async function loadPass(token: string): Promise<LoadedPass | null> {
       color: t.e.color ?? t.v.settings.color, code: t.o.code, place,
       ticketType: t.o.kind === 'invite' ? 'Invitation' : place.length ? 'Ticket' : t.z.name,
       hasLogo: Boolean(t.v.logoUrl), hasHero: Boolean(t.e.posterUrl),
-      voided: t.o.status !== 'paid' || t.e.status === 'cancelled', passUrl: `${config.publicAppUrl}/t/${token}`,
+      voided: t.o.status !== 'paid' || t.e.status === 'cancelled', passUrl: `${config.publicAppUrl}/t/${t.t.linkToken}`,
     };
     // The event map with this ticket's seat, table or zone, for the "find your seat" route.
     let map = null;
@@ -231,9 +232,11 @@ export function walletChanged(tokens: Promise<string[]> | string[]) {
 /* ------------------------------------------------------------------ routes */
 
 export default async function passRoutes(app: FastifyInstance) {
-  /** Opens Google Wallet with the latest pass details (short link for emails). */
-  app.get<{ Params: { token: string } }>('/public/pass/:token/google', async (req, reply) => {
-    const { info } = await livePass(req.params.token);
+  /** Opens Google Wallet with the latest pass details. The pass page signs the link for an hour. */
+  app.get<{ Params: { token: string }; Querystring: { k?: string } }>('/public/pass/:token/google', async (req, reply) => {
+    const ref = await findPass(req.params.token);
+    if (!ref || !walletKeyOk(req.params.token, req.query.k)) throw notFound('Open your ticket again to add it to your wallet');
+    const { info } = await livePass(ref.qrToken);
     const url = googleWalletUrl(info);
     if (!url) throw notFound('Google Wallet is not set up yet');
     return reply.header('Cache-Control', 'no-store').redirect(url);

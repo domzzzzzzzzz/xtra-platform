@@ -278,7 +278,8 @@ export async function prepareCheckout(code: string, input: z.infer<typeof checko
   });
 }
 
-export const ticketUrl = (token: string) => `${config.publicAppUrl}/t/${token}`;
+/** The link in messages: it opens the ticket after a WhatsApp sign in on the holder's number. */
+export const ticketUrl = (link: string) => `${config.publicAppUrl}/t/${link}`;
 
 type Channel = 'whatsapp' | 'email';
 
@@ -318,22 +319,22 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
   for (const x of list) {
     const phone = x.t.phone ? normalizePhone(x.t.phone) : null;
     if (!phone || phone === buyerPhone || !useWa) { mine.push(x); continue; }
-    const body = `Hi ${x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Show this QR at the door: ${ticketUrl(x.t.qrToken)}`;
+    const body = `Hi ${x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`;
     await send({ channel: 'whatsapp', to: phone, kind: 'ticket', body, venueId: venue.id, guestId: o.guestId,
-      whatsappTemplate: ticketWa(venue, { firstName: x.t.firstName, qrToken: x.t.qrToken, type: typeOf(x) }, event.title, when) });
+      whatsappTemplate: ticketWa(venue, { firstName: x.t.firstName, link: x.t.linkToken, type: typeOf(x) }, event.title, when) });
   }
   if (buyerPhone && mine.length === 1) {
     const x = mine[0];
     await send({ channel: 'whatsapp', to: buyerPhone, kind: 'ticket', venueId: venue.id, guestId: o.guestId,
       body: invite
-        ? `Hi ${x.t.firstName}, ${venue.name} invited you to ${event.title}, ${when} (${typeOf(x)}). Your free ticket, show this QR at the door: ${ticketUrl(x.t.qrToken)}`
-        : `Hi ${x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Show this QR at the door: ${ticketUrl(x.t.qrToken)}`,
-      whatsappTemplate: ticketWa(venue, { firstName: buyerName, qrToken: x.t.qrToken, type: typeOf(x) }, event.title, when) });
+        ? `Hi ${x.t.firstName}, ${venue.name} invited you to ${event.title}, ${when} (${typeOf(x)}). Your free ticket, open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`
+        : `Hi ${x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`,
+      whatsappTemplate: ticketWa(venue, { firstName: buyerName, link: x.t.linkToken, type: typeOf(x) }, event.title, when) });
   } else if (buyerPhone && mine.length > 1) {
     await send({ channel: 'whatsapp', to: buyerPhone, kind: 'ticket_order', venueId: venue.id, guestId: o.guestId,
       body: invite
-        ? `Hi ${buyerName}, ${venue.name} invited you to ${event.title}, ${when}. Your ${mine.length} free tickets are ready, share each one with its guest: ${config.publicAppUrl}/o/${o.code}`
-        : `Hi ${buyerName}, your ${mine.length} tickets for ${event.title} at ${venue.name}, ${when} are ready. Open them and share each one with its guest: ${config.publicAppUrl}/o/${o.code}`,
+        ? `Hi ${buyerName}, ${venue.name} invited you to ${event.title}, ${when}. Your ${mine.length} free tickets are ready: ${config.publicAppUrl}/o/${o.code}`
+        : `Hi ${buyerName}, your ${mine.length} tickets for ${event.title} at ${venue.name}, ${when} are ready: ${config.publicAppUrl}/o/${o.code}`,
       whatsappTemplate: { name: 'xtra_ticket_order', header: venue.name, params: [buyerName, String(mine.length), event.title, when], button: `o/${o.code}` } });
   }
 
@@ -348,7 +349,7 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
   for (const [email, items] of byEmail) {
     const isBuyer = items === list && !!o.buyerEmail;
     const m = ticketOrderEmail(venue, isBuyer ? o : { ...o, subtotal: 0, discount: 0, fee: 0, feeVat: 0, total: 0 }, event.title, when,
-      items.map((x) => ({ name: nameOf(x), type: typeOf(x), qrToken: x.t.qrToken })), isBuyer ? buyerName : items[0].t.firstName || 'there', invite ? { note: o.note } : undefined);
+      items.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })), isBuyer ? buyerName : items[0].t.firstName || 'there', invite ? { note: o.note } : undefined);
     if (!isBuyer || invite) m.mail.doc.receipt = undefined;
     await send({ channel: 'email', to: email, kind: m.kind, subject: m.subject, venueId: venue.id, guestId: o.guestId, ...emailParts(venue, m.mail.doc) });
   }

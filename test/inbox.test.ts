@@ -130,11 +130,12 @@ describe('Guest emails', () => {
     expect(parts.body).toContain('Time: 10:00 PM');
   });
 
-  it('a confirmed booking is one message: the booking, the pass QR and the deposit receipt', () => {
-    const m = M.bookingConfirmed(venue, { firstName: 'Nour' }, { ...res, depositPaidAt: new Date() }, { name: 'Nour Fahmy', qrToken: 'tok123' });
+  it('a confirmed booking is one message: the booking, a link to the pass and the deposit receipt', () => {
+    const m = M.bookingConfirmed(venue, { firstName: 'Nour' }, { ...res, depositPaidAt: new Date() }, { name: 'Nour Fahmy', link: 'tok123' });
     expect(m.wa).toEqual({ name: 'xtra_booking_pass', header: 'Lumen Rooftop', params: ['Nour', 'Sat 5 Dec', '10:00 PM'], button: 'p/tok123' });
     const parts = M.emailParts(venue, m.mail.doc);
-    expect(parts.html).toContain('tok123');
+    expect(parts.html).toContain('href="http://test.local/p/tok123"');
+    expect(parts.html).not.toContain('/api/public/qr/');
     expect(parts.html).toContain('EGP 1,000');
     const d = M.bookingCancelled(venue, { firstName: 'Nour' }, res, { declined: true, reason: 'We are closed for a private party.' });
     expect(d.wa?.name).toBe('xtra_booking_cancelled');
@@ -154,12 +155,14 @@ describe('Guest emails', () => {
     expect((await app.inject({ url: `/unsubscribe?g=${g.id}&s=AAAAAAAAAAAAAAAAAAAAAA` })).body).toContain('does not work');
   });
 
-  it('a ticket order email lists every ticket with its QR and the receipt', () => {
+  it('a ticket order email links every ticket (no QR in the email) and has the receipt', () => {
     const m = M.ticketOrderEmail(venue, { code: 'T-9K2', subtotal: 200000, discount: 20000, fee: 9000, feeVat: 1260, total: 190260 }, 'Afro Night', 'Fri 5 Dec, 10:00 pm',
-      [{ name: 'Nour Hassan', type: 'VIP', qrToken: 'TOKEN_aaaaaaaaaa' }, { name: 'Omar Ali', type: 'VIP', qrToken: 'TOKEN_bbbbbbbbbb' }], 'Nour');
+      [{ name: 'Nour Hassan', type: 'VIP', link: 'LINK_aaaaaaaaaa' }, { name: 'Omar Ali', type: 'VIP', link: 'LINK_bbbbbbbbbb' }], 'Nour');
     const html = renderEmail({ ...m.mail.doc, venue });
     expect(m.subject).toBe('Your 2 tickets · Afro Night · Fri 5 Dec, 10:00 pm');
-    expect(html.match(/\/api\/public\/qr\//g)).toHaveLength(2);
+    expect(html.match(/href="http:\/\/test\.local\/t\/LINK_/g)).toHaveLength(2);
+    expect(html).not.toContain('/api/public/qr/');
+    expect(html).toContain('log in with your WhatsApp number');
     expect(html).toContain('Total paid');
     expect(html).toContain('EGP 1,902.60');
   });

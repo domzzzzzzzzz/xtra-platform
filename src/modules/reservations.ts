@@ -6,7 +6,7 @@ import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { parse, venueAccess, MANAGERS, DOOR, FLOOR, egp } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
-import { qrToken, shortCode } from '../lib/codes.js';
+import { normalizePhone, qrToken, shortCode } from '../lib/codes.js';
 import { nightOf, prettyDate, weekdayOf } from '../lib/dates.js';
 import { notifyGuest } from '../integrations/notify.js';
 import * as M from './guest-messages.js';
@@ -120,7 +120,7 @@ export async function createBooking(venue: Venue, input: z.infer<typeof bookingI
         guestId = g2.id;
       }
       await tx.insert(schema.reservationGuests).values({
-        reservationId: res.id, guestId, isBooker: p.isBooker, name: p.name, phone: p.phone ?? null,
+        reservationId: res.id, guestId, isBooker: p.isBooker, name: p.name, phone: p.phone ? normalizePhone(p.phone) : null,
         email: p.email ?? null, instagram: p.instagram ?? null, gender: p.gender ?? null, qrToken: qrToken(),
       });
     }
@@ -157,11 +157,11 @@ export async function sendConfirmed(r: Reservation, venue: Venue) {
   const g = await bookerOf(r);
   for (const p of party) {
     if (p.isBooker) {
-      await tell(venue, { phone: g.phone, email: g.email, guestId: g.id }, M.bookingConfirmed(venue, g, r, p));
+      await tell(venue, { phone: g.phone, email: g.email, guestId: g.id }, M.bookingConfirmed(venue, g, r, { name: p.name, link: p.linkToken }));
       continue;
     }
     if (!p.phone && !p.email) continue;
-    await tell(venue, p, M.bookingPass(venue, p, r));
+    await tell(venue, p, M.bookingPass(venue, { name: p.name, link: p.linkToken }, r));
   }
 }
 

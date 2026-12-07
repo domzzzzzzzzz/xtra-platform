@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import { and, asc, eq, gt, isNull, desc } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, desc, sql } from 'drizzle-orm';
+import { clientIp, limit } from '../lib/rate.js';
 import { permsOf, visiblePerms } from '../lib/access.js';
 import { db, schema } from '../db/index.js';
 import { parse, staffUser } from '../lib/http.js';
@@ -43,6 +44,11 @@ export default async function auth(app: FastifyInstance) {
   app.post('/guest/otp', async (req) => {
     const b = parse(z.object({ phone: z.string().min(8) }), req.body);
     const phone = normalizePhone(b.phone);
+    // At most 5 codes a phone and 60 an address (many guests share one at a venue or on mobile data) in 10 minutes.
+    limit(`otp:${clientIp(req)}`, 60, 10 * 60_000);
+    const [recent] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.guestOtps)
+      .where(and(eq(schema.guestOtps.phone, phone), gt(schema.guestOtps.createdAt, new Date(Date.now() - 10 * 60_000))));
+    if (recent.n >= 5) throw new AppError(429, 'too_many', 'Too many codes. Try again in a few minutes.');
     const code = otpCode();
     await db.insert(schema.guestOtps).values({ phone, codeHash: sha256(`${phone}:${code}`), expiresAt: new Date(Date.now() + 10 * 60_000) });
     await send({ channel: 'whatsapp', to: phone, kind: 'otp', body: `Your XTRA code is ${code}. It expires in 10 minutes.`,
@@ -56,6 +62,7 @@ export default async function auth(app: FastifyInstance) {
   app.post('/guest/verify', async (req) => {
     const b = parse(z.object({ phone: z.string().min(8), code: z.string().length(6), firstName: z.string().optional() }), req.body);
     const phone = normalizePhone(b.phone);
+    limit(`verify:${clientIp(req)}`, 120, 10 * 60_000);
     const [otp] = await db.select().from(schema.guestOtps)
       .where(and(eq(schema.guestOtps.phone, phone), isNull(schema.guestOtps.usedAt), gt(schema.guestOtps.expiresAt, new Date())))
       .orderBy(desc(schema.guestOtps.createdAt)).limit(1);

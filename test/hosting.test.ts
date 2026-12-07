@@ -3,7 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { and, eq, like } from 'drizzle-orm';
 import { db, pool, schema } from '../src/db/index.js';
 import { nightOf } from '../src/lib/dates.js';
-import { freshApp, client, tomorrow } from './helpers.js';
+import { resetLimits } from '../src/lib/rate.js';
+import { freshApp, client, tomorrow, guestToken, openPass } from './helpers.js';
 
 let app: FastifyInstance;
 let api: ReturnType<typeof client>;
@@ -164,7 +165,7 @@ describe('official ticket transfer', () => {
     expect(out.body.status).toBe('paid');
     const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.eventId, eventId));
     token = t.qrToken;
-    expect((await api.get(`/api/public/tickets/${token}/transfer`)).body).toMatchObject({ allowed: true, codeTo: '+201 ••• 020' });
+    expect((await api.get(`/api/public/tickets/${token}/transfer`)).body).toMatchObject({ allowed: true, codeTo: '+2010 ••• 020', signedIn: false });
     const c = await api.post(`/api/public/tickets/${token}/transfer/code`);
     expect(c.body.code).toHaveLength(6);
     expect((await api.post(`/api/public/tickets/${token}/transfer`, { code: '000000', name: 'Friend', phone: '01020000021' })).body.error).toBe('bad_code');
@@ -188,6 +189,47 @@ describe('official ticket transfer', () => {
     // New QR works, with the new name.
     const scan = await api.post(`${v()}/checkin`, { token: t2.qrToken });
     expect(scan.body).toMatchObject({ ok: true, type: 'ticket', name: 'Youssef Kamal' });
+  });
+
+  it('tickets open only on their own WhatsApp number; the owner sends one on without a second code', async () => {
+    const zone = (await api.get(`/api/public/events/${eventId}`)).body.zones.find((z: any) => z.kind === 'standing').id;
+    const h = await api.post(`/api/public/events/${eventId}/hold`, { items: [{ zoneId: zone, qty: 2 }] });
+    // Two tickets: one for the buyer, one for a friend whose number the buyer typed.
+    await api.post(`/api/public/orders/${h.body.code}/checkout`, {
+      buyer: { firstName: 'Hana', lastName: 'Saleh', email: 'hana@example.com', phone: '01020000030' },
+      attendees: [{ firstName: 'Hana', lastName: 'Saleh' }, { firstName: 'Karim', lastName: 'Nabil', phone: '01020000031' }],
+    });
+    const order = (await api.get(`/api/public/orders/${h.body.code}`)).body;
+    // The friend's ticket is theirs: no link on the buyer's order page.
+    expect(order.tickets.find((t: any) => t.name === 'Karim Nabil')).toMatchObject({ url: null, sentTo: '+2010 ••• 031' });
+    const mine = order.tickets.find((t: any) => t.name === 'Hana Saleh').url.split('/t/')[1];
+    const [karim] = await db.select().from(schema.tickets).where(eq(schema.tickets.firstName, 'Karim'));
+    // The WhatsApp message carries the link, not the QR.
+    const wa = (await db.select().from(schema.messages).where(eq(schema.messages.to, '+201020000031')))[0];
+    expect(wa.body).toContain(karim.linkToken);
+    expect(wa.body).not.toContain(karim.qrToken);
+    // Karim's link: locked for the buyer, open for Karim.
+    expect(await openPass(app, karim.linkToken, '01020000030')).toMatchObject({ locked: true, phoneHint: '+2010 ••• 031' });
+    expect(await openPass(app, karim.linkToken, '01020000031')).toMatchObject({ locked: false, name: 'Karim Nabil', qr: karim.qrToken });
+    // My account lists the tickets on my number.
+    const me = await app.inject({ url: '/api/guest/me', headers: { authorization: `Bearer ${await guestToken(app, '01020000031')}` } });
+    expect(me.json().tickets).toEqual([expect.objectContaining({ url: `http://test.local/t/${karim.linkToken}`, event: 'Late Show' })]);
+
+    // Hana sends her own ticket, logged in: no code needed.
+    const hana = { authorization: `Bearer ${await guestToken(app, '01020000030')}` };
+    expect((await app.inject({ url: `/api/public/tickets/${mine}/transfer`, headers: hana })).json()).toMatchObject({ allowed: true, signedIn: true });
+    expect((await api.post(`/api/public/tickets/${mine}/transfer`, { name: 'Laila Omar', phone: '01020000032' })).body.error).toBe('bad_code');
+    const sent = await app.inject({ method: 'POST', url: `/api/public/tickets/${mine}/transfer`, headers: hana, payload: { name: 'Laila Omar', phone: '01020000032' } });
+    expect(sent.json()).toMatchObject({ sent: true, to: 'Laila Omar' });
+    // Same link: Hana is told it is Laila's now, Laila opens it.
+    expect(await openPass(app, mine, '01020000030')).toMatchObject({ transferred: true, transferredTo: 'Laila Omar' });
+    expect(await openPass(app, mine, '01020000032')).toMatchObject({ locked: false, name: 'Laila Omar' });
+  });
+
+  it('limits WhatsApp codes per number', async () => {
+    resetLimits();
+    for (let i = 0; i < 5; i++) expect((await api.post('/api/guest/otp', { phone: '01020000040' })).status).toBe(200);
+    expect((await api.post('/api/guest/otp', { phone: '01020000040' })).status).toBe(429);
   });
 
   it('venues can switch transfers off per event', async () => {
