@@ -263,6 +263,22 @@ export function waitlistOpen(v: VenueLike, g: Person, x: { event: string; when: 
   };
 }
 
+/** The event moved to a new date or time. Their ticket and QR stay the same. */
+export function eventChanged(v: VenueLike, g: Person, x: { event: string; when: string; was: string; qrToken: string }): GuestMessage {
+  const url = `${app()}/t/${x.qrToken}`;
+  return {
+    kind: 'event_changed', subject: `New time for ${x.event} · ${x.when}`,
+    body: `Hi ${g.firstName}, an update on your ticket for ${x.event} at ${v.name}: it is now on ${x.when} (it was ${x.was}). Your ticket and QR code stay the same: ${url}`,
+    mail: { venue: v, doc: {
+      preheader: `${x.event} is now on ${x.when}.`, title: 'The event has a new time.',
+      intro: `Hi ${g.firstName}, ${v.name} moved ${x.event}. Your ticket and QR code stay the same, there is nothing you need to do.`,
+      rows: [['Event', x.event], ['New time', x.when], ['Was', x.was]],
+      button: { label: 'Open my ticket', url },
+      note: 'Can\'t make the new time? Reply to this email and the venue will help you.',
+    } },
+  };
+}
+
 /** Table waitlist, walk-in at the door: their table is ready now. */
 export function tableReady(v: VenueLike, g: Person, x: { partySize: number }): GuestMessage {
   return {
