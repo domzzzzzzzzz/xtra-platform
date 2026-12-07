@@ -15,7 +15,7 @@ const night = (col: unknown) => sql`((${col} at time zone 'Africa/Cairo') - inte
 
 export async function shiftSummary(venueId: string, day: string) {
   const [methods, bills, open, voids, closes] = await Promise.all([
-    db.execute(sql`select p.method, count(*)::int as n, coalesce(sum(p.amount),0)::int as total from tab_payments p
+    db.execute(sql`select p.method, count(*)::int as n, coalesce(sum(p.amount),0)::int as total, coalesce(sum(p.tip),0)::int as tips from tab_payments p
       where p.venue_id = ${venueId} and ${night(sql`p.created_at`)} = ${day} group by p.method`),
     db.execute(sql`select count(*)::int as n, coalesce(sum(total),0)::int as total, coalesce(sum(service),0)::int as service, coalesce(sum(vat),0)::int as vat
       from tabs where venue_id = ${venueId} and status = 'paid' and ${night(sql`paid_at`)} = ${day}`),
@@ -27,7 +27,11 @@ export async function shiftSummary(venueId: string, day: string) {
       .orderBy(desc(schema.shiftCloses.createdAt)),
   ]);
   const byMethod: Record<string, number> = {};
-  for (const r of methods.rows as any[]) byMethod[r.method] = Number(r.total);
+  const tipsByMethod: Record<string, number> = {};
+  for (const r of methods.rows as any[]) {
+    if (Number(r.total)) byMethod[r.method] = Number(r.total);
+    if (Number(r.tips)) tipsByMethod[r.method] = Number(r.tips);
+  }
   const tables = open.length
     ? await db.select({ id: schema.floorItems.id, label: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.venueId, venueId))
     : [];
@@ -38,6 +42,8 @@ export async function shiftSummary(venueId: string, day: string) {
     byMethod,
     taken: Object.values(byMethod).reduce((s, n) => s + n, 0),
     bills: Number(b.n ?? 0), billsTotal: Number(b.total ?? 0), service: Number(b.service ?? 0), vat: Number(b.vat ?? 0),
+    /** Tips on top of the bills, by method. Cash tips are in the till too. */
+    tips: { total: Object.values(tipsByMethod).reduce((s, n) => s + n, 0), byMethod: tipsByMethod },
     voids: { items: Number(v.n ?? 0), total: Number(v.total ?? 0) },
     open: open.map((t) => ({ id: t.id, table: tables.find((x) => x.id === t.tableId)?.label ?? null, guest: t.guestName, openedAt: t.createdAt })),
     closes,
@@ -56,10 +62,10 @@ export default async function shift(app: FastifyInstance) {
     const b = parse(z.object({ night: ymd.optional(), countedCash: z.number().int().min(0), note: z.string().trim().max(300).default('') }), req.body);
     const s = await shiftSummary(req.params.venueId, b.night ?? nightOf());
     const [row] = await db.insert(schema.shiftCloses).values({
-      venueId: req.params.venueId, night: s.night, expected: s.byMethod, bills: s.bills, countedCash: b.countedCash, note: b.note, closedBy: user.sub,
+      venueId: req.params.venueId, night: s.night, expected: { ...s.byMethod, ...(s.tips.byMethod.cash ? { cashTips: s.tips.byMethod.cash } : {}) }, bills: s.bills, countedCash: b.countedCash, note: b.note, closedBy: user.sub,
     }).returning();
     reply.code(201);
-    return { ...row, cashDifference: b.countedCash - (s.byMethod.cash ?? 0), openBills: s.open.length };
+    return { ...row, cashDifference: b.countedCash - (s.byMethod.cash ?? 0) - (s.tips.byMethod.cash ?? 0), openBills: s.open.length };
   });
 
   app.get<{ Params: P }>('/venues/:venueId/shift/history', async (req) => {
@@ -67,6 +73,6 @@ export default async function shift(app: FastifyInstance) {
     return db.select({ c: schema.shiftCloses, by: schema.users.name }).from(schema.shiftCloses)
       .leftJoin(schema.users, eq(schema.users.id, schema.shiftCloses.closedBy))
       .where(eq(schema.shiftCloses.venueId, req.params.venueId)).orderBy(desc(schema.shiftCloses.createdAt)).limit(30)
-      .then((rows) => rows.map((r) => ({ ...r.c, closedByName: r.by, cashDifference: r.c.countedCash - (r.c.expected.cash ?? 0) })));
+      .then((rows) => rows.map((r) => ({ ...r.c, closedByName: r.by, cashDifference: r.c.countedCash - (r.c.expected.cash ?? 0) - (r.c.expected.cashTips ?? 0) })));
   });
 }
