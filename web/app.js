@@ -1239,7 +1239,10 @@ function evPhone(e){
   else if(P.step==='details'){
     const L=evLines(e),U=ACCT.user;while(P.holders.length<L.length)P.holders.push(P.holders.length===0&&U?{first:U.first,last:U.last,email:U.email,phone:U.phone,dob:U.dob,gender:U.gender}:{first:'',last:'',email:'',phone:'',dob:'',gender:''});P.holders.length=L.length;
     const fi=(i,k,ph,type='text',extra='')=>`<input class="gin" data-evh="${i}:${k}" type="${type}" value="${esc(P.holders[i][k])}" placeholder="${ph}" aria-label="${ph}" autocomplete="off" ${extra}>`;
-    body=flowHead+`<div class="gbody" style="padding-top:8px">${P.holders.map((h,i)=>`<div class="gcard"><div class="gch" style="display:flex;justify-content:space-between;gap:8px"><span>${i===0?'Your ticket':'Ticket '+(i+1)}</span><span class="pill" style="background:#e6ebf0;color:#12153f">${esc(L[i])}</span></div><div class="oth" style="margin:0">${fi(i,'first','First name')}${fi(i,'last','Last name')}</div>${fi(i,'email','Email','email')}${telField({bind:`data-evh="${i}:phone"`,value:P.holders[i].phone,cls:'g',label:'Mobile'})}<div class="oth" style="margin:0">${fi(i,'dob','Birth date','date')}<select class="gsel" data-evh="${i}:gender" aria-label="Gender"><option value="">Gender</option>${['Female','Male'].map(x=>`<option ${h.gender===x?'selected':''}>${x}</option>`).join('')}</select></div></div>`).join('')}
+    // More than one ticket: keep them all on my number (default), or send each to its guest.
+    const many=L.length>1,split=many&&P.split===true,shown=split?P.holders:P.holders.slice(0,1);
+    const choice=many?`<div class="stack" style="gap:8px"><b style="font-size:15px">Who are the ${L.length} tickets for?</b>${[[false,'Keep all on my account',`You open all ${L.length} with your WhatsApp number and bring your friends, or send one on later.`],[true,'Send each ticket to its guest','Add each friend\'s name and WhatsApp. They get their own ticket by WhatsApp and email, and only they can open it.']].map(([v,t,d])=>`<button class="pmrow ${split===v?'on':''}" data-a="tksplit" data-v="${v?1:0}" aria-pressed="${split===v}"><span><b>${t}</b><small>${d}</small></span><span>${split===v?'✓':''}</span></button>`).join('')}</div>`:'';
+    body=flowHead+`<div class="gbody" style="padding-top:8px">${choice}${shown.map((h,i)=>`<div class="gcard"><div class="gch" style="display:flex;justify-content:space-between;gap:8px"><span>${i===0?(many&&!split?'Your details':'Your ticket'):'Ticket '+(i+1)}</span><span class="pill" style="background:#e6ebf0;color:#12153f">${esc(many&&!split?L.length+' tickets':L[i])}</span></div><div class="oth" style="margin:0">${fi(i,'first','First name')}${fi(i,'last','Last name')}</div>${fi(i,'email','Email','email')}${telField({bind:`data-evh="${i}:phone"`,value:P.holders[i].phone,cls:'g',label:'Mobile'})}<div class="oth" style="margin:0">${fi(i,'dob','Birth date','date')}<select class="gsel" data-evh="${i}:gender" aria-label="Gender"><option value="">Gender</option>${['Female','Male'].map(x=>`<option ${h.gender===x?'selected':''}>${x}</option>`).join('')}</select></div></div>`).join('')}
      <label class="chk"><input type="checkbox" data-evp="consent" ${P.consent!==false?'checked':''}>Send me offers and events from ${esc(VV.name)} on WhatsApp and email</label></div>`;
     bar=sumbar+`<div class="evbar" style="border:0;padding-top:0"><button class="gbtn" data-a="tknext">Continue to payment →</button></div>`;
   }
@@ -1333,16 +1336,19 @@ tknext:async()=>{const P=S.evp,e=curEv();
     P.busy=true;render();syncHold();await holdQ;P.busy=false;
     if(!P.order||S.evp!==P||!evCalc(e).n){render();return}
     P.step='details'}
-  else if(P.step==='details'){const bad=P.holders.findIndex((h,i)=>!h.first.trim()||!h.last.trim()||(i===0&&(!/^\S+@\S+\.\S+$/.test(h.email)||!ph20(h.phone)))||(h.email&&!/^\S+@\S+\.\S+$/.test(h.email))||(h.phone&&!ph20(h.phone)));
-    if(bad>=0){toast(bad?`Ticket ${bad+1}: add first and last name. Email and mobile are optional.`:'Your ticket: add your name, email and a valid mobile number');return}P.step='pay'}
+  else if(P.step==='details'){const split=P.holders.length>1&&P.split===true,list=split?P.holders:P.holders.slice(0,1);
+    const bad=list.findIndex((h,i)=>!h.first.trim()||!h.last.trim()||(i===0&&(!/^\S+@\S+\.\S+$/.test(h.email)||!ph20(h.phone)))||(i>0&&!ph20(h.phone))||(h.email&&!/^\S+@\S+\.\S+$/.test(h.email))||(h.phone&&!ph20(h.phone)));
+    if(bad>=0){toast(bad?`Ticket ${bad+1}: add their name and WhatsApp number. Email is optional.`:'Your ticket: add your name, email and a valid mobile number');return}P.step='pay'}
   render();scrollPhoneTop()},
 pm:v=>{S.evp.pm=v;render()},
 'promo-x':async()=>{const P=S.evp;try{P.order=await pubPost(`/orders/${P.order.code}/promo`,{code:null})}catch(x){toast(x.message)}render()},
 'promo-apply':async()=>{const P=S.evp,code=($('#pcin')?.value||'').trim().toUpperCase();if(!code||!P.order)return;P.busy=true;render();
   try{P.order=await pubPost(`/orders/${P.order.code}/promo`,{code,...(ph20(P.holders[0]?.phone)?{phone:ph20(P.holders[0].phone)}:{})});toast(P.order.totals.total===0?'Code applied. Your tickets are free.':`Code applied: −${egp2(P.order.totals.discount/100)}`)}
   catch(x){toast(x.message)}P.busy=false;render()},
+tksplit:v=>{S.evp.split=v==='1';render()},
 tkpay:async()=>{const P=S.evp;if(P.busy||!P.order)return;const free=P.order.totals.total===0,w=free?null:window.open('','_blank');P.busy=true;render();
-  const H=P.holders.map(h=>({firstName:h.first.trim(),lastName:h.last.trim(),...(/^\S+@\S+\.\S+$/.test(h.email)?{email:h.email.trim()}:{}),...(ph20(h.phone)?{phone:ph20(h.phone)}:{}),...(h.dob?{birthDate:h.dob}:{}),...(h.gender?{gender:h.gender.toLowerCase()}:{})}));
+  // Kept on my account: only my details go; the other tickets carry my name and my number.
+  const H=(P.split===true?P.holders:P.holders.slice(0,1)).map(h=>({firstName:h.first.trim(),lastName:h.last.trim(),...(/^\S+@\S+\.\S+$/.test(h.email)?{email:h.email.trim()}:{}),...(ph20(h.phone)?{phone:ph20(h.phone)}:{}),...(h.dob?{birthDate:h.dob}:{}),...(h.gender?{gender:h.gender.toLowerCase()}:{})}));
   const ok=P.consent!==false;
   try{const r=await pubPost(`/orders/${P.order.code}/checkout`,{buyer:{...H[0],whatsappOptIn:ok,emailOptIn:ok},attendees:H});
     if(r.status==='paid'){w&&w.close();finishOrder(r.order);return}
