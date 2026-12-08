@@ -226,6 +226,20 @@ describe('official ticket transfer', () => {
     expect(await openPass(app, mine, '01020000032')).toMatchObject({ locked: false, name: 'Laila Omar' });
   });
 
+  it('with "Send each ticket to its guest" off, every ticket stays on the buyer', async () => {
+    await api.patch(`${v()}/events/${eventId}`, { sendEach: false });
+    const zone = (await api.get(`/api/public/events/${eventId}`)).body;
+    expect(zone.event.sendEach).toBe(false);
+    const h = await api.post(`/api/public/events/${eventId}/hold`, { items: [{ zoneId: zone.zones.find((z: any) => z.kind === 'standing').id, qty: 2 }] });
+    await api.post(`/api/public/orders/${h.body.code}/checkout`, {
+      buyer: { firstName: 'Rana', lastName: 'Fouad', email: 'rana@example.com', phone: '01020000050' },
+      attendees: [{ firstName: 'Rana', lastName: 'Fouad' }, { firstName: 'Sami', lastName: 'Adel', phone: '01020000051' }],
+    });
+    const order = (await api.get(`/api/public/orders/${h.body.code}`)).body;
+    expect(order.tickets.every((t: any) => t.url)).toBe(true);
+    await api.patch(`${v()}/events/${eventId}`, { sendEach: true });
+  });
+
   it('limits WhatsApp codes per number', async () => {
     resetLimits();
     for (let i = 0; i < 5; i++) expect((await api.post('/api/guest/otp', { phone: '01020000040' })).status).toBe(200);

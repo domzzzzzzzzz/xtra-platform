@@ -175,3 +175,4 @@ document.addEventListener('submit',async e=>{const f=e.target;if(!['txwho','txco
   try{await gTx('POST',`/tickets/${passTok()}/transfer`,{code,name:t.name,phone:t.phone,...(t.email?{email:t.email}:{})});t.done=true;t.to=t.name;try{await loadPass()}catch(_){}}catch(err){t.err=err.message}t.busy=false;render()});
 function movedScreen(p){const night=new Date(p.startsAt).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:TZ});
   return `<div class="gdone"><h2 style="font-size:22px">This ticket now belongs to ${esc(p.transferredTo)}</h2><p style="margin:0;color:#5b6280">${esc(p.event)} · ${esc(night)} · ${esc(p.venue)}. It was sent through XTRA, so this old QR no longer works at the door.</p></div>`}
+ACT.evsend=v=>{const e=EVL(v);e.sendEach=!e.sendEach;render();act(()=>PATCH(vurl(`/events/${v}`),{sendEach:e.sendEach}),e.sendEach?'Guests can send each ticket to its guest at checkout.':'Every ticket stays on the buyer\'s number.')};

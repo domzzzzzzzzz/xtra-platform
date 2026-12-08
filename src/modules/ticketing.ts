@@ -37,6 +37,8 @@ const eventBody = z.object({
   inviteOnly: z.boolean().default(false),
   /** Guests may send a ticket to someone else once, through XTRA. */
   allowTransfer: z.boolean().default(true),
+  /** Checkout offers "Send each ticket to its guest". */
+  sendEach: z.boolean().default(true),
 });
 
 const zoneBody = z.object({
@@ -542,7 +544,7 @@ export default async function ticketing(app: FastifyInstance) {
     const rates = await feeRatesFor(e.id);
     const priced = map.zones.filter((z) => z.kind !== 'decor');
     return {
-      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly },
+      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly, sendEach: e.sendEach },
       venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, instagram: v.instagram, tiktok: v.tiktok, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null, timezone: v.timezone },
       priceFrom: priced.length ? Math.min(...priced.map((z) => z.price)) : 0,
       fees: rates,

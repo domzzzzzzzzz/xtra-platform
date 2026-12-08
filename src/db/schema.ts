@@ -495,6 +495,8 @@ export const events = pgTable('events', {
   inviteOnly: boolean('invite_only').notNull().default(false),
   /** Guests may send a bought ticket to someone else, once, through XTRA (the old QR stops working). */
   allowTransfer: boolean('allow_transfer').notNull().default(true),
+  /** Checkout offers "Send each ticket to its guest" (each friend's name and WhatsApp). Off: every ticket stays on the buyer's number. */
+  sendEach: boolean('send_each').notNull().default(true),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('events_venue_slug_uq').on(t.venueId, t.slug)]);
 

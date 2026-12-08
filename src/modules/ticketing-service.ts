@@ -258,7 +258,10 @@ export async function prepareCheckout(code: string, input: z.infer<typeof checko
     if (p?.lockedPhone && normalizePhone(input.buyer.phone) !== p.lockedPhone) throw badRequest('This code belongs to another guest', 'promo_locked');
   }
 
-  const people = slots.map((_, i) => input.attendees[i] ?? (i === 0 ? input.buyer : { firstName: input.buyer.firstName, lastName: input.buyer.lastName }));
+  // Events without "Send each ticket to its guest" keep every ticket on the buyer's number.
+  const [ev] = await db.select({ sendEach: schema.events.sendEach }).from(schema.events).where(eq(schema.events.id, o.eventId));
+  const attendees = ev?.sendEach === false ? input.attendees.slice(0, 1) : input.attendees;
+  const people = slots.map((_, i) => attendees[i] ?? (i === 0 ? input.buyer : { firstName: input.buyer.firstName, lastName: input.buyer.lastName }));
   return db.transaction(async (tx) => {
     const guest = await upsertGuest(tx, { ...input.buyer, phone: input.buyer.phone });
     await ensureVenueGuest(tx, o.venueId, guest.id);
