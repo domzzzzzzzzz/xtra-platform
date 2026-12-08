@@ -27,6 +27,8 @@ export async function upsertGuest(c: Conn, d: GuestDetails) {
     if (!found.gender && d.gender) patch.gender = d.gender;
     if (!found.birthDate && d.birthDate) patch.birthDate = d.birthDate;
     if (!found.lastName && d.lastName) patch.lastName = d.lastName;
+    // A guest who logged in before ever booking is "Guest" until they type their name.
+    if (found.firstName === 'Guest' && d.firstName && d.firstName !== 'Guest') patch.firstName = d.firstName;
     if (d.whatsappOptIn) patch.whatsappOptIn = true;
     if (d.emailOptIn) patch.emailOptIn = true;
     if (Object.keys(patch).length) {

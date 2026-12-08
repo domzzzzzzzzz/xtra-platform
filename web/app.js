@@ -1154,7 +1154,7 @@ otpsend:async()=>{const O=ACCT.otp,ph=telRead('otpphone');if(!telOk(ph)){toast('
 otpagain:()=>{ACCT.otp={phone:'',sent:false,code:'',test:null,busy:false};render()},
 otpverify:async()=>{const O=ACCT.otp,code=($('#otpcode')?.value||'').trim();if(code.length!==6){toast('Type the 6-digit code');return}O.busy=true;render();
   try{const r=await api('POST','/guest/verify',{phone:O.phone,code},null);GTOKEN=r.token;store.set('xtra.guest',GTOKEN);await loadMe();ACCT.otp={phone:'',sent:false,code:'',test:null,busy:false};ACCT.view=GUEST?.kind==='me'?'home':null;toast('Logged in as '+ACCT.user.first);if(GUEST?.kind==='pass')await loadPass();if(ACCT.next==='buy'){ACCT.next=null;return EVACT.tkstart()}}catch(e){O.busy=false;toast(e.message)}render()},
-logout:()=>{GTOKEN=null;store.set('xtra.guest',null);ACCT.user=null;ACCT.me=null;ACCT.view=null;render();toast('Logged out')},
+logout:()=>{GTOKEN=null;store.set('xtra.guest',null);store.set('xtra.me',null);ACCT.user=null;ACCT.me=null;ACCT.view=null;render();toast('Logged out')},
 accedit:async()=>{if(ACCT.edit){const u=ACCT.user;try{await gsend('PATCH','/guest/me',{firstName:u.first||'Guest',lastName:u.last,email:/^\S+@\S+\.\S+$/.test(u.email)?u.email:null,instagram:u.ig||null,gender:u.gender?u.gender.toLowerCase():null,birthDate:u.dob||null});toast('Details saved')}catch(e){toast(e.message);return}}ACCT.edit=!ACCT.edit;render()},
 noop:()=>{},
 evedit:v=>{S.edEvent=v;S.sel=null;VIEW='editor';closeSheet();render();$('#main').scrollTop=0},
@@ -1162,6 +1162,11 @@ evinv:v=>{const e=EVL(v);e.inviteOnly=!e.inviteOnly;delete PEV[v];render();act((
 evmapt:v=>{const e=EVL(v);e.seatMap=!e.seatMap;S.evp=newEVP();render();act(()=>PATCH(vurl(`/events/${v}`),{seatMap:e.seatMap}),e.seatMap?'Seat map on. Guests pick zones and tables.':'Seat map off. Guests pick from a simple ticket list.')}
 };
 const WALLETS=`<div class="wallets"><button class="wbtn" data-a="tkpv" data-v="apple"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="5" width="18" height="14" rx="3" fill="#fff"/><rect x="3" y="8" width="18" height="3" fill="#ff5f57"/><rect x="3" y="11" width="18" height="3" fill="#febc2e"/><rect x="3" y="14" width="18" height="2.5" fill="#28c840"/></svg><span><small>Add to</small>Apple Wallet</span></button><button class="wbtn" data-a="tkpv" data-v="google"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="5" width="18" height="14" rx="3" fill="#4285f4"/><rect x="3" y="9" width="18" height="3" fill="#34a853"/><rect x="3" y="12" width="18" height="3" fill="#fbbc04"/><rect x="3" y="15" width="18" height="4" rx="1" fill="#ea4335"/></svg><span><small>Add to</small>Google Wallet</span></button></div>`;
+const blankHolder=()=>({first:'',last:'',email:'',phone:'',dob:'',gender:''});
+/** The guest's own details: their account when logged in, else what they typed last time on this phone. */
+function myDetails(){const U=ACCT.user;let saved=null;try{saved=JSON.parse(store.get('xtra.me')||'null')}catch(_){}
+  if(U)return {first:U.first==='Guest'?(saved?.first||''):U.first,last:U.last||saved?.last||'',email:U.email||saved?.email||'',phone:U.phone,dob:U.dob||saved?.dob||'',gender:U.gender||saved?.gender||''};
+  return saved?{...blankHolder(),...saved}:blankHolder()}
 const tkToken=h=>h?.url?.split('/t/')[1]||'';
 function ticketPreview(e,k){const VV=e.venue||VENUES[S.vi],P=S.evp,h=(P.done||[])[0]||{name:'Guest',label:'Ticket'},fn=h.name.split(' ')[0],code=P.order?.code||'',qr=h.url||code,night=e.night.replace('Tonight · ',''),back=`<button class="x" data-a="tkpv" data-v="" aria-label="Back" style="background:#f2f5f8;color:#12153f;width:36px;height:36px;font-size:18px">←</button>`;
   const pass=()=>`<div class="wpass" style="--pc:${e.color}"><div class="pass-h"><b>${esc(VV.name)}</b><span>${esc(h.label)}</span></div><div class="pt"><small>Event</small><b>${esc(e.name)}</b></div><div class="pr"><div><small>Date</small>${esc(night)}</div><div><small>Doors</small>${e.doors}</div></div><div class="pr"><div><small>Guest</small>${esc(h.name)}</div><div><small>Order</small>${code}</div></div><div class="pq"><span>${qrSVG(qr)}</span><small>${code}</small></div></div>`;
@@ -1237,12 +1242,14 @@ function evPhone(e){
     bar=sumbar+`<div class="evbar" style="border:0;padding-top:0"><button class="gbtn" data-a="tknext" ${C.n&&!P.busy?'':'disabled'}>${P.busy?'Holding your seats…':'Continue →'}</button></div>`;
   }
   else if(P.step==='details'){
-    const L=evLines(e),U=ACCT.user;while(P.holders.length<L.length)P.holders.push(P.holders.length===0&&U?{first:U.first,last:U.last,email:U.email,phone:U.phone,dob:U.dob,gender:U.gender}:{first:'',last:'',email:'',phone:'',dob:'',gender:''});P.holders.length=L.length;
+    const L=evLines(e);while(P.holders.length<L.length)P.holders.push(P.holders.length===0?myDetails():blankHolder());P.holders.length=L.length;
+    // Logged in after the form was built: fill an empty form from the account.
+    if(!P.holders[0].first&&!P.holders[0].phone&&!P.cleared)P.holders[0]=myDetails();
     const fi=(i,k,ph,type='text',extra='')=>`<input class="gin" data-evh="${i}:${k}" type="${type}" value="${esc(P.holders[i][k])}" placeholder="${ph}" aria-label="${ph}" autocomplete="off" ${extra}>`;
     // More than one ticket: all stay on my number, unless I switch on sending each to its guest (when the event allows it).
     const many=L.length>1&&e.sendEach!==false,split=many&&P.split===true,shown=split?P.holders:P.holders.slice(0,1);
     const choice=many?`<button class="sendeach" data-a="tksplit" role="switch" aria-checked="${split}"><span><b>Send each ticket to its guest</b><small>${split?'Each friend gets their own ticket by WhatsApp and email.':`All ${L.length} tickets open with your WhatsApp number.`}</small></span><span class="toggle ${split?'on':''}" aria-hidden="true"></span></button>`:'';
-    body=flowHead+`<div class="gbody" style="padding-top:8px">${choice}${shown.map((h,i)=>`<div class="gcard"><div class="gch" style="display:flex;justify-content:space-between;gap:8px"><span>${i===0?(L.length>1&&!split?'Your details':'Your ticket'):'Ticket '+(i+1)}</span><span class="pill" style="background:#e6ebf0;color:#12153f">${esc(L.length>1&&!split?L.length+' tickets':L[i])}</span></div><div class="oth" style="margin:0">${fi(i,'first','First name')}${fi(i,'last','Last name')}</div>${fi(i,'email','Email','email')}${telField({bind:`data-evh="${i}:phone"`,value:P.holders[i].phone,cls:'g',label:'Mobile'})}<div class="oth" style="margin:0">${fi(i,'dob','Birth date','date')}<select class="gsel" data-evh="${i}:gender" aria-label="Gender"><option value="">Gender</option>${['Female','Male'].map(x=>`<option ${h.gender===x?'selected':''}>${x}</option>`).join('')}</select></div></div>`).join('')}
+    body=flowHead+`<div class="gbody" style="padding-top:8px">${choice}${shown.map((h,i)=>`<div class="gcard"><div class="gch" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${i===0?(L.length>1&&!split?'Your details':'Your ticket'):'Ticket '+(i+1)}${i===0&&(h.first||h.email||h.phone)?` <button class="linkbtn" data-a="tkclear" style="font-size:13px;margin-left:6px;padding:0">Clear</button>`:''}</span><span class="pill" style="background:#e6ebf0;color:#12153f">${esc(L.length>1&&!split?L.length+' tickets':L[i])}</span></div><div class="oth" style="margin:0">${fi(i,'first','First name')}${fi(i,'last','Last name')}</div>${fi(i,'email','Email','email')}${telField({bind:`data-evh="${i}:phone"`,value:P.holders[i].phone,cls:'g',label:'Mobile'})}<div class="oth" style="margin:0">${fi(i,'dob','Birth date','date')}<select class="gsel" data-evh="${i}:gender" aria-label="Gender"><option value="">Gender</option>${['Female','Male'].map(x=>`<option ${h.gender===x?'selected':''}>${x}</option>`).join('')}</select></div></div>`).join('')}
      <label class="chk"><input type="checkbox" data-evp="consent" ${P.consent!==false?'checked':''}>Send me offers and events from ${esc(VV.name)} on WhatsApp and email</label></div>`;
     bar=sumbar+`<div class="evbar" style="border:0;padding-top:0"><button class="gbtn" data-a="tknext">Continue to payment →</button></div>`;
   }
@@ -1346,10 +1353,14 @@ pm:v=>{S.evp.pm=v;render()},
   try{P.order=await pubPost(`/orders/${P.order.code}/promo`,{code,...(ph20(P.holders[0]?.phone)?{phone:ph20(P.holders[0].phone)}:{})});toast(P.order.totals.total===0?'Code applied. Your tickets are free.':`Code applied: −${egp2(P.order.totals.discount/100)}`)}
   catch(x){toast(x.message)}P.busy=false;render()},
 tksplit:()=>{S.evp.split=!S.evp.split;render()},
+tkclear:()=>{const P=S.evp;P.holders[0]=blankHolder();P.cleared=true;store.set('xtra.me',null);render()},
 tkpay:async()=>{const P=S.evp;if(P.busy||!P.order)return;const free=P.order.totals.total===0,w=free?null:window.open('','_blank');P.busy=true;render();
   // Kept on my account: only my details go; the other tickets carry my name and my number.
   const H=(P.split===true&&curEv()?.sendEach!==false?P.holders:P.holders.slice(0,1)).map(h=>({firstName:h.first.trim(),lastName:h.last.trim(),...(/^\S+@\S+\.\S+$/.test(h.email)?{email:h.email.trim()}:{}),...(ph20(h.phone)?{phone:ph20(h.phone)}:{}),...(h.dob?{birthDate:h.dob}:{}),...(h.gender?{gender:h.gender.toLowerCase()}:{})}));
   const ok=P.consent!==false;
+  // Next time the form is filled in for them (on this phone, and in their account).
+  const me=P.holders[0];store.set('xtra.me',JSON.stringify({first:me.first,last:me.last,email:me.email,phone:me.phone,dob:me.dob,gender:me.gender}));
+  if(GTOKEN&&ACCT.user&&!ACCT.user.dob&&me.dob)gsend('PATCH','/guest/me',{birthDate:me.dob}).catch(()=>{});
   try{const r=await pubPost(`/orders/${P.order.code}/checkout`,{buyer:{...H[0],whatsappOptIn:ok,emailOptIn:ok},attendees:H});
     if(r.status==='paid'){w&&w.close();finishOrder(r.order);return}
     P.checkoutUrl=r.checkoutUrl;if(w)w.location=r.checkoutUrl;else window.open(r.checkoutUrl,'_blank');P.busy=false;P.step='paying';render();pollOrder(P.order.code)}
