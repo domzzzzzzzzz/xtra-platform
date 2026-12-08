@@ -2,7 +2,8 @@ import { promoterByRef } from './promoters-service.js';
 import { z } from 'zod';
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { db, schema, type Conn } from '../db/index.js';
-import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
+import type { EventQuestion } from '../db/schema.js';
 import { computeTicketTotals } from '../lib/pricing.js';
 import { normalizePhone, qrToken, shortCode } from '../lib/codes.js';
 import { config } from '../config.js';
@@ -22,7 +23,46 @@ export const holdInput = z.object({
   ])).min(1).max(50),
   /** Promoter code from the link (?ref=KARIM). */
   ref: z.string().trim().max(40).optional(),
+  /** Approval events: the code of the guest's approved request. */
+  request: z.string().trim().max(20).optional(),
 });
+
+/* ---------- the organiser's own questions (age, Instagram, anything) ---------- */
+
+export const questionInput = z.object({
+  id: z.string().trim().min(1).max(24),
+  label: z.string().trim().min(1).max(80),
+  type: z.enum(['text', 'number', 'instagram', 'date', 'choice']),
+  required: z.boolean().default(true),
+  options: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+});
+export const answersInput = z.record(z.string().max(500)).default({});
+
+/** Checks the guest's answers against the event's questions and tidies them (an Instagram link becomes @name). */
+export function cleanAnswers(questions: EventQuestion[], raw: Record<string, string> | undefined) {
+  const out: Record<string, string> = {};
+  for (const q of questions ?? []) {
+    let v = String(raw?.[q.id] ?? '').trim();
+    if (!v) {
+      if (q.required) throw badRequest(`Please answer: ${q.label}`, 'answer_missing');
+      continue;
+    }
+    const bad = () => badRequest(`Check your answer: ${q.label}`, 'answer_invalid');
+    if (q.type === 'number') {
+      if (!/^\d{1,6}([.,]\d{1,2})?$/.test(v)) throw bad();
+    } else if (q.type === 'instagram') {
+      v = v.replace(/^(https?:\/\/)?(www\.)?(instagram\.com|instagr\.am)\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
+      if (!/^[A-Za-z0-9._]{1,30}$/.test(v)) throw bad();
+      v = '@' + v;
+    } else if (q.type === 'date') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw bad();
+    } else if (q.type === 'choice') {
+      if (!(q.options ?? []).includes(v)) throw bad();
+    }
+    out[q.id] = v.slice(0, 500);
+  }
+  return out;
+}
 
 /** Turns held orders past their hold time into expired and frees their promo use. */
 export async function expireHolds(c: Conn = db, eventId?: string) {
@@ -87,7 +127,7 @@ export async function feeRatesFor(eventId: string) {
 type Line = { zoneId: string; seatId: string | null; qty: number; unitPrice: number };
 
 /** Locks the event and turns the picked items into priced order lines, checking nothing is taken. */
-async function linesFor(tx: Conn, eventId: string, items: z.infer<typeof holdInput>['items']) {
+export async function linesFor(tx: Conn, eventId: string, items: z.infer<typeof holdInput>['items']) {
   const [event] = await tx.select().from(schema.events).where(eq(schema.events.id, eventId)).for('update');
   if (!event || event.status !== 'published') throw notFound('Event not found');
   if (event.inviteOnly) throw badRequest('This event is by invitation only', 'invite_only');
@@ -120,7 +160,7 @@ async function linesFor(tx: Conn, eventId: string, items: z.infer<typeof holdInp
     }
   }
   if (ticketCount > event.maxPerOrder) throw badRequest(`Max ${event.maxPerOrder} tickets per order`, 'too_many');
-  return { event, lines };
+  return { event, lines, ticketCount };
 }
 
 /** Hold seats for `config.holdMinutes` (10 minutes). The clock starts at the first pick. */
@@ -128,11 +168,22 @@ export async function hold(eventId: string, input: z.infer<typeof holdInput>) {
   const rates = await feeRatesFor(eventId);
   return db.transaction(async (tx) => {
     // One hold at a time per event (row lock on the event): simple and it can never oversell.
-    const { event, lines } = await linesFor(tx, eventId, input.items);
+    const { event, lines, ticketCount } = await linesFor(tx, eventId, input.items);
+    // Approval events: only a guest whose request was approved can hold, and only as many tickets as they asked for.
+    let requestId: string | null = null;
+    if (event.approval) {
+      const [r] = input.request ? await tx.select().from(schema.ticketRequests)
+        .where(and(eq(schema.ticketRequests.code, input.request.toUpperCase()), eq(schema.ticketRequests.eventId, eventId))) : [];
+      if (!r) throw new AppError(403, 'approval_needed', 'This event needs approval first. Send a request and we message you when it is approved.');
+      if (r.status === 'paid') throw conflict('You already have these tickets', 'request_paid');
+      if (r.status !== 'approved') throw new AppError(403, 'not_approved', 'Your request is not approved yet');
+      if (ticketCount > r.tickets) throw badRequest(`Your request was for ${r.tickets} ticket${r.tickets === 1 ? '' : 's'}`, 'too_many');
+      requestId = r.id;
+    }
     const totals = computeTicketTotals({ lines, percentOff: 0, ...rates });
     const [order] = await tx.insert(schema.ticketOrders).values({
       code: shortCode(), venueId: event.venueId, eventId, status: 'held', promoterId: await promoterByRef(tx, event.venueId, input.ref),
-      holdExpiresAt: new Date(Date.now() + config.holdMinutes * 60_000), ...totals, ...rates,
+      holdExpiresAt: new Date(Date.now() + config.holdMinutes * 60_000), ...totals, ...rates, requestId,
     }).returning();
     await tx.insert(schema.ticketOrderLines).values(lines.map((l) => ({ ...l, orderId: order.id })));
     return order;
@@ -161,7 +212,11 @@ export async function changeHold(code: string, input: z.infer<typeof changeHoldI
       const [gone] = await tx.update(schema.ticketOrders).set({ status: 'expired', promoCodeId: null }).where(eq(schema.ticketOrders.id, cur.id)).returning();
       return gone;
     }
-    const { lines } = await linesFor(tx, cur.eventId, input.items);
+    const { lines, ticketCount } = await linesFor(tx, cur.eventId, input.items);
+    if (cur.requestId) {
+      const [r] = await tx.select({ tickets: schema.ticketRequests.tickets }).from(schema.ticketRequests).where(eq(schema.ticketRequests.id, cur.requestId));
+      if (r && ticketCount > r.tickets) throw badRequest(`Your request was for ${r.tickets} ticket${r.tickets === 1 ? '' : 's'}`, 'too_many');
+    }
     const totals = computeTicketTotals({ lines, percentOff: 0, feeBps: cur.feeBps, feeVatBps: cur.feeVatBps });
     await tx.insert(schema.ticketOrderLines).values(lines.map((l) => ({ ...l, orderId: cur.id })));
     const [next] = await tx.update(schema.ticketOrders).set({ ...totals, promoCodeId: null }).where(eq(schema.ticketOrders.id, cur.id)).returning();
@@ -240,12 +295,35 @@ export const checkoutInput = z.object({
   buyer: attendee.extend({ email: z.string().email(), phone: z.string().min(8).max(20), whatsappOptIn: z.boolean().default(false), emailOptIn: z.boolean().default(false) }),
   /** One per ticket, in order. The first defaults to the buyer if missing. */
   attendees: z.array(attendee).max(100).default([]),
+  /** Answers to the event's own questions, by question id. */
+  answers: answersInput,
 });
 
 /** Save who the tickets are for, then either finish (free) or return what to pay. */
-export async function prepareCheckout(code: string, input: z.infer<typeof checkoutInput>) {
+type CheckoutIn = z.infer<typeof checkoutInput>;
+/** Approved request orders may leave the buyer out: it comes from the request. */
+export const checkoutLoose = checkoutInput.partial({ buyer: true });
+
+export async function prepareCheckout(code: string, given: z.infer<typeof checkoutLoose>) {
   const o = await orderByCode(code);
   await heldOnly(o);
+  // Approved request: the tickets go to the person staff approved (their number, friends and answers), whoever opens the link.
+  let approved: typeof schema.ticketRequests.$inferSelect | undefined;
+  let input: CheckoutIn;
+  if (o.requestId) {
+    [approved] = await db.select().from(schema.ticketRequests).where(eq(schema.ticketRequests.id, o.requestId));
+    if (!approved || approved.status !== 'approved') throw new AppError(403, 'not_approved', 'Your request is not approved yet');
+    const r = approved;
+    input = {
+      buyer: { firstName: r.firstName, lastName: r.lastName || r.firstName, email: r.email ?? given.buyer?.email ?? '', phone: r.phone, birthDate: r.birthDate ?? undefined,
+        gender: (r.gender as 'male' | 'female' | 'other' | null) ?? undefined, whatsappOptIn: r.optIn, emailOptIn: r.optIn },
+      attendees: r.attendees.length ? attendee.array().parse(r.attendees) : [],
+      answers: r.answers,
+    };
+  } else {
+    if (!given.buyer) throw badRequest('Add your details', 'buyer_missing');
+    input = { ...given, buyer: given.buyer };
+  }
   const lines = await db.select({ l: schema.ticketOrderLines, z: schema.eventZones, s: schema.eventSeats }).from(schema.ticketOrderLines)
     .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.ticketOrderLines.zoneId))
     .leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.ticketOrderLines.seatId)).where(eq(schema.ticketOrderLines.orderId, o.id))
@@ -259,7 +337,8 @@ export async function prepareCheckout(code: string, input: z.infer<typeof checko
   }
 
   // Events without "Send each ticket to its guest" keep every ticket on the buyer's number.
-  const [ev] = await db.select({ sendEach: schema.events.sendEach }).from(schema.events).where(eq(schema.events.id, o.eventId));
+  const [ev] = await db.select({ sendEach: schema.events.sendEach, questions: schema.events.questions }).from(schema.events).where(eq(schema.events.id, o.eventId));
+  const answers = approved ? approved.answers : cleanAnswers(ev?.questions ?? [], input.answers);
   const attendees = ev?.sendEach === false ? input.attendees.slice(0, 1) : input.attendees;
   const people = slots.map((_, i) => attendees[i] ?? (i === 0 ? input.buyer : { firstName: input.buyer.firstName, lastName: input.buyer.lastName }));
   return db.transaction(async (tx) => {
@@ -275,7 +354,7 @@ export async function prepareCheckout(code: string, input: z.infer<typeof checko
     // Give the guest time to finish on the payment page.
     const holdUntil = new Date(Math.max(o.holdExpiresAt.getTime(), Date.now() + 10 * 60_000));
     const [u] = await tx.update(schema.ticketOrders).set({
-      guestId: guest.id, buyerEmail: input.buyer.email, buyerPhone: guest.phone, holdExpiresAt: holdUntil,
+      guestId: guest.id, buyerEmail: input.buyer.email, buyerPhone: guest.phone, holdExpiresAt: holdUntil, answers: Object.keys(answers).length ? answers : null,
     }).where(eq(schema.ticketOrders.id, o.id)).returning();
     return { order: u, guest };
   });
@@ -290,6 +369,7 @@ export async function onTicketsPaid(orderId: string) {
   const [o] = await db.update(schema.ticketOrders).set({ status: 'paid', paidAt: new Date() })
     .where(and(eq(schema.ticketOrders.id, orderId), inArray(schema.ticketOrders.status, ['held', 'expired']))).returning();
   if (!o) return;
+  if (o.requestId) await db.update(schema.ticketRequests).set({ status: 'paid', orderId: o.id }).where(eq(schema.ticketRequests.id, o.requestId));
   await markWaitlistBought(o.eventId, o.buyerPhone);
   await sendTickets(o);
 }

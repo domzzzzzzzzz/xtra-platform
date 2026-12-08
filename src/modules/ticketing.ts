@@ -11,7 +11,7 @@ import { startPayment } from './payments.js';
 import { imageRef } from './media.js';
 import { passTokens, walletChanged } from './passes.js';
 import {
-  availability, applyPromo, byCount, changeHold, changeHoldInput, checkoutInput, expireHolds, feeRatesFor, hold, holdInput, onTicketsPaid, orderByCode, placeOf, prepareCheckout, sendTickets,
+  availability, applyPromo, byCount, changeHold, changeHoldInput, checkoutLoose, expireHolds, questionInput, feeRatesFor, hold, holdInput, onTicketsPaid, orderByCode, placeOf, prepareCheckout, sendTickets,
 } from './ticketing-service.js';
 import { upsertGuest, ensureVenueGuest } from './guests-service.js';
 import { notifyWaitlist } from './waitlist.js';
@@ -39,6 +39,11 @@ const eventBody = z.object({
   allowTransfer: z.boolean().default(true),
   /** Checkout offers "Send each ticket to its guest". */
   sendEach: z.boolean().default(true),
+  /** Guests send a request with their details first; staff approve before they can pay. */
+  approval: z.boolean().default(false),
+  /** The organiser's own questions for buyers (age, Instagram, anything). */
+  questions: z.array(questionInput).max(15).default([]).refine((q) => new Set(q.map((x) => x.id)).size === q.length, 'Each question needs its own id')
+    .refine((q) => q.every((x) => x.type !== 'choice' || (x.options?.length ?? 0) >= 2), 'A choice question needs at least 2 options'),
 });
 
 const zoneBody = z.object({
@@ -124,6 +129,8 @@ export default async function ticketing(app: FastifyInstance) {
         checkedIn: sold.reduce((a, s) => a + s.inN, 0),
         invited: sold.reduce((a, s) => a + s.inv, 0),
         revenue: paid[0].net, orders: paid[0].n,
+        pendingRequests: e.approval ? (await db.select({ n: sql<number>`count(*)::int` }).from(schema.ticketRequests)
+          .where(and(eq(schema.ticketRequests.eventId, e.id), eq(schema.ticketRequests.status, 'pending'))))[0].n : 0,
       };
     }));
   });
@@ -544,7 +551,7 @@ export default async function ticketing(app: FastifyInstance) {
     const rates = await feeRatesFor(e.id);
     const priced = map.zones.filter((z) => z.kind !== 'decor');
     return {
-      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly, sendEach: e.sendEach },
+      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly, sendEach: e.sendEach, approval: e.approval, questions: e.questions },
       venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, instagram: v.instagram, tiktok: v.tiktok, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null, timezone: v.timezone },
       priceFrom: priced.length ? Math.min(...priced.map((z) => z.price)) : 0,
       fees: rates,
@@ -583,7 +590,7 @@ export default async function ticketing(app: FastifyInstance) {
   });
 
   app.post<{ Params: { code: string } }>('/public/orders/:code/checkout', async (req) => {
-    const input = parse(checkoutInput, req.body);
+    const input = parse(checkoutLoose, req.body);
     const { order, guest } = await prepareCheckout(req.params.code, input);
     if (order.total === 0) {
       await onTicketsPaid(order.id);

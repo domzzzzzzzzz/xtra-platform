@@ -61,7 +61,7 @@ export default async function refunds(app: FastifyInstance) {
       return {
         id: o.id, code: o.code, status: o.status, name: g ? `${g.firstName} ${g.lastName}`.trim() : '', phone: o.buyerPhone, email: o.buyerEmail,
         tickets: t?.n ?? 0, checkedIn: t?.inN ?? 0, ticketPrice: o.subtotal - o.discount, fees: o.fee + o.feeVat, total: o.total,
-        paidAt: o.paidAt, refundedAt: o.refundedAt, refundedAmount: o.refundedAmount,
+        paidAt: o.paidAt, refundedAt: o.refundedAt, refundedAmount: o.refundedAmount, answers: o.answers ?? {},
       };
     });
   });

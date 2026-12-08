@@ -497,8 +497,14 @@ export const events = pgTable('events', {
   allowTransfer: boolean('allow_transfer').notNull().default(true),
   /** Checkout offers "Send each ticket to its guest" (each friend's name and WhatsApp). Off: every ticket stays on the buyer's number. */
   sendEach: boolean('send_each').notNull().default(true),
+  /** Guests send a request first (their details and answers); staff approve it, then the guest pays. */
+  approval: boolean('approval').notNull().default(false),
+  /** Extra things the organiser asks every buyer, like age or Instagram. */
+  questions: jsonb('questions').$type<EventQuestion[]>().notNull().default([]),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('events_venue_slug_uq').on(t.venueId, t.slug)]);
+
+export type EventQuestion = { id: string; label: string; type: 'text' | 'number' | 'instagram' | 'date' | 'choice'; required: boolean; options?: string[] };
 
 export const zoneKind = pgEnum('zone_kind', ['standing', 'seated', 'table', 'decor']);
 
@@ -593,6 +599,10 @@ export const ticketOrders = pgTable('ticket_orders', {
   note: text('note'),
   refundedAt: timestamp('refunded_at', { withTimezone: true }),
   refundedAmount: integer('refunded_amount').notNull().default(0),
+  /** The buyer's answers to the event's questions, by question id. */
+  answers: jsonb('answers').$type<Record<string, string>>(),
+  /** Approval events: the approved request this order pays for. */
+  requestId: uuid('request_id'),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('ticket_orders_code_uq').on(t.code), index('ticket_orders_event_idx').on(t.eventId, t.status)]);
 
@@ -806,6 +816,40 @@ export const refunds = pgTable('refunds', {
   by: uuid('by').references(() => users.id),
   createdAt: createdAt(),
 }, (t) => [index('refunds_venue_idx').on(t.venueId, t.createdAt)]);
+
+/* ---------------------------------------------------------------- ticket requests */
+
+/**
+ * Approval events: a guest asks for tickets with their details and answers.
+ * Staff approve or decline; an approved guest gets a link and pays.
+ * status: pending, approved, declined, paid, cancelled.
+ */
+export const ticketRequests = pgTable('ticket_requests', {
+  id: id(),
+  code: text('code').notNull(),
+  venueId: venueRef(),
+  eventId: uuid('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  guestId: uuid('guest_id').references(() => guests.id),
+  status: text('status').notNull().default('pending'),
+  firstName: text('first_name').notNull(),
+  lastName: text('last_name').notNull().default(''),
+  phone: text('phone').notNull(),
+  email: text('email'),
+  birthDate: date('birth_date'),
+  gender: text('gender'),
+  optIn: boolean('opt_in').notNull().default(false),
+  /** What they want, as hold items (ticket type and qty, or a seat/table). Not held while waiting. */
+  items: jsonb('items').$type<({ zoneId: string; qty: number } | { zoneId: string; seatId: string })[]>().notNull(),
+  tickets: integer('tickets').notNull().default(1),
+  /** Friends named for "Send each ticket to its guest". */
+  attendees: jsonb('attendees').$type<Record<string, string>[]>().notNull().default([]),
+  answers: jsonb('answers').$type<Record<string, string>>().notNull().default({}),
+  reason: text('reason'),
+  decidedBy: uuid('decided_by').references(() => users.id),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  orderId: uuid('order_id'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('ticket_requests_code_uq').on(t.code), index('ticket_requests_event_idx').on(t.eventId, t.status)]);
 
 /* ---------------------------------------------------------------- waitlist */
 

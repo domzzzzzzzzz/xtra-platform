@@ -24,6 +24,8 @@ Create these in WhatsApp Manager → Message templates. For all of them:
 | `xtra_table_ready` | Utility | Hi {{1}}, your table for {{2}} guests is ready. Please come to the host in the next 15 minutes so we can keep it for you. | Nour · 4 | | |
 | `xtra_table_open` | Utility | Hi {{1}}, an update on your waitlist request: a table for {{3}} guests is now available on {{2}}. It is held for whoever completes the booking first. | Nour · Sat 5 Dec · 4 | Book table | book/lumen-rooftop?date=2026-12-05 |
 | `xtra_daily_report` | Utility | Your account summary for {{1}}: {{2}} came in, {{3}} guests were served and {{4}} tickets were sold. The full report is in your dashboard. | Sat 5 Dec · EGP 84,200 · 132 · 96 | | |
+| `xtra_ticket_approved` | Utility | Hi {{1}}, your ticket request for {{2}} on {{3}} has been approved. Please complete your payment to receive your tickets. | Nour · Warehouse Sessions · Sat 5 Dec, 10:00 pm | Pay now | e/<event id>?req=AB12CD34EF |
+| `xtra_ticket_declined` | Utility | Hi {{1}}, an update on your ticket request for {{2}}: it could not be approved this time. {{3}} | Nour · Warehouse Sessions · Nothing was charged. | | |
 
 Guests get one message per moment, on both WhatsApp and email: request received, deposit to pay (only when there is one), confirmed with their pass, cancelled or declined, refunded, and a waitlist place opening. The bill receipt goes by email only. `xtra_booking_pass` carries the booker's confirmation too, and `xtra_booking_cancelled` covers declined requests ({{3}} holds the reason and what happens to the deposit).
 
@@ -49,3 +51,5 @@ The Meta app and the WhatsApp account are shared with other brands, so do not ch
 2. As super admin, `POST /api/admin/whatsapp-webhook`. It sets the phone number's `webhook_configuration.override_callback_uri` to `https://hospitality.xtratickets.com/webhooks/whatsapp`. Meta checks the verify token first. `GET` on the same path shows the current setting.
 
 Without `WHATSAPP_APP_SECRET` the webhook refuses every call.
+
+`xtra_ticket_approved` and `xtra_ticket_declined` are for events with *Approve guests before they pay* on. Until Meta approves them, approved and declined guests are told by email only (the request-received message is always email only). Add both names to `WHATSAPP_NEW_TEMPLATES` once approved.
