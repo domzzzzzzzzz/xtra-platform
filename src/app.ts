@@ -22,6 +22,7 @@ import media, { mediaFiles } from './modules/media.js';
 import reports from './modules/reports.js';
 import refunds from './modules/refunds.js';
 import waitlist from './modules/waitlist.js';
+import ticketRequests from './modules/ticket-requests.js';
 import dailyReport from './modules/daily-report.js';
 import kitchen from './modules/kitchen.js';
 import shift from './modules/shift.js';
@@ -61,7 +62,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service]) await api.register(m);
+    for (const m of [auth, admin, venues, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, ticketRequests]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);

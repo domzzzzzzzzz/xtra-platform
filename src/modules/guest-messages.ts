@@ -361,3 +361,55 @@ export function billReceipt(v: VenueLike, g: Person, rc: Receipt): GuestMessage 
 }
 
 export { emailParts };
+
+/* ---------- approval events: request to buy ---------- */
+
+type TicketAsk = { event: string; when: string; what: string; eventId: string; code: string };
+const requestPath = (x: TicketAsk) => `e/${x.eventId}?req=${x.code}`;
+
+/** The guest sent a request for an approval event. Email only: the page already told them. */
+export function ticketRequestReceived(v: VenueLike, g: Person, x: TicketAsk): GuestMessage {
+  const url = `${app()}/${requestPath(x)}`;
+  return {
+    kind: 'ticket_request', subject: `Request received · ${x.event}`,
+    body: `Hi ${g.firstName}, ${v.name} received your request for ${x.what} to ${x.event}, ${x.when}. We message you as soon as they reply: ${url}`,
+    mail: { venue: v, doc: {
+      preheader: `${v.name} will review your request.`, title: 'We received your request.',
+      intro: `Hi ${g.firstName}, ${x.event} needs approval from ${v.name} before you pay. They will look at your request soon, and we message you on WhatsApp and email when they reply.`,
+      rows: [['Event', x.event], ['When', x.when], ['You asked for', x.what], ['Request', x.code]],
+      button: { label: 'See my request', url },
+      note: 'Nothing is charged until you are approved and choose to pay.',
+    } },
+  };
+}
+
+/** Approved: the guest can pay now. */
+export function ticketRequestApproved(v: VenueLike, g: Person, x: TicketAsk): GuestMessage {
+  const url = `${app()}/${requestPath(x)}`;
+  return {
+    kind: 'ticket_request_approved', subject: `You're approved · ${x.event}`,
+    body: `Hi ${g.firstName}, ${v.name} approved your request for ${x.event}, ${x.when}. Pay for your ${x.what} here: ${url}`,
+    wa: { name: 'xtra_ticket_approved', header: v.name, params: [g.firstName, x.event, x.when], button: requestPath(x) },
+    mail: { venue: v, doc: {
+      preheader: `Pay now to get your tickets for ${x.event}.`, title: 'You\'re approved.',
+      intro: `Hi ${g.firstName}, ${v.name} approved your request. Pay now to get your tickets. Places are not held, so don't wait too long.`,
+      rows: [['Event', x.event], ['When', x.when], ['Tickets', x.what]],
+      button: { label: 'Pay now', url },
+    } },
+  };
+}
+
+/** Declined. Nothing was charged. */
+export function ticketRequestDeclined(v: VenueLike, g: Person, x: TicketAsk & { reason?: string | null }): GuestMessage {
+  const why = x.reason ? ` ${x.reason}` : '';
+  return {
+    kind: 'ticket_request_declined', subject: `About your request · ${x.event}`,
+    body: `Hi ${g.firstName}, sorry, ${v.name} could not approve your request for ${x.event}, ${x.when}.${why} Nothing was charged.`,
+    wa: { name: 'xtra_ticket_declined', header: v.name, params: [g.firstName, x.event, x.reason || 'Nothing was charged.'] },
+    mail: { venue: v, doc: {
+      preheader: `${v.name} could not approve your request.`, title: 'Sorry, not this time.',
+      intro: `Hi ${g.firstName}, ${v.name} could not approve your request for ${x.event}, ${x.when}.${why}`,
+      note: 'Nothing was charged.',
+    } },
+  };
+}

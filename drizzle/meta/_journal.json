@@ -134,6 +134,13 @@
       "when": 1796688272961,
       "tag": "0018_ticket_lock_send_each",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796688817869,
+      "tag": "0019_event_approval",
+      "breakpoints": true
     }
   ]
 }
