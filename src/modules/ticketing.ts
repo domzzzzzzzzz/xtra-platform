@@ -5,6 +5,7 @@ import { db, schema, type Conn } from '../db/index.js';
 import { parse, venueAccess, MANAGERS } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { normalizePhone, promoCode, qrToken, shortCode, slugify } from '../lib/codes.js';
+import { maskPhone, samePhone } from './pass-access.js';
 import { config } from '../config.js';
 import { startPayment } from './payments.js';
 import { imageRef } from './media.js';
@@ -36,6 +37,8 @@ const eventBody = z.object({
   inviteOnly: z.boolean().default(false),
   /** Guests may send a ticket to someone else once, through XTRA. */
   allowTransfer: z.boolean().default(true),
+  /** Checkout offers "Send each ticket to its guest". */
+  sendEach: z.boolean().default(true),
 });
 
 const zoneBody = z.object({
@@ -92,7 +95,7 @@ async function tellHolders(e: typeof schema.events.$inferSelect, was: Date) {
     const email = (r.t.email ?? r.buyerEmail)?.toLowerCase();
     if (!email || seen.has(email)) continue;
     seen.add(email);
-    const msg = eventChanged(v, { firstName: r.t.firstName || 'there' }, { event: e.title, when, was: wasTxt, qrToken: r.t.qrToken });
+    const msg = eventChanged(v, { firstName: r.t.firstName || 'there' }, { event: e.title, when, was: wasTxt, link: r.t.linkToken });
     await notifyGuest({ channel: 'email', email, venueId: v.id, guestId: r.guestId ?? undefined, ...msg }).catch(() => {});
     told++;
   }
@@ -289,11 +292,12 @@ export default async function ticketing(app: FastifyInstance) {
       .where(and(eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.kind, 'invite'), inArray(schema.ticketOrders.status, ['paid', 'cancelled'])))
       .orderBy(desc(schema.ticketOrders.createdAt));
     const ids = rows.map((r) => r.o.id);
-    const tix = ids.length ? await db.select({ orderId: schema.tickets.orderId, first: schema.tickets.firstName, last: schema.tickets.lastName, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label, inAt: schema.tickets.checkedInAt })
+    const tix = ids.length ? await db.select({ orderId: schema.tickets.orderId, first: schema.tickets.firstName, last: schema.tickets.lastName, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label, inAt: schema.tickets.checkedInAt, contact: sql<boolean>`(${schema.tickets.phone} is not null or ${schema.tickets.email} is not null)` })
       .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
       .where(inArray(schema.tickets.orderId, ids)) : [];
     return rows.map(({ o, by }) => {
-      const mine = tix.filter((t) => t.orderId === o.id);
+      // The invited guest first (the ticket with their phone or email), then their +1s.
+      const mine = tix.filter((t) => t.orderId === o.id).sort((a, b) => Number(b.contact) - Number(a.contact));
       return {
         id: o.id, code: o.code, status: o.status === 'paid' ? 'active' : 'cancelled', name: mine[0] ? `${mine[0].first} ${mine[0].last}`.trim() : '',
         phone: o.buyerPhone, email: o.buyerEmail, note: o.note, tickets: mine.length, checkedIn: mine.filter((t) => t.inAt).length,
@@ -540,7 +544,7 @@ export default async function ticketing(app: FastifyInstance) {
     const rates = await feeRatesFor(e.id);
     const priced = map.zones.filter((z) => z.kind !== 'decor');
     return {
-      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly },
+      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly, sendEach: e.sendEach },
       venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, instagram: v.instagram, tiktok: v.tiktok, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null, timezone: v.timezone },
       priceFrom: priced.length ? Math.min(...priced.map((z) => z.price)) : 0,
       fees: rates,
@@ -605,11 +609,16 @@ async function publicOrder(o: typeof schema.ticketOrders.$inferSelect) {
   let promo: string | null = null;
   if (o.promoCodeId) [{ code: promo }] = await db.select({ code: schema.promoCodes.code }).from(schema.promoCodes).where(eq(schema.promoCodes.id, o.promoCodeId));
   const tickets = o.status === 'paid'
-    ? (await db.select({ firstName: schema.tickets.firstName, lastName: schema.tickets.lastName, qrToken: schema.tickets.qrToken, transfers: schema.tickets.transfers, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label })
+    ? (await db.select({ firstName: schema.tickets.firstName, lastName: schema.tickets.lastName, link: schema.tickets.linkToken, phone: schema.tickets.phone, transfers: schema.tickets.transfers, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label })
       .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
       .where(eq(schema.tickets.orderId, o.id)).orderBy(asc(schema.eventZones.sort), asc(schema.eventSeats.label), asc(schema.tickets.lastName)))
-      // A ticket sent to someone else is theirs now: the order page no longer shows its QR.
-      .map((t) => ({ name: `${t.firstName} ${t.lastName}`.trim(), label: t.kind === 'table' ? placeOf('table', '', t.seat) : placeOf(t.kind, t.zone, t.seat), url: t.transfers ? null : `${config.publicAppUrl}/t/${t.qrToken}`, transferred: t.transfers > 0 }))
+      // Links open after a WhatsApp sign in on the ticket's number. A ticket on another
+      // guest's number (named at checkout, or sent on) is theirs: no link here.
+      .map((t) => {
+        const theirs = t.transfers > 0 || Boolean(t.phone && !samePhone(t.phone, o.buyerPhone));
+        return { name: `${t.firstName} ${t.lastName}`.trim(), label: t.kind === 'table' ? placeOf('table', '', t.seat) : placeOf(t.kind, t.zone, t.seat),
+          url: theirs ? null : `${config.publicAppUrl}/t/${t.link}`, transferred: t.transfers > 0, sentTo: theirs && t.phone ? maskPhone(t.phone) : null };
+      })
     : [];
   return {
     code: o.code, status: o.status, eventId: o.eventId, holdExpiresAt: o.holdExpiresAt, paidAt: o.paidAt,

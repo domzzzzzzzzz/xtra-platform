@@ -57,3 +57,15 @@
 .xfer p{margin:0;font-size:14px;color:#5b6280}
 .xfer.ok{background:#e6f7ee}
 @media(max-width:620px){.dl-n b{font-size:52px}.dl-b{width:56px;height:56px}}
+
+/* ---------- pass page before log in */
+.lockcard{display:flex;flex-direction:column;gap:2px;padding:16px 18px;border-radius:16px;background:#f4f5f8;color:#12153f}
+.lockcard small{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#5b6280}
+.lockcard b{font-size:18px;line-height:1.25}
+.lockcard span{font-size:14px;color:#5b6280}
+
+/* ---------- checkout: send each ticket to its guest */
+.sendeach{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 16px;border-radius:14px;background:#f4f5f8;color:#12153f}
+.sendeach b{display:block;font-size:15px}
+.sendeach small{display:block;color:#5b6280;font-size:13px;margin-top:2px}
+.sendeach .toggle{flex:none;pointer-events:none}

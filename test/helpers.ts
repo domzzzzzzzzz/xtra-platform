@@ -4,10 +4,12 @@ import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { db, runMigrations, schema } from '../src/db/index.js';
+import { resetLimits } from '../src/lib/rate.js';
 
 export async function freshApp() {
   await db.execute(sql`drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;`);
   await runMigrations();
+  resetLimits();
   const app = await buildApp();
   await db.insert(schema.users).values({ email: 'admin@xtra.eg', name: 'Admin', isSuperAdmin: true, passwordHash: await bcrypt.hash('admin1234', 4) });
   return app;
@@ -50,4 +52,17 @@ export function fakeAppleCerts() {
   };
   const ca = mk('Fake WWDR'), signer = mk('Pass Type ID: pass.eg.xtra.test', ca);
   return { wwdr: forge.pki.certificateToPem(ca.cert), cert: forge.pki.certificateToPem(signer.cert), key: forge.pki.privateKeyToPem(signer.key) };
+}
+
+/** Log a guest in with a WhatsApp code (test mode returns the code). */
+export async function guestToken(app: FastifyInstance, phone: string) {
+  const otp = await app.inject({ method: 'POST', url: '/api/guest/otp', payload: { phone } });
+  const ok = await app.inject({ method: 'POST', url: '/api/guest/verify', payload: { phone, code: otp.json().code } });
+  return ok.json().token as string;
+}
+
+/** A ticket or pass as its owner sees it (logged in on its phone). */
+export async function openPass(app: FastifyInstance, token: string, phone: string) {
+  const r = await app.inject({ url: `/api/public/pass/${token}`, headers: { authorization: `Bearer ${await guestToken(app, phone)}` } });
+  return r.json();
 }

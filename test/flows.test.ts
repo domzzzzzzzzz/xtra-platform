@@ -7,13 +7,14 @@ import { paymobHmac } from '../src/integrations/paymob.js';
 import crypto from 'node:crypto';
 import { config } from '../src/config.js';
 import { appleAuthToken } from '../src/integrations/wallet.js';
-import { freshApp, client, tomorrow, fakeAppleCerts } from './helpers.js';
+import { freshApp, client, tomorrow, fakeAppleCerts, guestToken, openPass } from './helpers.js';
 
 let app: FastifyInstance;
 let api: ReturnType<typeof client>;
 let venueId: string;
 let ownerToken: string;
 let ticketToken = '';
+let ticketLink = '';
 const v = () => `/api/venues/${venueId}`;
 
 beforeAll(async () => {
@@ -260,11 +261,21 @@ describe('ticketing', () => {
     await app.inject({ method: 'POST', url: `/dev/pay/${payId}`, payload: 'result=paid', headers: { 'content-type': 'application/x-www-form-urlencoded' } });
     const order = await api.get(`/api/public/orders/${held.code}`);
     expect(order.body.status).toBe('paid');
-    const token = order.body.tickets[1].url.split('/t/')[1];
-    const pass = await api.get(`/api/public/pass/${token}`);
-    expect(pass.body).toMatchObject({ type: 'ticket', name: 'Lina Fahmy', ticketType: 'VIP lounge', seat: 'A2', appleWallet: { configured: false } });
-    const png = await app.inject({ url: `/api/public/qr/${token}.png` });
-    expect(png.headers['content-type']).toBe('image/png');
+    // The link opens nothing by itself: Lina's ticket has no phone, so it is on Nour's (the buyer's).
+    const link = order.body.tickets[1].url.split('/t/')[1];
+    const locked = await api.get(`/api/public/pass/${link}`);
+    expect(locked.body).toMatchObject({ locked: true, type: 'ticket', phoneHint: '+2010 ••• 666', signedInAs: null });
+    expect(locked.body.qr).toBeUndefined();
+    expect(JSON.stringify(locked.body)).not.toContain('Lina');
+    const other = await app.inject({ url: `/api/public/pass/${link}`, headers: { authorization: `Bearer ${await guestToken(app, '01077777777')}` } });
+    expect(other.json()).toMatchObject({ locked: true, signedInAs: '+2010 ••• 777' });
+    const pass = { body: await openPass(app, link, '01066666666') };
+    expect(pass.body).toMatchObject({ locked: false, type: 'ticket', name: 'Lina Fahmy', ticketType: 'VIP lounge', seat: 'A2', appleWallet: { configured: false } });
+    const token = pass.body.qr;
+    expect(token).not.toBe(link);
+    // The link is not the QR: scanning it at the door does nothing.
+    expect((await api.post(`${v()}/checkin`, { token: link })).body.reason).toBe('unknown');
+    ticketLink = link;
 
     const sales = await api.get(`${v()}/events/${eventId}/sales`);
     expect(sales.body).toMatchObject({ orders: 2, tickets: 16, fees: 50000, venuePayout: 1000000 });
@@ -297,15 +308,18 @@ describe('ticketing', () => {
     Object.assign(config.googleWallet, { issuerId: '3388000000012345678', serviceAccountEmail: 'w@x.iam.gserviceaccount.com', privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() });
     Object.assign(config.appleWallet, { passTypeId: 'pass.eg.xtra.test', teamId: 'ABCDE12345', ...fakeAppleCerts() });
     try {
-      const pass = await api.get(`/api/public/pass/${ticketToken}`);
-      expect(pass.body).toMatchObject({ googleWalletUrl: `http://test.local/api/public/pass/${ticketToken}/google`, appleWallet: { configured: true } });
-      const g = await app.inject({ url: `/api/public/pass/${ticketToken}/google` });
+      const pass = { body: await openPass(app, ticketLink, '01066666666') };
+      expect(pass.body).toMatchObject({ googleWalletUrl: expect.stringMatching(`^http://test.local/api/public/pass/${ticketLink}/google\\?k=`), appleWallet: { configured: true } });
+      // Wallet links need the key from the pass page.
+      expect((await app.inject({ url: `/api/public/pass/${ticketLink}/google` })).statusCode).toBe(404);
+      expect((await app.inject({ url: `/api/public/pass/${ticketLink}/apple.pkpass?k=1.x` })).statusCode).toBe(404);
+      const g = await app.inject({ url: pass.body.googleWalletUrl.replace('http://test.local', '') });
       expect(g.statusCode).toBe(302);
       const jwt = JSON.parse(Buffer.from(g.headers.location!.toString().split('/').pop()!.split('.')[1], 'base64url').toString());
       expect(jwt.payload.eventTicketClasses[0]).toMatchObject({ issuerName: 'Lumen Rooftop' });
       expect(jwt.payload.eventTicketObjects[0]).toMatchObject({ ticketHolderName: 'Lina Fahmy', ticketNumber: expect.any(String) });
       expect(jwt.payload.eventTicketObjects[0].textModulesData).toEqual(expect.arrayContaining([{ id: 'table', header: 'Table', body: 'A2' }]));
-      const pk = await app.inject({ url: `/api/public/pass/${ticketToken}/apple.pkpass` });
+      const pk = await app.inject({ url: pass.body.appleWallet.url.replace('http://test.local', '') });
       expect(pk.headers['content-type']).toBe('application/vnd.apple.pkpass');
 
       // An iPhone registers for updates, asks what changed, downloads the pass, unregisters.
@@ -669,7 +683,7 @@ describe('seated sections, live holds and find-your-seat', () => {
   it('the pass knows its seat and carries the map for the route; the door shows the seat', async () => {
     const order = (await db.select().from(schema.ticketOrders).where(eq(schema.ticketOrders.eventId, eventId))).find((o) => o.status === 'paid')!;
     const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.orderId, order.id));
-    const pass = await api.get(`/api/public/pass/${t.qrToken}`);
+    const pass = { body: await openPass(app, t.linkToken, order.buyerPhone!) };
     expect(pass.body).toMatchObject({ type: 'ticket', zoneKind: 'seated', ticketType: 'Stalls' });
     expect(pass.body.map.seatId).toBe(t.seatId);
     expect(pass.body.map.zones.some((z: any) => z.shape === 'entrance')).toBe(true);

@@ -14,6 +14,7 @@ import {
   pgTable, pgEnum, uuid, text, integer, boolean, timestamp, jsonb, date, real,
   uniqueIndex, index, primaryKey,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -296,8 +297,10 @@ export const reservationGuests = pgTable('reservation_guests', {
   instagram: text('instagram'),
   gender: gender('gender'),
   qrToken: text('qr_token').notNull(),
+  /** What links in messages carry. It opens the pass after a WhatsApp sign in; only the QR gets you in. */
+  linkToken: text('link_token').notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
-}, (t) => [uniqueIndex('reservation_guests_qr_uq').on(t.qrToken)]);
+}, (t) => [uniqueIndex('reservation_guests_qr_uq').on(t.qrToken), uniqueIndex('reservation_guests_link_uq').on(t.linkToken)]);
 
 /* ---------------------------------------------------------------- ordering */
 
@@ -492,6 +495,8 @@ export const events = pgTable('events', {
   inviteOnly: boolean('invite_only').notNull().default(false),
   /** Guests may send a bought ticket to someone else, once, through XTRA (the old QR stops working). */
   allowTransfer: boolean('allow_transfer').notNull().default(true),
+  /** Checkout offers "Send each ticket to its guest" (each friend's name and WhatsApp). Off: every ticket stays on the buyer's number. */
+  sendEach: boolean('send_each').notNull().default(true),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('events_venue_slug_uq').on(t.venueId, t.slug)]);
 
@@ -613,10 +618,12 @@ export const tickets = pgTable('tickets', {
   birthDate: date('birth_date'),
   gender: gender('gender'),
   qrToken: text('qr_token').notNull(),
+  /** What links in messages carry. It opens the ticket after a WhatsApp sign in; only the QR gets you in. */
+  linkToken: text('link_token').notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
   /** How many times the ticket was sent to someone else. */
   transfers: integer('transfers').notNull().default(0),
-}, (t) => [uniqueIndex('tickets_qr_uq').on(t.qrToken), index('tickets_event_idx').on(t.eventId)]);
+}, (t) => [uniqueIndex('tickets_qr_uq').on(t.qrToken), uniqueIndex('tickets_link_uq').on(t.linkToken), index('tickets_event_idx').on(t.eventId)]);
 
 /* ---------------------------------------------------------------- payments */
 

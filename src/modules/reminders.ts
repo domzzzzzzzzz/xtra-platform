@@ -54,7 +54,7 @@ export async function runReminders(now = new Date()) {
       const [booker] = await db.select().from(schema.reservationGuests)
         .where(and(eq(schema.reservationGuests.reservationId, r.id), eq(schema.reservationGuests.isBooker, true)));
       if (!g || !booker) continue;
-      await notifyGuest({ channel: 'both', phone: g.phone, email: g.email, venueId: v.id, guestId: g.id, ...M.bookingReminder(v, g, r, booker.qrToken) });
+      await notifyGuest({ channel: 'both', phone: g.phone, email: g.email, venueId: v.id, guestId: g.id, ...M.bookingReminder(v, g, r, booker.linkToken) });
       sent++;
     }
   }

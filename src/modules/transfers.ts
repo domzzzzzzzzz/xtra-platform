@@ -1,8 +1,9 @@
 /**
  * Official ticket transfer: the only way to give a ticket to someone else.
  *
- * The holder proves the ticket is theirs with a WhatsApp code sent to the
- * phone on the ticket (or the buyer's phone), then types the friend's name
+ * The holder proves the ticket is theirs by being signed in on the ticket's
+ * number (the ticket page needs that anyway), or with a WhatsApp code sent to
+ * the phone on the ticket (or the buyer's phone), then types the friend's name
  * and number. The ticket moves to the friend's name with a brand new QR, the
  * old QR stops working at the door, and the friend gets the ticket by
  * WhatsApp and email. A ticket can be sent once, before the event starts,
@@ -11,7 +12,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { config } from '../config.js';
 import { MANAGERS, parse, venueAccess } from '../lib/http.js';
@@ -21,6 +22,8 @@ import { notifyGuest, send } from '../integrations/notify.js';
 import { ticketReceived, ticketSent } from './guest-messages.js';
 import { ensureVenueGuest, upsertGuest } from './guests-service.js';
 import { walletChanged } from './passes.js';
+import { clientIp, limit } from '../lib/rate.js';
+import { maskPhone as mask, samePhone, viewerPhone } from './pass-access.js';
 
 /** How many times one ticket can change hands. */
 export const MAX_TRANSFERS = 1;
@@ -31,14 +34,13 @@ async function ticketByToken(token: string) {
     .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId))
     .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
     .innerJoin(schema.venues, eq(schema.venues.id, schema.events.venueId))
-    .where(eq(schema.tickets.qrToken, token));
+    .where(or(eq(schema.tickets.linkToken, token), eq(schema.tickets.qrToken, token)));
   return row ?? null;
 }
 type Row = NonNullable<Awaited<ReturnType<typeof ticketByToken>>>;
 
 /** Whose phone proves the ticket is theirs: the holder's, else the buyer's. */
 const ownerPhone = (r: Row) => r.t.phone ?? r.o.buyerPhone ?? null;
-const mask = (p: string) => `${p.slice(0, 4)} ••• ${p.slice(-3)}`;
 
 /** Why this ticket cannot be sent, or null when it can. */
 export function cannotTransfer(r: Row, staff = false): string | null {
@@ -81,7 +83,7 @@ async function moveTicket(r: Row, to: z.infer<typeof friend>, by: { kind: 'guest
   });
   const when = whenOf(r);
   await notifyGuest({ channel: 'both', phone, email: to.email, venueId: r.v.id,
-    ...ticketReceived(r.v, { to: names.firstName, from: r.t.firstName || fromName, event: r.e.title, when, type: r.z.name, qrToken: fresh }) });
+    ...ticketReceived(r.v, { to: names.firstName, from: r.t.firstName || fromName, event: r.e.title, when, type: r.z.name, link: r.t.linkToken }) });
   const oldEmail = r.t.email ?? r.o.buyerEmail;
   if (oldEmail) await notifyGuest({ channel: 'email', email: oldEmail, venueId: r.v.id, ...ticketSent(r.v, { from: r.t.firstName || 'there', to: to.name, event: r.e.title, when }) });
   // A saved wallet pass of the old QR now shows as void.
@@ -95,7 +97,9 @@ export default async function transfers(app: FastifyInstance) {
     const r = await ticketByToken(req.params.token);
     if (!r) throw notFound('Ticket not found');
     const why = cannotTransfer(r), phone = ownerPhone(r);
-    return { allowed: !why, reason: why, codeTo: phone ? mask(phone) : null };
+    // Signed in on the ticket's number: no second code needed.
+    const signedIn = samePhone(phone, await viewerPhone(req));
+    return { allowed: !why, reason: why, codeTo: phone ? mask(normalizePhone(phone)) : null, signedIn };
   });
 
   /* Step 1: a WhatsApp code to the phone on the ticket. */
@@ -105,6 +109,7 @@ export default async function transfers(app: FastifyInstance) {
     const why = cannotTransfer(r);
     if (why) throw conflict(why, 'cannot_transfer');
     const phone = normalizePhone(ownerPhone(r)!);
+    limit(`otp:${clientIp(req)}`, 60, 10 * 60_000);
     const [recent] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.guestOtps)
       .where(and(eq(schema.guestOtps.phone, phone), gt(schema.guestOtps.createdAt, new Date(Date.now() - 10 * 60_000))));
     if (recent.n >= 5) throw new AppError(429, 'too_many', 'Too many codes. Try again in a few minutes.');
@@ -118,12 +123,17 @@ export default async function transfers(app: FastifyInstance) {
 
   /* Step 2: the code and the friend's details. The ticket is theirs now. */
   app.post<{ Params: { token: string } }>('/public/tickets/:token/transfer', async (req) => {
-    const b = parse(friend.extend({ code: z.string().length(6) }), req.body);
+    const b = parse(friend.extend({ code: z.string().length(6).optional() }), req.body);
     const r = await ticketByToken(req.params.token);
     if (!r) throw notFound('Ticket not found');
     const why = cannotTransfer(r);
     if (why) throw conflict(why, 'cannot_transfer');
     const phone = normalizePhone(ownerPhone(r)!);
+    if (samePhone(phone, await viewerPhone(req))) {
+      await moveTicket(r, b, { kind: 'guest' });
+      return { sent: true, to: b.name };
+    }
+    if (!b.code) throw new AppError(400, 'bad_code', 'Log in with the number on this ticket first.');
     const [otp] = await db.select().from(schema.guestOtps)
       .where(and(eq(schema.guestOtps.phone, phone), isNull(schema.guestOtps.usedAt), gt(schema.guestOtps.expiresAt, new Date())))
       .orderBy(desc(schema.guestOtps.createdAt)).limit(1);
