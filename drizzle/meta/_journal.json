@@ -141,6 +141,13 @@
       "when": 1796688817869,
       "tag": "0019_event_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797069737266,
+      "tag": "0020_invites_ref",
+      "breakpoints": true
     }
   ]
 }

@@ -732,6 +732,8 @@ export const messages = pgTable('messages', {
   venueId: uuid('venue_id'),
   guestId: uuid('guest_id'),
   campaignId: uuid('campaign_id'),
+  /** What the message is about, like order:<ticket order id>, so a screen can show its delivery. */
+  ref: text('ref'),
   channel: campaignChannel('channel').notNull(),
   to: text('to').notNull(),
   kind: text('kind').notNull(),
@@ -752,7 +754,7 @@ export const messages = pgTable('messages', {
   /** Staff member who wrote a reply from the inbox. */
   sentBy: uuid('sent_by'),
   createdAt: createdAt(),
-}, (t) => [index('messages_venue_idx').on(t.venueId), index('messages_to_idx').on(t.to, t.createdAt), index('messages_provider_idx').on(t.providerId)]);
+}, (t) => [index('messages_venue_idx').on(t.venueId), index('messages_to_idx').on(t.to, t.createdAt), index('messages_provider_idx').on(t.providerId), index('messages_ref_idx').on(t.ref)]);
 
 export type MessagePayload = {
   whatsappTemplate?: { name: string; params: string[]; button?: string; header?: string; language?: string } | null;

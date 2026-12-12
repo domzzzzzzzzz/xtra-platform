@@ -28,6 +28,8 @@ export type Outgoing = {
   venueId?: string | null;
   guestId?: string | null;
   campaignId?: string | null;
+  /** What it is about, like order:<id>. */
+  ref?: string | null;
   /** Meta-approved template. Needed for WhatsApp outside the 24h window. */
   whatsappTemplate?: WaTemplate | null;
   /** Email only. */
@@ -154,7 +156,7 @@ export async function sendMessage(m: Outgoing) {
   const r = await deliver(m);
   const payload: MessagePayload = { whatsappTemplate: m.whatsappTemplate ?? null, html: m.html, fromName: m.fromName, replyTo: m.replyTo ?? undefined };
   const [row] = await db.insert(schema.messages).values({
-    venueId: m.venueId ?? null, guestId: m.guestId ?? null, campaignId: m.campaignId ?? null,
+    venueId: m.venueId ?? null, guestId: m.guestId ?? null, campaignId: m.campaignId ?? null, ref: m.ref ?? null,
     channel: m.channel, to: m.to, kind: m.kind, subject: m.subject ?? null, body: m.body,
     status: r.status, providerId: r.providerId ?? null, error: r.error ?? null, payload, sentBy: m.sentBy ?? null,
   }).returning();
@@ -172,7 +174,7 @@ export async function resend(id: string) {
   const p = old.payload ?? {};
   return sendMessage({
     channel: old.channel, to: old.to, kind: old.kind, subject: old.subject ?? undefined, body: old.body,
-    venueId: old.venueId, guestId: old.guestId, campaignId: old.campaignId,
+    venueId: old.venueId, guestId: old.guestId, campaignId: old.campaignId, ref: old.ref,
     whatsappTemplate: p.whatsappTemplate ?? null, html: p.html, fromName: p.fromName, replyTo: p.replyTo,
   });
 }
