@@ -20,6 +20,8 @@ function sheetPhone(raw){let s=String(raw??'').trim().replace(/[٠-٩۰-۹]/g,d=
   if(!plus&&!String(raw).trim().startsWith('00')&&/^0/.test(d))return {err:'Check the number'};
   if(d.length>=8&&d.length<=15&&(plus||String(raw).trim().startsWith('00')))return {ok:true,v:'+'+d};
   return {err:'Check the number'}}
+/** The grey example rows in the template: never invited. */
+const TPL_EX=new Set(['Sara Hassan|+201001234567|sara@example.com','Omar Nabil||omar@example.com','Mai Adel|+201112345678|']);
 const mailOk=v=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 
 /** CSV or pasted text: picks the separator, keeps quoted commas and line breaks. */
@@ -77,7 +79,8 @@ function checkRows(I){const e=EVL(I.ev),m=I.map,via=I.via,had=new Set(),seenP=ne
     let first=cell('first',m.first),last=cell('last',m.last);if(m.last<0&&ed.last==null&&first.includes(' ')){const p=first.split(/\s+/);first=p.shift();last=p.join(' ')}
     const rawP=cell('phone',m.phone),email=cell('email',m.email).toLowerCase(),ph=sheetPhone(rawP),out={i,row:i+(I.isHead?2:1),first,last,rawP,email,phone:ph.ok?ph.v:'',fixed:ph.fixed||'',ok:false,why:'',fix:''};
     const wantW=via!=='email'&&ph.ok,wantE=via!=='whatsapp'&&email&&mailOk(email);
-    if(!first){out.why='No name';out.fix='first'}
+    if(TPL_EX.has(`${first} ${last}`.trim()+'|'+(ph.ok?ph.v:'')+'|'+email))out.why='Example row from the template';
+    else if(!first){out.why='No name';out.fix='first'}
     else if(rawP&&!ph.ok&&via!=='email'&&!wantE){out.why=ph.err;out.fix='phone'}
     else if(email&&!mailOk(email)&&via!=='whatsapp'&&!wantW){out.why='Check the email';out.fix='email'}
     else if(!wantW&&!wantE){out.why=via==='whatsapp'?'No WhatsApp number':via==='email'?'No email':'No number or email';out.fix=via==='email'?'email':'phone'}
@@ -111,7 +114,7 @@ function vInvites(){const e=invEv();
   const act=L.filter(x=>x.status==='active'),people=act.reduce((s,x)=>s+x.tickets,0),came=act.reduce((s,x)=>s+x.checkedIn,0),fail=act.filter(invFailed),deliv=act.filter(invDelivered).length;
   const kp=`<div class="kpis"><div class="kpi"><b class="num">${people}</b><span>guests invited</span></div><div class="kpi"><b class="num">${deliv}<small style="display:inline;font-size:15px;color:var(--mute)"> / ${act.length}</small></b><span>invitations delivered</span></div><div class="kpi"><b class="num">${came}</b><span>came to the door</span></div><div class="kpi ${fail.length?'hot':''}"><b class="num">${fail.length}</b><span>not delivered</span></div></div>`;
   if(!L.length)return top+pick+kp+`<div class="bigbox invempty"><h3>Nobody is invited to ${esc(e.name)} yet</h3><p class="mute">Each guest gets a free ticket with their own QR code, by WhatsApp, email or both.</p>
-    ${add?`<div class="invways"><button class="invway" data-a="invadd"><b>Add a guest</b><span>Type a name and number. Good for a few people.</span></button><button class="invway" data-a="impopen"><b>Import a sheet</b><span>Excel (.xlsx) or CSV with names, WhatsApp numbers and emails.</span></button></div><a class="tpl" href="/web/invite-template.xlsx" download>Download the sheet template</a>`:''}</div>`;
+    ${add?`<div class="invways"><button class="invway" data-a="invadd"><b>Add a guest</b><span>Type a name and number. Good for a few people.</span></button><button class="invway" data-a="impopen"><b>Import a sheet</b><span>Excel (.xlsx) or CSV with names, WhatsApp numbers and emails.</span></button></div><a class="tpl" href="/web/invite-template.xlsx" download="XTRA guest list.xlsx">Download the sample sheet</a>`:''}</div>`;
   const q=INV.q.trim().toLowerCase(),qd=q.replace(/\D/g,'');
   const F={all:()=>true,failed:invFailed,came:x=>x.checkedIn>0,cancelled:x=>x.status==='cancelled'};
   const rows=L.filter(F[INV.f]||F.all).filter(x=>!q||(x.name||'').toLowerCase().includes(q)||(x.email||'').includes(q)||(qd.length>=3&&(x.phone||'').replace(/\D/g,'').includes(qd.replace(/^0/,''))));
@@ -122,7 +125,7 @@ function vInvites(){const e=invEv();
     <td data-l="WhatsApp">${x.status==='cancelled'?'<span class="pill">Cancelled</span>':dpill(x.delivery?.whatsapp)}</td><td data-l="Email">${x.status==='cancelled'?'':dpill(x.delivery?.email)}</td>
     <td class="hide dr" data-l="Door">${x.checkedIn?`<span class="pill read">${x.tickets>1?`${x.checkedIn} of ${x.tickets} came`:'Came'}</span>`:'<span class="mute">–</span>'}</td>
     <td class="r">${x.status==='active'?`<div class="acts"><button class="chip" data-a="invresend" data-v="${e.id}:${x.id}">Send again</button><button class="chip ${INV.kill===x.id?'danger':''}" data-a="invkill" data-v="${x.id}">${INV.kill===x.id?'Tap again to cancel':'Cancel'}</button></div>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No invitations match.</div>'}</div>`;
-  return top+pick+kp+bar+tbl+`<p class="hint invfoot">Read and Delivered come from WhatsApp. Email shows Sent once the mail server takes it. Cancelling an invitation stops its QR at the door. <a href="/web/invite-template.xlsx" download>Sheet template</a></p>`}
+  return top+pick+kp+bar+tbl+`<p class="hint invfoot">Read and Delivered come from WhatsApp. Email shows Sent once the mail server takes it. Cancelling an invitation stops its QR at the door. <a href="/web/invite-template.xlsx" download="XTRA guest list.xlsx">Sample sheet</a></p>`}
 
 /* ================= import ================= */
 function newImp(e){const P=invPlaces(e);return {ev:e.id,step:'file',file:'',paste:'',pasteOn:false,isHead:true,names:[],data:[],map:{first:-1,last:-1,phone:-1,email:-1},edits:{},off:new Set(),view:'all',zone:P.find(x=>x.left>0)?.id||P[0]?.id||'',via:'both',note:'',busy:false,err:''}}
@@ -133,7 +136,8 @@ function vImport(e){const I=INV.imp,back=`<button class="back" data-a="impclose"
     ${I.err?`<p class="imperr">${esc(I.err)}</p>`:''}
     <div class="orpaste">${I.pasteOn?`<label class="f">Paste from Excel or Google Sheets<textarea data-impf="paste" rows="7" placeholder="Sara Hassan&#9;01001234567&#9;sara@company.com" style="font:inherit;font-size:14px">${esc(I.paste)}</textarea></label><button class="btn sm" data-a="imppaste" ${I.paste.trim()?'':'disabled'}>Check the list</button>`:`<button class="linkbtn" data-a="imppasteon">Or paste the rows instead</button>`}</div></div>
     <aside class="bigbox imphelp"><h3>How the sheet should look</h3><ol><li>One guest per row.</li><li>Columns for name, WhatsApp number and email. Any order, any column names.</li><li>Numbers like 010 1234 5678, +20 10 1234 5678 or 2010… all work.</li><li>A guest needs a WhatsApp number or an email, or both.</li></ol>
-      <a class="btn ghost sm" href="/web/invite-template.xlsx" download>${ic('download')}Download the template</a></aside></div>`;
+      <div class="tplbox"><b>Start from our sample sheet</b><span class="mute">Columns ready, with example rows. Fill it in, save, and upload it here.</span>
+      <div class="tplbtns"><a class="btn sm" href="/web/invite-template.xlsx" download="XTRA guest list.xlsx">${ic('download')}Excel sample</a><a class="btn ghost sm" href="/web/invite-template.csv" download="XTRA guest list.csv">${ic('download')}CSV sample</a></div></div></aside></div>`;
   const R=checkRows(I),ready=R.filter(r=>r.ok&&!r.off),skip=R.filter(r=>!r.ok),fixed=R.filter(r=>r.ok&&r.fixed).length;
   const PL=invPlaces(e),X=PL.find(x=>x.id===I.zone)||PL[0],room=X?X.left:0,n=ready.length,over=n>room;
   const colSel=(k,label,none)=>`<label class="f"><span>${label}</span><select data-impmap="${k}">${none?`<option value="-1">${none}</option>`:''}${I.names.map((nm,i)=>`<option value="${i}" ${I.map[k]===i?'selected':''}>${esc(nm)}${I.data[0]?.[i]?` · ${esc(String(I.data[0][i]).slice(0,18))}`:''}</option>`).join('')}</select></label>`;
@@ -146,7 +150,7 @@ function vImport(e){const I=INV.imp,back=`<button class="back" data-a="impclose"
     <td data-l="Email">${r.fix==='email'?inp(r,'email',r.email,'Email'):r.email?esc(r.email):'<span class="mute">–</span>'}</td>
     <td class="stt">${r.ok?(r.note?`<span class="pill">${esc(r.note)}</span>`:'<span class="pill read">Ready</span>'):`<span class="pill ${r.fix?'failed':''}">${esc(r.why)}</span>`}</td></tr>`).join('');
   const why={};skip.forEach(r=>{const k=r.why.startsWith('Twice')?'Twice in the sheet':r.why;why[k]=(why[k]||0)+1});
-  const sum=`<div class="impsum"><span><b class="num">${n}</b> ready</span>${fixed?`<span class="mute">${fixed} number${fixed===1?'':'s'} fixed</span>`:''}${Object.entries(why).map(([k,v])=>`<span class="mute">${v} ${k.toLowerCase()}</span>`).join('')}${R.filter(r=>r.off).length?`<span class="mute">${R.filter(r=>r.off).length} unticked</span>`:''}</div>`;
+  const sum=`<div class="impsum"><span><b class="num">${n}</b> ready</span>${fixed?`<span class="mute">${fixed} number${fixed===1?'':'s'} fixed</span>`:''}${Object.entries(why).map(([k,v])=>`<span class="mute">${v} ${k.startsWith('Example')?`example row${v===1?'':'s'} skipped`:k.toLowerCase()}</span>`).join('')}${R.filter(r=>r.off).length?`<span class="mute">${R.filter(r=>r.off).length} unticked</span>`:''}</div>`;
   const via=[['whatsapp','WhatsApp'],['email','Email'],['both','Both']];
   const send=`<div class="impsend bigbox"><label class="f">Ticket type<select data-impf="zone">${PL.length?PL.map(x=>`<option value="${x.id}" ${X&&X.id===x.id?'selected':''}>${esc(x.name)} · ${x.left} left</option>`).join(''):'<option value="">Add ticket types to this event first</option>'}</select></label>
     <div class="f"><span>Send by</span><div class="seg">${via.map(([k,l])=>`<button type="button" class="${I.via===k?'on':''}" data-a="impvia" data-v="${k}">${l}</button>`).join('')}</div></div>

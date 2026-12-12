@@ -92,3 +92,6 @@
   .imptbl tr.bad{box-shadow:inset 3px 0 0 var(--red)}
   .impin{min-width:0}
 }
+.tplbox{display:flex;flex-direction:column;gap:4px;background:var(--bg);border-radius:12px;padding:14px;margin-top:4px}
+.tplbox b{font-size:15px}.tplbox .mute{font-size:13px}
+.tplbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.tplbtns .btn svg{width:16px;height:16px}
