@@ -497,6 +497,11 @@ export const events = pgTable('events', {
   allowTransfer: boolean('allow_transfer').notNull().default(true),
   /** Checkout offers "Send each ticket to its guest" (each friend's name and WhatsApp). Off: every ticket stays on the buyer's number. */
   sendEach: boolean('send_each').notNull().default(true),
+  /**
+   * How tickets reach WhatsApp: link = a link that opens after login with the guest's number (locked),
+   * qr = the QR as a picture in the chat, both = the link and the QR picture.
+   */
+  qrDelivery: text('qr_delivery').notNull().default('link'),
   /** Guests send a request first (their details and answers); staff approve it, then the guest pays. */
   approval: boolean('approval').notNull().default(false),
   /** Extra things the organiser asks every buyer, like age or Instagram. */
@@ -597,6 +602,9 @@ export const ticketOrders = pgTable('ticket_orders', {
   kind: text('kind').notNull().default('sale'),
   invitedBy: uuid('invited_by').references(() => users.id),
   note: text('note'),
+  /** Invitations: a picture or video sent with the message (an uploaded /media/:id or a link). */
+  inviteMedia: text('invite_media'),
+  inviteMediaKind: text('invite_media_kind'),
   refundedAt: timestamp('refunded_at', { withTimezone: true }),
   refundedAmount: integer('refunded_amount').notNull().default(0),
   /** The buyer's answers to the event's questions, by question id. */
@@ -757,7 +765,7 @@ export const messages = pgTable('messages', {
 }, (t) => [index('messages_venue_idx').on(t.venueId), index('messages_to_idx').on(t.to, t.createdAt), index('messages_provider_idx').on(t.providerId), index('messages_ref_idx').on(t.ref)]);
 
 export type MessagePayload = {
-  whatsappTemplate?: { name: string; params: string[]; button?: string; header?: string; language?: string } | null;
+  whatsappTemplate?: { name: string; params: string[]; button?: string; header?: string; language?: string; headerMedia?: { type: 'image' | 'video'; link: string } } | null;
   html?: string;
   fromName?: string;
   replyTo?: string;

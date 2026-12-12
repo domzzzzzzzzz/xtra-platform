@@ -154,13 +154,13 @@ function vImport(e){const I=INV.imp,back=`<button class="back" data-a="impclose"
   const via=[['whatsapp','WhatsApp'],['email','Email'],['both','Both']];
   const send=`<div class="impsend bigbox"><label class="f">Ticket type<select data-impf="zone">${PL.length?PL.map(x=>`<option value="${x.id}" ${X&&X.id===x.id?'selected':''}>${esc(x.name)} · ${x.left} left</option>`).join(''):'<option value="">Add ticket types to this event first</option>'}</select></label>
     <div class="f"><span>Send by</span><div class="seg">${via.map(([k,l])=>`<button type="button" class="${I.via===k?'on':''}" data-a="impvia" data-v="${k}">${l}</button>`).join('')}</div></div>
-    <label class="f grow"><span>Note in the email</span><input data-impf="note" value="${esc(I.note)}" maxlength="300" placeholder="Optional, like: Dress code is all white" autocomplete="off"></label>
     <div class="go">${X?.kind==='seat'?'<small class="mute">Each guest gets the next free seat, row by row.</small>':X?.kind==='table'?'<small class="mute">Each guest gets a whole table.</small>':''}${over?`<small class="imperr">${esc(X?.name||'')} has ${room} place${room===1?'':'s'} left for ${n} guests.</small>`:''}
     <button class="btn" data-a="impsend" ${I.busy||!n||over||!X?'disabled':''}>${I.busy?'Sending…':`Send ${n} invitation${n===1?'':'s'}`}</button></div></div>`;
+  const msg=`<div class="bigbox impmsg"><h3 style="margin-bottom:10px">The message</h3>${invMsg(I,e,'imp')}</div>`;
   return back+head('Check the list',`${esc(I.file||'Pasted list')} · ${R.length} row${R.length===1?'':'s'} · for ${esc(e.name)}`,`<button class="btn ghost sm" data-a="impagain">Use another file</button>`)+
     `<div class="bigbox"><h3 style="margin-bottom:10px">Match the columns</h3>${cols}${I.map.first<0?'<p class="imperr" style="margin:10px 0 0">Pick the column with the guests\' names.</p>':''}</div>`+
     `<div class="impmid">${sum}<div class="seg">${[['all','All'],['ready','Ready'],['skip',`Left out${skip.length?` <span class="ct">${skip.length}</span>`:''}`]].map(([k,l])=>`<button class="${I.view===k?'on':''}" data-a="impview" data-v="${k}">${l}</button>`).join('')}</div></div>`+
-    `<div class="bigbox imptbl">${V.length?`<div class="scroll"><table class="gtable"><thead><tr><th class="ck">${I.view!=='skip'&&R.some(r=>r.ok)?`<input type="checkbox" data-impall="1" ${R.some(r=>r.ok&&r.off)?'':'checked'} aria-label="Tick all">`:''}</th><th>Row</th><th>Name</th><th>WhatsApp</th><th>Email</th><th></th></tr></thead><tbody>${list}</tbody></table></div>${V.length>400?`<p class="hint" style="margin:10px 0 0">Showing the first 400 of ${V.length} rows. All of them are checked.</p>`:''}`:`<div class="empty">${I.view==='skip'?'Nothing left out. Every row is ready.':'No rows.'}</div>`}${skip.some(r=>r.fix)?'<p class="hint" style="margin:10px 0 0">Fix a red row right here, or fix it in the sheet and import again.</p>':''}</div>`+send}
+    `<div class="bigbox imptbl">${V.length?`<div class="scroll"><table class="gtable"><thead><tr><th class="ck">${I.view!=='skip'&&R.some(r=>r.ok)?`<input type="checkbox" data-impall="1" ${R.some(r=>r.ok&&r.off)?'':'checked'} aria-label="Tick all">`:''}</th><th>Row</th><th>Name</th><th>WhatsApp</th><th>Email</th><th></th></tr></thead><tbody>${list}</tbody></table></div>${V.length>400?`<p class="hint" style="margin:10px 0 0">Showing the first 400 of ${V.length} rows. All of them are checked.</p>`:''}`:`<div class="empty">${I.view==='skip'?'Nothing left out. Every row is ready.':'No rows.'}</div>`}${skip.some(r=>r.fix)?'<p class="hint" style="margin:10px 0 0">Fix a red row right here, or fix it in the sheet and import again.</p>':''}</div>`+msg+send}
 
 async function impLoad(file){const I=INV.imp;I.err='';I.file=file.name;
   try{const buf=await file.arrayBuffer(),ext=(file.name.split('.').pop()||'').toLowerCase();let rows;
@@ -189,7 +189,7 @@ Object.assign(ACT,{
   impsend:async()=>{const I=INV.imp,e=EVL(I.ev);if(I.busy)return;const ready=checkRows(I).filter(r=>r.ok&&!r.off);if(!ready.length)return;
     const ch=I.via==='both'?['whatsapp','email']:[I.via];I.busy=true;render();let sent=0,skipped=0;
     const people=ready.map(r=>({firstName:r.first.slice(0,60),lastName:r.last.slice(0,60),...(r.phone&&I.via!=='email'?{phone:r.phone}:{}),...(r.email&&mailOk(r.email)&&I.via!=='whatsapp'?{email:r.email}:{})}));
-    for(let k=0;k<people.length;k+=500){const r=await act(()=>POST(vurl(`/events/${e.id}/invites/bulk`),{zoneId:I.zone,people:people.slice(k,k+500),channels:ch,skipInvited:true,...(I.note.trim()?{note:I.note.trim()}:{})}),null,{reload:false});
+    for(let k=0;k<people.length;k+=500){const r=await act(()=>POST(vurl(`/events/${e.id}/invites/bulk`),{zoneId:I.zone,people:people.slice(k,k+500),channels:ch,skipInvited:true,...(I.note.trim()?{note:I.note.trim()}:{}),...(invMedia(I,e)?{media:invMedia(I,e)}:{})}),null,{reload:false});
       if(!r)break;sent+=r.invited;skipped+=r.skipped||0}
     I.busy=false;
     if(sent){toast(`${sent} invitation${sent===1?'':'s'} on the way${skipped?` · ${skipped} already invited`:''}`);INV.imp=null;INV.f='all';await refresh();await loadInvites(e.id)}else render()},
@@ -209,7 +209,7 @@ document.addEventListener('change',e=>{const el=e.target;if(!S||VIEW!=='invites'
 document.addEventListener('input',e=>{const el=e.target;if(!S||VIEW!=='invites')return;
   if(el.dataset.invf==='q'){INV.q=el.value;later('invq',async()=>{const p=el.selectionStart;render();const n=$('[data-invf="q"]');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}},250)}
   if(INV.imp&&el.dataset.impf==='paste'){INV.imp.paste=el.value;const b=$('[data-a="imppaste"]');if(b)b.disabled=!el.value.trim()}
-  if(INV.imp&&el.dataset.impf==='note')INV.imp.note=el.value});
+});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset?.impcell)e.target.blur()});
 ['dragover','dragenter'].forEach(t=>document.addEventListener(t,e=>{const d=e.target.closest?.('[data-drop]');if(!d)return;e.preventDefault();d.classList.add('over')}));
 document.addEventListener('dragleave',e=>{const d=e.target.closest?.('[data-drop]');if(d)d.classList.remove('over')});
@@ -218,3 +218,36 @@ document.addEventListener('drop',e=>{const d=e.target.closest?.('[data-drop]');i
 // Fresh delivery ticks while the list is open (WhatsApp reports delivered and read a little later).
 setInterval(()=>{if(!S||!ME||VIEW!=='invites'||INV.imp||S.sheet||document.visibilityState!=='visible'||!INV.ev)return;if(document.activeElement?.matches('input,textarea,select'))return;
   const before=JSON.stringify(S.invites?.[INV.ev]||null);GET(vurl(`/events/${INV.ev}/invites`)).then(r=>{if(JSON.stringify(r)!==before){S.invites=S.invites||{};S.invites[INV.ev]=r;if(VIEW==='invites'&&!INV.imp&&!S.sheet)render()}}).catch(()=>{})},7000);
+
+/* ================= the message: a picture or video, and the venue's own words ================= */
+const imsgObj=ctx=>ctx==='imp'?INV.imp:S.inv;
+const imsgPaint=ctx=>ctx==='imp'?render():openSheet({k:'invite'},true);
+const posterOk=e=>e&&e.poster&&!String(e.poster).startsWith('data:');
+/** What goes with the invitation, for the API: {kind,url} or nothing. */
+function invMedia(I,e){if(I.mpick==='poster'&&posterOk(e))return {kind:'image',url:e.poster};if(I.mpick==='upload'&&I.murl)return {kind:I.mkind,url:I.murl};return undefined}
+const mediaTag=(m,cls='')=>!m?'':m.kind==='video'?`<video class="${cls}" src="${esc(m.url)}#t=0.1" muted playsinline preload="metadata"></video>`:`<img class="${cls}" src="${esc(m.url)}" alt="">`;
+function invMsg(I,e,ctx){I.mpick=I.mpick||'none';I.note=I.note||'';const m=invMedia(I,e),bind=ctx==='imp'?'data-impf="note"':'data-inv="note"';
+  const opts=[['none','No picture'],...(posterOk(e)?[['poster','Event poster']]:[]),['upload',I.mkind==='video'&&I.murl?'Your video':I.murl?'Your picture':'Upload']];
+  const first=(e&&S.inv&&ctx==='inv'&&S.inv.first)||'Sara';
+  return `<div class="imsg"><div class="imsged">
+    <div class="f"><span>Picture or video</span><div class="seg">${opts.map(([k,l])=>`<button type="button" class="${I.mpick===k?'on':''}" data-a="imsg" data-v="${ctx}:${k}">${l}</button>`).join('')}</div>
+      <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" data-imsgfile="${ctx}" hidden>
+      ${I.mpick==='upload'?`<div class="imsgup">${I.mbusy?'<span class="mute">Uploading…</span>':`<button type="button" class="linkbtn" data-a="imsgpick" data-v="${ctx}">${I.murl?'Choose another file':'Choose a picture or an MP4 video'}</button><span class="mute">Picture up to 3 MB, video up to 16 MB.</span>`}</div>`:''}</div>
+    <label class="f"><span>Message</span><textarea ${bind} rows="4" maxlength="1000" placeholder="Optional, like: Dress code is all white. Doors close at 11 PM." autocomplete="off">${esc(I.note)}</textarea></label></div>
+    <div class="wapv" aria-hidden="true"><small>WhatsApp preview</small><div class="wab">${mediaTag(m,'wam')}<p>Hi ${esc(first)}, ${esc(VENUES[S.vi].name)} invited you to ${esc(e?.name||'the event')} on ${esc((e?.night||'').replace('Tonight · ',''))}. ${I.note.trim()?esc(I.note.trim().replace(/\s*\n+\s*/g,' ')):'Your ticket is free.'}</p><span class="wabtn">Open ticket</span></div></div></div>`}
+async function imsgUpload(ctx,file){const I=imsgObj(ctx);if(!I)return;
+  try{let url,kind;
+    if(file.type.startsWith('video/')){if(file.type!=='video/mp4')throw new Error('WhatsApp takes MP4 videos only');if(file.size>16*1024*1024)throw new Error('Video is too big. WhatsApp takes up to 16 MB.');
+      I.mbusy=true;imsgPaint(ctx);const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=()=>no(new Error('Could not read that file'));fr.readAsDataURL(file)});
+      url=(await POST(vurl('/media'),{data})).url;kind='video'}
+    else{I.mbusy=true;imsgPaint(ctx);url=await upImage(file,1600);kind='image'}
+    Object.assign(I,{murl:url,mkind:kind,mpick:'upload'})}catch(err){toast(err.message)}
+  I.mbusy=false;imsgPaint(ctx)}
+Object.assign(ACT,{
+  imsg:v=>{const [ctx,k]=v.split(':'),I=imsgObj(ctx);if(!I)return;I.mpick=k;if(k==='upload'&&!I.murl){imsgPaint(ctx);setTimeout(()=>$(`[data-imsgfile="${ctx}"]`)?.click(),30);return}imsgPaint(ctx)},
+  imsgpick:v=>$(`[data-imsgfile="${v}"]`)?.click(),
+});
+document.addEventListener('change',e=>{const el=e.target;if(el.dataset?.imsgfile&&el.files[0])imsgUpload(el.dataset.imsgfile,el.files[0])});
+// The preview follows the message as it is typed.
+document.addEventListener('input',e=>{const el=e.target;if(!S)return;const ctx=el.dataset?.inv==='note'?'inv':el.dataset?.impf==='note'?'imp':null;if(!ctx)return;const I=imsgObj(ctx);if(!I)return;I.note=el.value;
+  const p=el.closest('.imsg')?.querySelector('.wab p');if(p)p.textContent=p.textContent.replace(/(on [^.]*\.\s)(.*)$/,(_,a)=>a+(el.value.trim()?el.value.trim().replace(/\s*\n+\s*/g,' '):'Your ticket is free.'))});

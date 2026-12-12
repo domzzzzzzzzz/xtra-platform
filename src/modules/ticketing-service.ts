@@ -8,7 +8,8 @@ import { computeTicketTotals } from '../lib/pricing.js';
 import { normalizePhone, qrToken, shortCode } from '../lib/codes.js';
 import { config } from '../config.js';
 import { emailParts, send } from '../integrations/notify.js';
-import { ticketOrderEmail, ticketWa } from './guest-messages.js';
+import { inviteWa, qrWa, ticketOrderEmail, ticketWa } from './guest-messages.js';
+import { waOn } from './waitlist.js';
 import { getPlatformSettings } from './admin.js';
 import { markWaitlistBought } from './waitlist.js';
 import { upsertGuest, ensureVenueGuest, recordSpend } from './guests-service.js';
@@ -397,29 +398,52 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
 
   // WhatsApp: a holder with their own number gets their ticket; the buyer gets one
   // message for the rest (their ticket, or a link to the whole order).
+  // The event decides how: a locked link (default), the QR as a picture, or both.
+  // Until Meta approves xtra_ticket_qr, the link still goes so nobody is left without a ticket.
+  const qrOn = event.qrDelivery !== 'link' && waOn('xtra_ticket_qr');
+  const linkToo = !qrOn || event.qrDelivery === 'both';
+  const sendQr = async (to: string, items: typeof list) => {
+    if (!qrOn) return;
+    for (const x of items.slice(0, 10)) {
+      const qrUrl = `${config.publicAppUrl}/api/public/qr/${x.t.linkToken}.png`;
+      await send({ channel: 'whatsapp', to, kind: 'ticket_qr', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
+        body: `QR code for ${nameOf(x)}, ${event.title}, ${when} (${typeOf(x)}): ${qrUrl}`,
+        whatsappTemplate: qrWa({ firstName: nameOf(x), qrUrl, event: event.title, when, type: typeOf(x) }) });
+    }
+  };
   const buyerPhone = useWa && o.buyerPhone ? normalizePhone(o.buyerPhone) : null;
   const mine: typeof list = [];
   for (const x of list) {
     const phone = x.t.phone ? normalizePhone(x.t.phone) : null;
     if (!phone || phone === buyerPhone || !useWa) { mine.push(x); continue; }
     const body = `Hi ${x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`;
-    await send({ channel: 'whatsapp', to: phone, kind: 'ticket', body, venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
+    if (linkToo) await send({ channel: 'whatsapp', to: phone, kind: 'ticket', body, venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
       whatsappTemplate: ticketWa(venue, { firstName: x.t.firstName, link: x.t.linkToken, type: typeOf(x) }, event.title, when) });
+    await sendQr(phone, [x]);
   }
-  if (buyerPhone && mine.length === 1) {
+  // An invitation with a picture or video goes as its own template once Meta approved it.
+  const media = invite && o.inviteMedia && (o.inviteMediaKind === 'image' || o.inviteMediaKind === 'video') ? { kind: o.inviteMediaKind, url: o.inviteMedia } as const : null;
+  const mediaWa = media && waOn(`xtra_invite_${media.kind}`) ? media : null;
+  if (buyerPhone && mine.length && mediaWa) {
+    const link = mine.length === 1 ? `t/${mine[0].t.linkToken}` : `o/${o.code}`;
+    await send({ channel: 'whatsapp', to: buyerPhone, kind: mine.length === 1 ? 'ticket' : 'ticket_order', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
+      body: `Hi ${buyerName}, ${venue.name} invited you to ${event.title}, ${when}.${o.note ? ` ${o.note}` : ''} Your free ticket: ${config.publicAppUrl}/${link}`,
+      whatsappTemplate: inviteWa(venue, mediaWa, { firstName: buyerName, event: event.title, when, message: o.note, button: link }) });
+  } else if (buyerPhone && linkToo && mine.length === 1) {
     const x = mine[0];
     await send({ channel: 'whatsapp', to: buyerPhone, kind: 'ticket', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
       body: invite
         ? `Hi ${x.t.firstName}, ${venue.name} invited you to ${event.title}, ${when} (${typeOf(x)}). Your free ticket, open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`
         : `Hi ${x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`,
       whatsappTemplate: ticketWa(venue, { firstName: buyerName, link: x.t.linkToken, type: typeOf(x) }, event.title, when) });
-  } else if (buyerPhone && mine.length > 1) {
+  } else if (buyerPhone && linkToo && mine.length > 1) {
     await send({ channel: 'whatsapp', to: buyerPhone, kind: 'ticket_order', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
       body: invite
         ? `Hi ${buyerName}, ${venue.name} invited you to ${event.title}, ${when}. Your ${mine.length} free tickets are ready: ${config.publicAppUrl}/o/${o.code}`
         : `Hi ${buyerName}, your ${mine.length} tickets for ${event.title} at ${venue.name}, ${when} are ready: ${config.publicAppUrl}/o/${o.code}`,
       whatsappTemplate: { name: 'xtra_ticket_order', header: venue.name, params: [buyerName, String(mine.length), event.title, when], button: `o/${o.code}` } });
   }
+  if (buyerPhone) await sendQr(buyerPhone, mine);
 
   // Email: the buyer gets one email with every ticket and the receipt; a holder with
   // a different email gets an email with just their own ticket.
@@ -432,7 +456,7 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
   for (const [email, items] of byEmail) {
     const isBuyer = items === list && !!o.buyerEmail;
     const m = ticketOrderEmail(venue, isBuyer ? o : { ...o, subtotal: 0, discount: 0, fee: 0, feeVat: 0, total: 0 }, event.title, when,
-      items.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })), isBuyer ? buyerName : items[0].t.firstName || 'there', invite ? { note: o.note } : undefined);
+      items.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })), isBuyer ? buyerName : items[0].t.firstName || 'there', invite ? { note: o.note, media } : undefined);
     if (!isBuyer || invite) m.mail.doc.receipt = undefined;
     await send({ channel: 'email', to: email, kind: m.kind, subject: m.subject, venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`, ...emailParts(venue, m.mail.doc) });
   }

@@ -177,6 +177,20 @@ export const winback = (v: VenueLike & { slug: string }, g: Person & { id: strin
   `Hi ${g.firstName}, it has been a while and ${v.name} misses you. Come back this week:`);
 
 /** One ticket, for its holder's WhatsApp. */
+/**
+ * An invitation with a picture or a video on top (templates xtra_invite_image / xtra_invite_video,
+ * header = the media). {{5}} carries the venue's own message.
+ */
+export function inviteWa(v: VenueLike, m: { kind: 'image' | 'video'; url: string }, t: { firstName: string; event: string; when: string; message?: string | null; button: string }): WaTemplate {
+  return { name: `xtra_invite_${m.kind}`, headerMedia: { type: m.kind, link: m.url },
+    params: [t.firstName || 'there', v.name, t.event, t.when, t.message?.trim() || 'Your ticket is free.'], button: t.button };
+}
+
+/** The guest's QR as a picture (template xtra_ticket_qr), for events that send it in the chat. */
+export function qrWa(t: { firstName: string; qrUrl: string; event: string; when: string; type: string }): WaTemplate {
+  return { name: 'xtra_ticket_qr', headerMedia: { type: 'image', link: t.qrUrl }, params: [t.firstName || 'there', t.event, t.when, t.type] };
+}
+
 export function ticketWa(v: VenueLike, t: { firstName: string; link: string; type: string }, event: string, when: string): WaTemplate {
   return { name: 'xtra_ticket', header: v.name, params: [t.firstName || 'there', event, when, t.type], button: `t/${t.link}` };
 }
@@ -185,7 +199,7 @@ export function ticketWa(v: VenueLike, t: { firstName: string; link: string; typ
 export function ticketOrderEmail(
   v: VenueLike, o: { code: string; subtotal: number; discount: number; fee: number; feeVat: number; total: number },
   event: string, when: string, tickets: { name: string; type: string; link: string }[], buyer: string,
-  invite?: { note?: string | null },
+  invite?: { note?: string | null; media?: { kind: 'image' | 'video'; url: string } | null },
 ): Omit<GuestMessage, 'wa'> {
   const n = tickets.length;
   if (invite) {
@@ -194,7 +208,8 @@ export function ticketOrderEmail(
       body: `Hi ${buyer}, ${v.name} invited you to ${event}, ${when}. Your ${n === 1 ? 'ticket is' : `${n} tickets are`} free. Order ${o.code}.`,
       mail: { venue: v, doc: {
         preheader: `${v.name} invited you. ${event}, ${when}.`, title: `You're invited to ${event}.`,
-        intro: `Hi ${buyer}, ${v.name} has invited you${n > 1 ? ` and ${n - 1} ${n === 2 ? 'guest' : 'guests'}` : ''}. ${n === 1 ? 'Your ticket is' : 'Your tickets are'} below, free of charge. Each ticket lets one person in once.${invite.note ? ` A note from ${v.name}: "${invite.note}"` : ''}`,
+        intro: `Hi ${buyer}, ${v.name} has invited you${n > 1 ? ` and ${n - 1} ${n === 2 ? 'guest' : 'guests'}` : ''}. ${n === 1 ? 'Your ticket is' : 'Your tickets are'} below, free of charge. Each ticket lets one person in once.`,
+        ...(invite.note ? { message: invite.note } : {}), ...(invite.media ? { media: invite.media } : {}),
         rows: [['Event', event], ['When', when], ['Venue', v.name], ['Invitation', o.code]],
         passes: tickets.map((t) => ({ caption: `${t.name} · ${t.type}`, url: `${app()}/t/${t.link}` })),
         note: 'The venue may ask for an ID at the door.',

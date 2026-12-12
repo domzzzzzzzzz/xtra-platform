@@ -37,6 +37,21 @@ The last three (refund, waitlist, morning report) are new. Until Meta approves t
 
 `xtra_table_ready` and `xtra_table_open` are for the table waitlist (Venue setup → Waitlist, off by default). They are new too: until approved, the waitlist messages go by email only, and walk-ins without an email get nothing. Add both names to `WHATSAPP_NEW_TEMPLATES` once approved. Ticket transfers reuse the approved `xtra_ticket`.
 
+## Invitations with a picture or video, and the QR in the chat (added 2026-12-12)
+
+These three have a **media header** instead of the venue-name text header. When you create them in WhatsApp Manager, pick Header → Image (or Video) and upload any sample (the event poster, a short MP4, a QR picture). Each message sends its own picture or video.
+
+| Name | Category | Header | Body | Body samples | Button text | Button sample |
+|---|---|---|---|---|---|---|
+| `xtra_invite_image` | Utility | Image | Hi {{1}}, {{2}} has sent you an invitation to {{3}} on {{4}}. {{5}} Your ticket is ready, please show it at the door. | Nour · Lumen Rooftop · Sahel Closing Night · Mon 21 Dec, 9:00 pm · Dress code is all white. | Open ticket | t/abc123 |
+| `xtra_invite_video` | Utility | Video | (same body as `xtra_invite_image`) | (same) | Open ticket | t/abc123 |
+| `xtra_ticket_qr` | Utility | Image | Hi {{1}}, this is your QR code for {{2}} on {{3}} ({{4}}). Please show it at the door when you arrive. | Nour · Sahel Closing Night · Mon 21 Dec, 9:00 pm · VIP | | |
+
+- `{{5}}` is the venue's own message from the Invites screen (line breaks become spaces; empty = "Your ticket is free.").
+- The invite button opens `t/<ticket>` for one ticket or `o/<order>` for several.
+- `xtra_ticket_qr` goes after the ticket message on events set to *QR in chat* or *Both* (Event → Tickets on WhatsApp). Its picture is `/api/public/qr/<link token>.png`, which answers only for those events.
+- Until each one is approved and listed in `WHATSAPP_NEW_TEMPLATES`, the old messages go instead: invitations go without the picture (the email still shows it), and *QR in chat* events still send the link so no guest is left without a ticket.
+
 The code that fills them is in `src/modules/guest-messages.ts` and `src/modules/daily-report.ts`. A changed text must match there.
 
 The declined, cancelled, pass, reminder and ticket texts were reworded when they were submitted, because Meta's category check read the first versions as marketing or as a login code. The parameters did not change.
