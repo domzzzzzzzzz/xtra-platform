@@ -1,0 +1,94 @@
+/* Invites screen and sheet import */
+.invbar{display:flex;gap:12px;align-items:flex-end;margin-bottom:16px}
+.invev{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--mute);min-width:min(420px,100%)}
+.invev select,.impcols select,.impsend select,.impsend input{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:15px;min-height:46px;width:100%}
+.invev select{font-weight:700;font-size:16px}
+.invtbl{padding:6px 14px}
+.invtbl .sub{font-size:13px;margin-top:2px}
+.invtbl .acts{display:flex;gap:6px;justify-content:flex-end}
+.invtbl td.r{text-align:right}
+.invtbl tr.cancelled td>*{opacity:.55}
+.invtbl tr:last-child td{border-bottom:0}
+.invfoot a,.tpl{color:inherit;font-weight:700}
+.invempty{text-align:center;padding:36px 22px}
+.invempty h3{margin:0 0 6px}.invempty p{margin:0 auto 20px;max-width:440px}
+.invways{display:grid;grid-template-columns:repeat(2,minmax(0,260px));gap:12px;justify-content:center;margin-bottom:16px}
+.invway{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--r);padding:18px;text-align:left;display:flex;flex-direction:column;gap:4px;font:inherit}
+.invway:hover{border-color:var(--ink)}
+.invway b{font-size:16px}.invway span{font-size:14px;color:var(--mute)}
+.tpl{font-size:14px}
+
+/* import: choose a file */
+.impgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;min-height:240px;border:1.5px dashed var(--line);border-radius:var(--r);cursor:pointer;padding:24px;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--ink);background:var(--panel)}
+.drop b{font-size:17px}.drop .mute{font-size:14px}
+.dropic{width:46px;height:46px;border-radius:50%;background:var(--panel);display:grid;place-items:center;margin-bottom:6px}
+.drop.over .dropic,.drop:hover .dropic{background:var(--bg)}
+.dropic svg{width:22px;height:22px}
+.orpaste{margin-top:16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.orpaste .f{width:100%}
+.linkbtn{border:0;background:none;padding:0;color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px;font-size:14px}
+.imphelp h3{margin:0 0 10px}
+.imphelp ol{margin:0 0 16px;padding-left:20px;font-size:14px;color:var(--mute);display:flex;flex-direction:column;gap:6px}
+.imphelp .btn svg,.topacts .btn svg{width:18px;height:18px}
+.imperr{color:var(--red);font-size:14px;font-weight:600;margin:12px 0 0}
+
+/* import: check the list */
+.impcols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.impcols .f,.impsend .f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--mute)}
+.impmid{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0 12px}
+.impsum{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:15px}
+.imptbl{padding:6px 14px}
+.imptbl .gtable td{padding:9px 8px;vertical-align:middle}
+.imptbl .ck{width:28px}
+.imptbl input[type=checkbox]{width:18px;height:18px;accent-color:var(--ink)}
+.imptbl tr.bad td{background:color-mix(in srgb,var(--red) 5%,transparent)}
+.imptbl tr.off td:not(.ck){opacity:.45}
+.imptbl tr:last-child td{border-bottom:0}
+.imptbl .fixd{font-size:12px;color:var(--mute)}
+.impin{border:1.5px solid var(--red);background:var(--bg);color:var(--ink);border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;width:100%;min-width:140px}
+.impin:focus{border-color:var(--ink);outline:0}
+.impsend{position:sticky;bottom:12px;margin-top:16px;display:grid;grid-template-columns:minmax(0,1.1fr) auto minmax(0,1.3fr) auto;gap:14px;align-items:end;box-shadow:0 10px 30px #0c10331a}
+.impsend .seg{align-self:flex-start}
+.impsend .go{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.impsend .go small{font-size:12px;max-width:240px;text-align:right}
+.impsend .go .imperr{margin:0}
+@media(max-width:900px){
+  .impgrid{grid-template-columns:minmax(0,1fr)}
+  .impcols{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .impsend{grid-template-columns:minmax(0,1fr);position:static}
+  .impsend .go{align-items:stretch}.impsend .go small{text-align:left;max-width:none}
+  .invways{grid-template-columns:minmax(0,1fr)}
+  .invtbl .acts{flex-direction:column;align-items:flex-end}
+}
+.invtbl .pill,.imptbl .pill{vertical-align:middle}
+.invtbl .chip{background:var(--bg)}.invtbl .chip.danger{background:var(--red)}
+.imptbl tr.skip td:not(.ck){color:var(--mute)}.imptbl tr.skip b{color:var(--mute)}
+.back[data-a="impclose"]{display:block;text-align:left}
+.drop{background:var(--bg);border-color:color-mix(in srgb,var(--mute) 45%,transparent)}
+.drop:hover,.drop.over{background:var(--bg)}.dropic{background:var(--panel)}
+/* phones: each row becomes a small card */
+@media(max-width:700px){
+  .invtbl,.imptbl{padding:4px 12px}
+  .invtbl thead,.imptbl thead{display:none}
+  .invtbl table,.invtbl tbody,.imptbl table,.imptbl tbody{display:block}
+  .invtbl tr{display:grid;grid-template-columns:auto auto 1fr;gap:8px 14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+  .invtbl tr:last-child{border-bottom:0}
+  .invtbl td{display:block;padding:0;border:0}
+  .invtbl td:first-child{grid-column:1/-1}
+  .invtbl td.dr{display:block!important}
+  .invtbl td.pl{display:none}
+  .invtbl td[data-l]::before,.imptbl td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--mute);font-weight:600;margin-bottom:3px}
+  .invtbl td.r{grid-column:1/-1}.invtbl .acts{flex-direction:row;justify-content:flex-start}
+  .imptbl tr{display:grid;grid-template-columns:28px 1fr 1fr;gap:6px 10px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+  .imptbl tr:last-child{border-bottom:0}
+  .imptbl tr.bad,.imptbl tr.skip{padding-left:0}
+  .imptbl td{display:block;padding:0!important;border:0;background:none!important;min-width:0;overflow-wrap:anywhere}
+  .imptbl td.rn{display:none}
+  .imptbl td.ck{grid-row:1/4}
+  .imptbl td:nth-child(3){grid-column:2/-1;font-size:16px}
+  .imptbl td.stt{grid-column:2/-1}
+  .imptbl tr.bad{box-shadow:inset 3px 0 0 var(--red)}
+  .impin{min-width:0}
+}

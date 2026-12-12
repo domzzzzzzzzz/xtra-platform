@@ -757,4 +757,26 @@ describe('corporate events: invitation only, free seating and assigned seats', (
     expect(pass.body).toMatchObject({ type: 'ticket', zoneKind: 'seated', seat: null, ticketType: 'Hall' });
     expect(pass.body.map.zoneId).toBe(hall.id);
   });
+
+  it('an imported list skips people already invited, and shows where each invitation got to', async () => {
+    // Free a place in the Hall: P1 can't come.
+    const p1 = (await api.get(`${v()}/events/${eventId}/invites`)).body.find((x: any) => x.email === 'p1@bank.eg');
+    expect((await api.del(`${v()}/events/${eventId}/invites/${p1.id}`)).body.cancelled).toBe(true);
+    const before = (await api.get(`${v()}/events/${eventId}/invites`)).body.length;
+    // A was invited above by email, B by WhatsApp (written another way here).
+    const r = await api.post(`${v()}/events/${eventId}/invites/bulk`, { zoneId: hall.id, skipInvited: true, people: [{ firstName: 'A again', email: 'A@bank.eg' }, { firstName: 'B again', phone: '+201011111111' }, { firstName: 'New', email: 'new@bank.eg' }] });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ invited: 1, skipped: 2 });
+    const list = (await api.get(`${v()}/events/${eventId}/invites`)).body;
+    expect(list.length).toBe(before + 1);
+    const neu = list.find((x: any) => x.email === 'new@bank.eg');
+    expect(neu.delivery.email.status).toBe('logged');
+    expect(neu.delivery.whatsapp).toBeUndefined();
+    // The email failed: "send again to failed" sends that one again, by email only.
+    await db.update(schema.messages).set({ status: 'failed' }).where(eq(schema.messages.ref, `order:${neu.id}`));
+    expect((await api.post(`${v()}/events/${eventId}/invites/resend-failed`)).body.resent).toBe(1);
+    const again = (await api.get(`${v()}/events/${eventId}/invites`)).body.find((x: any) => x.id === neu.id);
+    expect(again.delivery.email.status).toBe('logged');
+    expect(again.delivery.whatsapp).toBeUndefined();
+  });
 });

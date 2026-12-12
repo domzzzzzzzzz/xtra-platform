@@ -18,6 +18,14 @@ import { notifyWaitlist } from './waitlist.js';
 import { eventChanged } from './guest-messages.js';
 import { notifyGuest } from '../integrations/notify.js';
 
+/** One line of outgoing invitation messages: jobs run one after another, so a long list never floods WhatsApp or the mail server. */
+let sendLine: Promise<unknown> = Promise.resolve();
+function sendInOrder(jobs: (() => Promise<unknown>)[]) {
+  const run = sendLine.then(async () => { for (const j of jobs) await j().catch((err) => console.error('invite send failed', err)); });
+  sendLine = run.catch(() => {});
+  return run;
+}
+
 type P = { venueId: string };
 type PE = P & { eventId: string };
 
@@ -302,13 +310,21 @@ export default async function ticketing(app: FastifyInstance) {
     const tix = ids.length ? await db.select({ orderId: schema.tickets.orderId, first: schema.tickets.firstName, last: schema.tickets.lastName, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label, inAt: schema.tickets.checkedInAt, contact: sql<boolean>`(${schema.tickets.phone} is not null or ${schema.tickets.email} is not null)` })
       .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
       .where(inArray(schema.tickets.orderId, ids)) : [];
+    // Where each invitation got to: the newest WhatsApp and email for its order.
+    const msgs = ids.length ? await db.select({ ref: schema.messages.ref, channel: schema.messages.channel, status: schema.messages.status, error: schema.messages.error, at: schema.messages.createdAt })
+      .from(schema.messages).where(inArray(schema.messages.ref, ids.map((x) => `order:${x}`))).orderBy(desc(schema.messages.createdAt)) : [];
+    const deliveryOf = (oid: string) => {
+      const out: Record<string, { status: string; error: string | null; at: Date }> = {};
+      for (const m of msgs) if (m.ref === `order:${oid}` && !out[m.channel]) out[m.channel] = { status: m.status, error: m.error, at: m.at };
+      return out;
+    };
     return rows.map(({ o, by }) => {
       // The invited guest first (the ticket with their phone or email), then their +1s.
       const mine = tix.filter((t) => t.orderId === o.id).sort((a, b) => Number(b.contact) - Number(a.contact));
       return {
         id: o.id, code: o.code, status: o.status === 'paid' ? 'active' : 'cancelled', name: mine[0] ? `${mine[0].first} ${mine[0].last}`.trim() : '',
         phone: o.buyerPhone, email: o.buyerEmail, note: o.note, tickets: mine.length, checkedIn: mine.filter((t) => t.inAt).length,
-        type: mine[0] ? placeOf(mine[0].kind, mine[0].zone, mine[0].seat) : '', invitedBy: by, createdAt: o.createdAt,
+        type: mine[0] ? placeOf(mine[0].kind, mine[0].zone, mine[0].seat) : '', invitedBy: by, createdAt: o.createdAt, delivery: deliveryOf(o.id),
       };
     });
   });
@@ -377,19 +393,31 @@ export default async function ticketing(app: FastifyInstance) {
     const e = await loadEvent(req.params.venueId, req.params.eventId);
     const b = parse(z.object({
       zoneId: z.string().uuid(),
-      people: z.array(z.object({ firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().max(60).default(''), phone: z.string().min(8).max(20).optional(), email: z.string().email().optional() })).min(1).max(500),
+      people: z.array(z.object({ firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().max(60).default(''), phone: z.string().min(8).max(20).optional(), email: z.string().email().optional() })).min(1).max(1000),
       channels: z.array(z.enum(['whatsapp', 'email'])).min(1).default(['whatsapp', 'email']),
       note: z.string().trim().max(300).optional(),
+      /** Leave out people who already have an invitation to this event (same number or email). */
+      skipInvited: z.boolean().default(false),
     }), req.body);
     // Each person goes by the channels they have.
     if (b.people.some((p) => !p.phone && !p.email)) throw badRequest('Every person needs a WhatsApp number or an email', 'contact_needed');
     if (e.startsAt.getTime() + 6 * 3600_000 < Date.now()) throw badRequest('This event is over', 'sales_closed');
+    let skipped = 0;
     const made = await db.transaction(async (tx) => {
       await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, e.id)).for('update');
       await expireHolds(tx, e.id);
       const av = await availability(tx, e.id);
       const zone = av.zones.find((x) => x.id === b.zoneId);
       if (!zone || zone.kind === 'decor') throw badRequest('Unknown ticket type');
+      if (b.skipInvited) {
+        const had = await tx.select({ phone: schema.ticketOrders.buyerPhone, email: schema.ticketOrders.buyerEmail }).from(schema.ticketOrders)
+          .where(and(eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.kind, 'invite'), eq(schema.ticketOrders.status, 'paid')));
+        const phones = new Set(had.map((h) => h.phone && normalizePhone(h.phone)).filter(Boolean)), mails = new Set(had.map((h) => h.email?.toLowerCase()).filter(Boolean));
+        const keep = b.people.filter((p) => !(p.phone && phones.has(normalizePhone(p.phone))) && !(p.email && mails.has(p.email.toLowerCase())));
+        skipped = b.people.length - keep.length;
+        b.people = keep;
+        if (!keep.length) return [];
+      }
       let free: string[] = [];
       if (!byCount(zone)) {
         const order = (l: string) => { const [r, n] = l.split('-'); return [r.length, r, Number(n) || 0] as const; };
@@ -405,9 +433,11 @@ export default async function ticketing(app: FastifyInstance) {
       }
       return out;
     });
-    for (const m of made) await sendTickets(m.order, { channels: m.channels });
+    // A long list takes minutes to send, so it goes out after the answer. The Invites screen shows each one arrive.
+    const job = sendInOrder(made.map((m) => () => sendTickets(m.order, { channels: m.channels })));
+    if (made.length <= 20) await job;
     reply.code(201);
-    return { invited: made.length, places: made.map((m) => m.place) };
+    return { invited: made.length, skipped, places: made.map((m) => m.place), sending: made.length > 20 };
   });
 
   /* Send the invitation again (same QR codes). */
@@ -416,8 +446,32 @@ export default async function ticketing(app: FastifyInstance) {
     const e = await loadEvent(req.params.venueId, req.params.eventId);
     const [o] = await db.select().from(schema.ticketOrders).where(and(eq(schema.ticketOrders.id, parse(z.string().uuid(), req.params.orderId)), eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.kind, 'invite')));
     if (!o || o.status !== 'paid') throw notFound('Invitation not found');
-    await sendTickets(o);
+    const b = parse(z.object({ channels: z.array(z.enum(['whatsapp', 'email'])).min(1).optional() }), req.body ?? {});
+    // Same channels as the first time, unless staff pick others.
+    const used = await db.selectDistinct({ c: schema.messages.channel }).from(schema.messages).where(eq(schema.messages.ref, `order:${o.id}`));
+    const channels = b.channels ?? (used.length ? used.map((u) => u.c) : undefined);
+    await sendTickets(o, { channels });
     return { sent: true };
+  });
+
+  /* Send again every invitation whose last WhatsApp or email failed, on that channel only. */
+  app.post<{ Params: PE }>('/venues/:venueId/events/:eventId/invites/resend-failed', async (req) => {
+    await venueAccess(req, req.params.venueId, MANAGERS);
+    const e = await loadEvent(req.params.venueId, req.params.eventId);
+    const orders = await db.select().from(schema.ticketOrders).where(and(eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.kind, 'invite'), eq(schema.ticketOrders.status, 'paid')));
+    if (!orders.length) return { resent: 0 };
+    const msgs = await db.select({ ref: schema.messages.ref, channel: schema.messages.channel, status: schema.messages.status }).from(schema.messages)
+      .where(inArray(schema.messages.ref, orders.map((o) => `order:${o.id}`))).orderBy(desc(schema.messages.createdAt));
+    const jobs: (() => Promise<unknown>)[] = [];
+    for (const o of orders) {
+      const last = new Map<string, string>();
+      for (const m of msgs) if (m.ref === `order:${o.id}` && !last.has(m.channel)) last.set(m.channel, m.status);
+      const failed = [...last].filter(([, st]) => st === 'failed').map(([c]) => c as 'whatsapp' | 'email');
+      if (failed.length) jobs.push(() => sendTickets(o, { channels: failed }));
+    }
+    const job = sendInOrder(jobs);
+    if (jobs.length <= 20) await job;
+    return { resent: jobs.length };
   });
 
   /* Cancel an invitation: its QR codes stop working at the door. */
