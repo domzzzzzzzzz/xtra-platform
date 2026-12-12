@@ -12,15 +12,19 @@ import { badRequest, notFound } from '../lib/errors.js';
 
 const MAX_BYTES = 3 * 1024 * 1024;
 const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+/** Invitation videos: WhatsApp takes MP4 up to 16 MB. */
+const VIDEO_MAX = 16 * 1024 * 1024;
 
 export default async function media(app: FastifyInstance) {
-  app.post<{ Params: { venueId: string } }>('/venues/:venueId/media', { bodyLimit: 6 * 1024 * 1024 }, async (req, reply) => {
+  app.post<{ Params: { venueId: string } }>('/venues/:venueId/media', { bodyLimit: 23 * 1024 * 1024 }, async (req, reply) => {
     await venueAccess(req, req.params.venueId, []);
     const { data } = parse(z.object({ data: z.string() }), req.body);
-    const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(data);
-    if (!m || !TYPES.includes(m[1])) throw badRequest('Upload a JPG, PNG or WebP image');
+    const m = /^data:((?:image|video)\/[a-z0-9]+);base64,(.+)$/.exec(data);
+    const video = m?.[1] === 'video/mp4';
+    if (!m || (!TYPES.includes(m[1]) && !video)) throw badRequest('Upload a JPG, PNG or WebP image, or an MP4 video');
     const bytes = Buffer.from(m[2], 'base64');
-    if (bytes.length > MAX_BYTES) throw badRequest('Image is too big (3 MB max)');
+    if (video && bytes.length > VIDEO_MAX) throw badRequest('Video is too big. WhatsApp takes up to 16 MB.');
+    if (!video && bytes.length > MAX_BYTES) throw badRequest('Image is too big (3 MB max)');
     const [row] = await db.insert(schema.media).values({ venueId: req.params.venueId, mime: m[1], bytes }).returning({ id: schema.media.id });
     return reply.code(201).send({ url: `/media/${row.id}` });
   });
@@ -31,7 +35,17 @@ export async function mediaFiles(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/media/:id', async (req, reply) => {
     const [row] = await db.select({ mime: schema.media.mime, bytes: schema.media.bytes }).from(schema.media).where(eq(schema.media.id, req.params.id));
     if (!row) throw notFound('Image not found');
-    return reply.header('Cache-Control', 'public, max-age=31536000, immutable').type(row.mime).send(row.bytes);
+    reply.header('Cache-Control', 'public, max-age=31536000, immutable').header('Accept-Ranges', 'bytes').type(row.mime);
+    // Phones (Safari above all) play a video only when asked parts of it are answered.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      const size = row.bytes.length;
+      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+      if (start >= size || start > end) return reply.code(416).header('Content-Range', `bytes */${size}`).send();
+      return reply.code(206).header('Content-Range', `bytes ${start}-${end}/${size}`).send(row.bytes.subarray(start, end + 1));
+    }
+    return reply.send(row.bytes);
   });
 }
 

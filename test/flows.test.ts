@@ -779,4 +779,38 @@ describe('corporate events: invitation only, free seating and assigned seats', (
     expect(again.delivery.email.status).toBe('logged');
     expect(again.delivery.whatsapp).toBeUndefined();
   });
+
+  it('an invitation can carry a picture and a message; QR pictures go only on events that allow them', async () => {
+    const { config } = await import('../src/config.js');
+    const tpl = config.whatsapp.newTemplates;
+    tpl.push('xtra_invite_image', 'xtra_ticket_qr');
+    try {
+      await db.update(schema.tickets).set({ checkedInAt: null }).where(eq(schema.tickets.eventId, eventId));
+      const p2 = (await api.get(`${v()}/events/${eventId}/invites`)).body.find((x: any) => x.email === 'p2@bank.eg');
+      await api.del(`${v()}/events/${eventId}/invites/${p2.id}`);
+      const media = { kind: 'image', url: '/media/00000000-0000-4000-8000-000000000001' };
+      const r = await api.post(`${v()}/events/${eventId}/invites`, { zoneId: hall.id, firstName: 'Rana', phone: '01012345678', email: 'rana@bank.eg', note: 'Dress code: all white.\nSee you there', media });
+      expect(r.status).toBe(201);
+      const sent = await db.select().from(schema.messages).where(eq(schema.messages.ref, `order:${r.body.id}`));
+      const wa = sent.filter((m) => m.channel === 'whatsapp');
+      // Locked event (link): the picture invite, no QR picture.
+      expect(wa.map((m) => m.payload?.whatsappTemplate?.name)).toEqual(['xtra_invite_image']);
+      expect(wa[0].payload?.whatsappTemplate?.headerMedia?.link).toBe(media.url);
+      const mail = sent.find((m) => m.channel === 'email')!;
+      expect(mail.payload?.html).toContain('/media/00000000-0000-4000-8000-000000000001');
+      expect(mail.payload?.html).toContain('Dress code: all white.');
+      const [t] = await db.select().from(schema.tickets).where(eq(schema.tickets.orderId, r.body.id));
+      expect((await api.get(`/api/public/qr/${t.linkToken}.png`)).status).toBe(404);
+      // QR in the chat: the QR picture follows, and its link answers with a PNG.
+      await api.patch(`${v()}/events/${eventId}`, { qrDelivery: 'both' });
+      await api.post(`${v()}/events/${eventId}/invites/${r.body.id}/resend`);
+      const again = await db.select().from(schema.messages).where(eq(schema.messages.ref, `order:${r.body.id}`));
+      expect(again.filter((m) => m.channel === 'whatsapp').map((m) => m.payload?.whatsappTemplate?.name)).toEqual(expect.arrayContaining(['xtra_invite_image', 'xtra_ticket_qr']));
+      const png = await app.inject({ method: 'GET', url: `/api/public/qr/${t.linkToken}.png` });
+      expect(png.statusCode).toBe(200);
+      expect(png.headers['content-type']).toBe('image/png');
+    } finally {
+      tpl.splice(tpl.indexOf('xtra_invite_image'), 2);
+    }
+  });
 });

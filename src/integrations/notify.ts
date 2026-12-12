@@ -17,7 +17,14 @@ import { renderEmail, renderText, type EmailDoc } from './email-html.js';
  * venue name), `params` the body, and `button` the {{1}} at the end of the
  * URL button (the path after the app URL, e.g. "b/AB12CD").
  */
-export type WaTemplate = { name: string; params: string[]; button?: string; header?: string; language?: string };
+export type WaTemplate = {
+  name: string; params: string[]; button?: string; header?: string; language?: string;
+  /** For a template whose header is a picture or a video: a public https link to it. */
+  headerMedia?: { type: 'image' | 'video'; link: string };
+};
+
+/** A full public link for an uploaded /media/:id (WhatsApp and email fetch it from us). */
+export const publicUrl = (u: string) => (/^https?:\/\//.test(u) ? u : `${config.publicAppUrl}${u.startsWith('/') ? '' : '/'}${u}`);
 
 export type Outgoing = {
   channel: 'whatsapp' | 'email';
@@ -51,9 +58,10 @@ const waNumber = (to: string) => normalizePhone(to).slice(1);
 
 function templatePayload(t: WaTemplate) {
   const lang = { code: t.language ?? config.whatsapp.language };
-  const text = (v: string) => ({ type: 'text', text: v.trim() || '-' });
+  const text = (v: string) => ({ type: 'text', text: v.replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim() || '-' });
   const components = [
-    ...(t.header != null ? [{ type: 'header', parameters: [text(t.header)] }] : []),
+    ...(t.headerMedia ? [{ type: 'header', parameters: [{ type: t.headerMedia.type, [t.headerMedia.type]: { link: publicUrl(t.headerMedia.link) } }] }]
+      : t.header != null ? [{ type: 'header', parameters: [text(t.header)] }] : []),
     ...(t.params.length ? [{ type: 'body', parameters: t.params.map(text) }] : []),
     ...(t.button != null ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: t.button }] }] : []),
   ];

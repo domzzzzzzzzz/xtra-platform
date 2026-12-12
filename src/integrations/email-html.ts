@@ -39,6 +39,10 @@ export type EmailDoc = {
   /** How many of the first receipt lines are items (shown in ink); the rest are totals (shown grey). */
   receiptItems?: number;
   note?: string;
+  /** A picture shown above the title, or a video (email can't play it: a link to watch it). */
+  media?: { kind: 'image' | 'video'; url: string };
+  /** The venue's own words, shown as they wrote them (line breaks kept). */
+  message?: string;
   /** Marketing emails carry an unsubscribe link. */
   unsubscribeUrl?: string;
 };
@@ -85,6 +89,10 @@ export function renderEmail(d: EmailDoc): string {
         <tr><td style="padding-top:10px;color:#6b7190;font-size:13px;line-height:1.6">${esc(PASS_HELP)}</td></tr>` : '';
   const directions = d.venue.mapUrl ? ` · <a href="${esc(d.venue.mapUrl)}" style="color:#6b7190">Directions</a>` : '';
   const app = config.publicAppUrl;
+  const mediaUrl = absolute(d.media?.url);
+  const media = !mediaUrl ? '' : d.media!.kind === 'image'
+    ? `<tr><td style="padding-bottom:22px"><img src="${esc(mediaUrl)}" alt="" width="504" style="display:block;width:100%;max-width:504px;height:auto;border:0;border-radius:10px"></td></tr>`
+    : `<tr><td style="padding-bottom:22px"><a href="${esc(mediaUrl)}" style="display:block;background:#12153f;border-radius:10px;padding:34px 20px;text-align:center;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none">&#9654;&nbsp; Watch the video</a></td></tr>`;
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -100,8 +108,10 @@ export function renderEmail(d: EmailDoc): string {
     </td></tr>
     <tr><td style="background:#ffffff;padding:30px 28px 26px;border-radius:0 0 14px 14px">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        ${media}
         <tr><td style="color:#12153f;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.4px;padding-bottom:10px">${esc(d.title)}</td></tr>
         ${d.intro ? `<tr><td style="color:#3b4163;font-size:15px;line-height:1.6;padding-bottom:16px">${esc(d.intro)}</td></tr>` : ''}
+        ${d.message ? `<tr><td style="padding-bottom:18px"><div style="border-left:3px solid ${color};padding:2px 0 2px 14px;color:#12153f;font-size:15px;line-height:1.6;white-space:pre-wrap">${esc(d.message)}</div></td></tr>` : ''}
         ${rows ? `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table></td></tr>` : ''}
         ${receipt ? `<tr><td style="padding-top:18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f8fb;border-radius:12px"><tr><td style="padding:18px 20px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${receiptTop}${receipt}</table></td></tr></table></td></tr>` : ''}
         ${d.button ? `<tr><td style="padding-top:24px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:${color};border-radius:10px">

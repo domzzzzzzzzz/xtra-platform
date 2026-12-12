@@ -47,6 +47,8 @@ const eventBody = z.object({
   allowTransfer: z.boolean().default(true),
   /** Checkout offers "Send each ticket to its guest". */
   sendEach: z.boolean().default(true),
+  /** link (locked, opens after login), qr (QR picture in the chat) or both. */
+  qrDelivery: z.enum(['link', 'qr', 'both']).default('link'),
   /** Guests send a request with their details first; staff approve before they can pay. */
   approval: z.boolean().default(false),
   /** The organiser's own questions for buyers (age, Instagram, anything). */
@@ -286,6 +288,11 @@ export default async function ticketing(app: FastifyInstance) {
   });
 
   /* ---------- invitations: free tickets sent by staff */
+  /** A picture or a video that goes with the invitation (WhatsApp header, top of the email). */
+  const inviteMedia = z.object({
+    kind: z.enum(['image', 'video']),
+    url: z.string().max(500).refine((s) => /^https:\/\//.test(s) || /^\/media\/[0-9a-f-]{36}$/.test(s), 'Not a picture or video link'),
+  });
   const inviteBody = z.object({
     zoneId: z.string().uuid(),
     /** For a table or seated zone: which table/seat. */
@@ -296,7 +303,8 @@ export default async function ticketing(app: FastifyInstance) {
     phone: z.string().min(8).max(20).optional(),
     email: z.string().email().optional(),
     channels: z.array(z.enum(['whatsapp', 'email'])).min(1).default(['whatsapp', 'email']),
-    note: z.string().trim().max(300).optional(),
+    note: z.string().trim().max(1000).optional(),
+    media: inviteMedia.optional(),
   });
 
   app.get<{ Params: PE }>('/venues/:venueId/events/:eventId/invites', async (req) => {
@@ -323,7 +331,7 @@ export default async function ticketing(app: FastifyInstance) {
       const mine = tix.filter((t) => t.orderId === o.id).sort((a, b) => Number(b.contact) - Number(a.contact));
       return {
         id: o.id, code: o.code, status: o.status === 'paid' ? 'active' : 'cancelled', name: mine[0] ? `${mine[0].first} ${mine[0].last}`.trim() : '',
-        phone: o.buyerPhone, email: o.buyerEmail, note: o.note, tickets: mine.length, checkedIn: mine.filter((t) => t.inAt).length,
+        phone: o.buyerPhone, email: o.buyerEmail, note: o.note, media: o.inviteMedia ? { kind: o.inviteMediaKind, url: o.inviteMedia } : null, tickets: mine.length, checkedIn: mine.filter((t) => t.inAt).length,
         type: mine[0] ? placeOf(mine[0].kind, mine[0].zone, mine[0].seat) : '', invitedBy: by, createdAt: o.createdAt, delivery: deliveryOf(o.id),
       };
     });
@@ -351,7 +359,7 @@ export default async function ticketing(app: FastifyInstance) {
     const now = new Date();
     const [o] = await tx.insert(schema.ticketOrders).values({
       code: shortCode(), venueId: e.venueId, eventId: e.id, guestId: guest?.id ?? null, status: 'paid', paidAt: now, holdExpiresAt: now,
-      kind: 'invite', invitedBy: by, note: b.note || null, buyerEmail: b.email ?? null, buyerPhone: guest?.phone ?? null,
+      kind: 'invite', invitedBy: by, note: b.note || null, inviteMedia: b.media?.url ?? null, inviteMediaKind: b.media?.kind ?? null, buyerEmail: b.email ?? null, buyerPhone: guest?.phone ?? null,
     }).returning();
     await tx.insert(schema.ticketOrderLines).values({ orderId: o.id, zoneId: zone.id, seatId: seat?.id ?? null, qty: seat ? 1 : b.qty, unitPrice: 0 });
     await tx.insert(schema.tickets).values(Array.from({ length: count }, (_, i) => ({
@@ -395,7 +403,8 @@ export default async function ticketing(app: FastifyInstance) {
       zoneId: z.string().uuid(),
       people: z.array(z.object({ firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().max(60).default(''), phone: z.string().min(8).max(20).optional(), email: z.string().email().optional() })).min(1).max(1000),
       channels: z.array(z.enum(['whatsapp', 'email'])).min(1).default(['whatsapp', 'email']),
-      note: z.string().trim().max(300).optional(),
+      note: z.string().trim().max(1000).optional(),
+      media: inviteMedia.optional(),
       /** Leave out people who already have an invitation to this event (same number or email). */
       skipInvited: z.boolean().default(false),
     }), req.body);
@@ -428,7 +437,7 @@ export default async function ticketing(app: FastifyInstance) {
       const out = [];
       for (const [i, p] of b.people.entries()) {
         const channels = b.channels.filter((c) => (c === 'whatsapp' ? p.phone : p.email));
-        const r = await inviteOne(tx, e, user.sub, { ...p, zoneId: zone.id, seatId: free[i], qty: 1, channels: channels.length ? channels : [p.phone ? 'whatsapp' : 'email'], note: b.note });
+        const r = await inviteOne(tx, e, user.sub, { ...p, zoneId: zone.id, seatId: free[i], qty: 1, channels: channels.length ? channels : [p.phone ? 'whatsapp' : 'email'], note: b.note, media: b.media });
         out.push({ ...r, channels: channels.length ? channels : [p.phone ? 'whatsapp' : 'email'] as ('whatsapp' | 'email')[] });
       }
       return out;

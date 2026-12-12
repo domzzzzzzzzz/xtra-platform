@@ -15,6 +15,7 @@ import { appleImages, livePass, loadPass } from './passes.js';
 const passLink = (link?: string | null) => (link ? `${config.publicAppUrl}/p/${link}` : null);
 const movedView = (v: Record<string, unknown>) => ({ type: 'ticket', transferred: true, transferredTo: v.transferredTo, name: v.name, event: v.event, venue: v.venue, startsAt: v.startsAt, ticketType: v.ticketType });
 import { config } from '../config.js';
+import { qrPng } from '../integrations/qr.js';
 import { acceptReservation, bookingInput, createBooking, statusUrl } from './reservations.js';
 import { startPayment } from './payments.js';
 import { tierFor } from './guests-service.js';
@@ -27,6 +28,20 @@ async function venueBySlug(slug: string, feature?: string) {
 }
 
 export default async function publicRoutes(app: FastifyInstance) {
+  /**
+   * A ticket's QR as a picture, for events that send the QR in WhatsApp (qr or both).
+   * Asked by the ticket's link token, never the door token; locked events answer 404.
+   */
+  app.get<{ Params: { token: string } }>('/public/qr/:token.png', async (req, reply) => {
+    const token = parse(z.string().min(8).max(64), req.params.token);
+    const [t] = await db.select({ qr: schema.tickets.qrToken }).from(schema.tickets)
+      .innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
+      .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId))
+      .where(and(eq(schema.tickets.linkToken, token), eq(schema.ticketOrders.status, 'paid'), ne(schema.events.qrDelivery, 'link')));
+    if (!t) throw notFound('QR not found');
+    return reply.header('Cache-Control', 'private, max-age=3600').type('image/png').send(await qrPng(t.qr));
+  });
+
   /* The venue's white-label booking page. */
   app.get<{ Params: { slug: string } }>('/public/venues/:slug', async (req) => {
     const v = await venueBySlug(req.params.slug, 'reservations');
