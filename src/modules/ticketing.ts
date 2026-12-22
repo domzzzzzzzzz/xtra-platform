@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, schema, type Conn } from '../db/index.js';
 import { parse, venueAccess, MANAGERS } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { ENTRY } from '../lib/nfc.js';
 import { normalizePhone, promoCode, qrToken, shortCode, slugify } from '../lib/codes.js';
 import { maskPhone, samePhone } from './pass-access.js';
 import { config } from '../config.js';
@@ -49,6 +50,8 @@ const eventBody = z.object({
   sendEach: z.boolean().default(true),
   /** link (locked, opens after login), qr (QR picture in the chat) or both. */
   qrDelivery: z.enum(['link', 'qr', 'both']).default('link'),
+  /** How guests get in: scan the QR, tap NFC only, or both. */
+  entry: z.enum(ENTRY).default('qr'),
   /** Guests send a request with their details first; staff approve before they can pay. */
   approval: z.boolean().default(false),
   /** The organiser's own questions for buyers (age, Instagram, anything). */
@@ -178,7 +181,7 @@ export default async function ticketing(app: FastifyInstance) {
     if (endsAt && endsAt <= startsAt) throw badRequest('The end time must be after the start', 'bad_times');
     const [e] = await db.update(schema.events).set(b).where(eq(schema.events.id, req.params.eventId)).returning();
     // New name, time, poster or colour: update the tickets already in wallets.
-    if (['title', 'startsAt', 'endsAt', 'posterUrl', 'color', 'status'].some((k) => k in b)) walletChanged(passTokens.event(e.id));
+    if (['title', 'startsAt', 'endsAt', 'posterUrl', 'color', 'status', 'entry'].some((k) => k in b)) walletChanged(passTokens.event(e.id));
     const moved = b.startsAt !== undefined && b.startsAt.getTime() !== before.startsAt.getTime();
     const told = moved && notifyHolders ? await tellHolders(e, before.startsAt) : 0;
     return { ...e, told };
@@ -614,7 +617,7 @@ export default async function ticketing(app: FastifyInstance) {
     const rates = await feeRatesFor(e.id);
     const priced = map.zones.filter((z) => z.kind !== 'decor');
     return {
-      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly, sendEach: e.sendEach, approval: e.approval, questions: e.questions },
+      event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly, sendEach: e.sendEach, entry: e.entry, approval: e.approval, questions: e.questions },
       venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, instagram: v.instagram, tiktok: v.tiktok, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null, timezone: v.timezone },
       priceFrom: priced.length ? Math.min(...priced.map((z) => z.price)) : 0,
       fees: rates,

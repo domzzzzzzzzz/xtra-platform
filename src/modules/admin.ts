@@ -5,7 +5,7 @@ import { eq, asc, desc } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { parse, staffUser, superAdmin } from '../lib/http.js';
 import { config } from '../config.js';
-import { appleWalletReady, googleWalletReady } from '../integrations/wallet.js';
+import { appleNfcReady, appleWalletReady, googleNfcReady, googleWalletReady } from '../integrations/wallet.js';
 import { paymobEnabled } from '../integrations/paymob.js';
 import { slugify } from '../lib/codes.js';
 import { conflict, notFound, badRequest } from '../lib/errors.js';
@@ -29,6 +29,7 @@ export default async function admin(app: FastifyInstance) {
       integrations: {
         paymob: paymobEnabled(), whatsapp: Boolean(config.whatsapp.token && config.whatsapp.phoneNumberId), email: emailReady(),
         googleWallet: googleWalletReady(), appleWallet: appleWalletReady(),
+        googleNfc: googleNfcReady(), appleNfc: appleNfcReady(),
       },
     };
   });

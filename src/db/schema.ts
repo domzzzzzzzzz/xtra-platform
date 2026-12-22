@@ -502,6 +502,8 @@ export const events = pgTable('events', {
    * qr = the QR as a picture in the chat, both = the link and the QR picture.
    */
   qrDelivery: text('qr_delivery').notNull().default('link'),
+  /** How guests get in: qr = scan the QR, nfc = tap only (phone wallet, card or wristband; no QR is shown), both. */
+  entry: text('entry').$type<'qr' | 'nfc' | 'both'>().notNull().default('qr'),
   /** Guests send a request first (their details and answers); staff approve it, then the guest pays. */
   approval: boolean('approval').notNull().default(false),
   /** Extra things the organiser asks every buyer, like age or Instagram. */
@@ -903,6 +905,20 @@ export const ticketTransfers = pgTable('ticket_transfers', {
   staffId: uuid('staff_id'),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('ticket_transfers_old_uq').on(t.oldToken), index('ticket_transfers_ticket_idx').on(t.ticketId)]);
+
+/**
+ * An NFC card or wristband given to one ticket. The chip's serial number is
+ * what the door reads. Per event, so the same wristbands can be used again.
+ */
+export const ticketTags = pgTable('ticket_tags', {
+  id: id(),
+  venueId: venueRef(),
+  eventId: uuid('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  ticketId: uuid('ticket_id').notNull().references(() => tickets.id, { onDelete: 'cascade' }),
+  uid: text('uid').notNull(),
+  linkedBy: uuid('linked_by'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('ticket_tags_uid_uq').on(t.eventId, t.uid), uniqueIndex('ticket_tags_ticket_uq').on(t.ticketId), index('ticket_tags_venue_idx').on(t.venueId, t.uid)]);
 
 /* ---------------------------------------------------------------- table waitlist */
 

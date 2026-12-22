@@ -74,6 +74,8 @@ async function moveTicket(r: Row, to: z.infer<typeof friend>, by: { kind: 'guest
       ...names, phone, email: to.email ?? null, birthDate: null, gender: null, qrToken: fresh, transfers: sql`${schema.tickets.transfers} + 1`,
     }).where(and(eq(schema.tickets.id, r.t.id), eq(schema.tickets.qrToken, r.t.qrToken), isNull(schema.tickets.checkedInAt))).returning();
     if (!u) throw conflict('This ticket just changed. Open it again.', 'ticket_changed');
+    // The card or wristband stays with the person who sent the ticket: it stops working too.
+    await tx.delete(schema.ticketTags).where(eq(schema.ticketTags.ticketId, r.t.id));
     await tx.insert(schema.ticketTransfers).values({
       venueId: r.v.id, ticketId: r.t.id, fromName, fromPhone: ownerPhone(r), toName: to.name, toPhone: phone, toEmail: to.email ?? null,
       oldToken: r.t.qrToken, by: by.kind, staffId: by.staffId ?? null,

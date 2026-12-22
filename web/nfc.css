@@ -1,0 +1,22 @@
+/* NFC entry: event setting, scan sheet, linking a card, the guest's tap ticket. */
+.nfci{width:28px;height:28px;flex:none}
+.entrybox{border:0;padding:14px 0 0;margin-top:14px;border-top:1px solid var(--line);align-items:flex-start;flex-wrap:wrap}
+.entrynote{flex-basis:100%;display:flex;gap:12px;background:var(--panel2);border-radius:14px;padding:14px;margin-top:4px;font-size:14px;line-height:1.45}
+.entrynote ul{margin:4px 0 0;padding:0 0 0 16px}
+.entrynote li+li{margin-top:2px}
+.entrynote p{margin:8px 0 0;font-weight:600}
+.nfcline{display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:15px;font-weight:600;line-height:1.35}
+.lkhead{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.lkhead .nfci{width:44px;height:44px}
+.lkhead h2{margin:0;font-size:24px}
+.lkhead p{margin:2px 0 0;color:var(--mute)}
+#lklist{max-height:46vh;overflow:auto;margin-top:8px}
+.lkrow{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.lkrow:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:8px}
+.lkrow b,.lkrow small{display:block}
+.lkrow small{color:var(--mute);font-size:13px;margin-top:2px}
+.lkrow i{font-style:normal;font-weight:700;font-size:14px;background:var(--panel2);border-radius:10px;padding:7px 12px}
+.ptap{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;background:#fff;color:#12153f;border-radius:16px;padding:24px 18px;margin-top:14px}
+.wpass .ptap .nfci{width:72px;height:72px}
+.wpass .ptap b{font-size:20px;font-stretch:115%}
+.wpass .ptap small{opacity:1;text-transform:none;letter-spacing:0;font-size:14px;line-height:1.4;color:#5b6280;max-width:30ch}
