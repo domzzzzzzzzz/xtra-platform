@@ -25,7 +25,7 @@ Create these in WhatsApp Manager → Message templates. For all of them:
 | `xtra_table_open` | Utility | Hi {{1}}, an update on your waitlist request: a table for {{3}} guests is now available on {{2}}. It is held for whoever completes the booking first. | Nour · Sat 5 Dec · 4 | Book table | book/lumen-rooftop?date=2026-12-05 |
 | `xtra_daily_report` | Utility | Your account summary for {{1}}: {{2}} came in, {{3}} guests were served and {{4}} tickets were sold. The full report is in your dashboard. | Sat 5 Dec · EGP 84,200 · 132 · 96 | | |
 | `xtra_ticket_approved` | Utility | Hi {{1}}, your ticket request for {{2}} on {{3}} has been approved. Please complete your payment to receive your tickets. | Nour · Warehouse Sessions · Sat 5 Dec, 10:00 pm | Pay now | e/<event id>?req=AB12CD34EF |
-| `xtra_ticket_declined` | Utility | Hi {{1}}, an update on your ticket request for {{2}}: it could not be approved this time. {{3}} | Nour · Warehouse Sessions · Nothing was charged. | | |
+| `xtra_ticket_declined` | Utility | Hi {{1}}, an update on your ticket request for {{2}}: it could not be approved this time. {{3}} Thank you for your interest. | Nour · Warehouse Sessions · Nothing was charged. | | |
 
 Guests get one message per moment, on both WhatsApp and email: request received, deposit to pay (only when there is one), confirmed with their pass, cancelled or declined, refunded, and a waitlist place opening. The bill receipt goes by email only. `xtra_booking_pass` carries the booker's confirmation too, and `xtra_booking_cancelled` covers declined requests ({{3}} holds the reason and what happens to the deposit).
 
@@ -43,10 +43,12 @@ These three have a **media header** instead of the venue-name text header. When 
 
 | Name | Category | Header | Body | Body samples | Button text | Button sample |
 |---|---|---|---|---|---|---|
-| `xtra_invite_image` | Utility | Image | Hi {{1}}, {{2}} has sent you an invitation to {{3}} on {{4}}. {{5}} Your ticket is ready, please show it at the door. | Nour · Lumen Rooftop · Sahel Closing Night · Mon 21 Dec, 9:00 pm · Dress code is all white. | Open ticket | t/abc123 |
+| `xtra_invite_image` | Utility | Image | Hi {{1}}, your ticket from {{2}} for {{3}} on {{4}} is confirmed. Note from the venue: {{5}} Open your ticket below and show it at the door. | Nour · Lumen Rooftop · Sahel Closing Night · Mon 21 Dec, 9:00 pm · Dress code is all white. | Open ticket | t/abc123 |
 | `xtra_invite_video` | Utility | Video | (same body as `xtra_invite_image`) | (same) | Open ticket | t/abc123 |
-| `xtra_ticket_qr` | Utility | Image | Hi {{1}}, this is your QR code for {{2}} on {{3}} ({{4}}). Please show it at the door when you arrive. | Nour · Sahel Closing Night · Mon 21 Dec, 9:00 pm · VIP | | |
+| `xtra_ticket_qr` | Utility | Image | Hi {{1}}, your ticket for {{2}} on {{3}} ({{4}}) is in the picture above. Please show it at the door when you arrive. | Nour · Sahel Closing Night · Mon 21 Dec, 9:00 pm · VIP | | |
 
+- Submitted 2026-12-22. The first texts were reworded because Meta's category check read "invitation" as marketing and "QR code" as a login code. The parameters did not change.
+- Header samples: a poster image for `xtra_invite_image`, a short MP4 for `xtra_invite_video`, a QR picture for `xtra_ticket_qr`.
 - `{{5}}` is the venue's own message from the Invites screen (line breaks become spaces; empty = "Your ticket is free.").
 - The invite button opens `t/<ticket>` for one ticket or `o/<order>` for several.
 - `xtra_ticket_qr` goes after the ticket message on events set to *QR in chat* or *Both* (Event → Tickets on WhatsApp). Its picture is `/api/public/qr/<link token>.png`, which answers only for those events.
