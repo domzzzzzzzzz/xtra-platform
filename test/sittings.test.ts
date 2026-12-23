@@ -169,4 +169,28 @@ describe('Each client opens only what they bought', () => {
     expect(perms).toEqual(expect.arrayContaining(['floor', 'bookings', 'door']));
     for (const p of ['orders', 'events']) expect(perms).not.toContain(p);
   });
+  it('reservations only: seating opens no bill, and staff free the table by hand', async () => {
+    const { o } = await screens(['reservations']);
+    const date = nightOf(), slotId = (await o.get(`${v()}/slots`)).body.find((s: any) => !s.name).id;
+    const make = () => o.post(`${v()}/reservations`, { date, slotId, tableId: t1, partySize: 2, booker: booker('Hana Sami'), depositMode: 'none' });
+    const a = await make();
+    expect(a.status).toBe(201);
+    const seated = (await o.post(`${v()}/reservations/${a.body.id}/seat`)).body;
+    expect(seated.tab).toBeNull();
+    expect(seated.reservation.seatedAt).toBeTruthy();
+    expect((await make()).body.error).toBe('table_taken');
+    expect((await o.post(`${v()}/reservations/${a.body.id}/complete`)).status).toBe(200);
+    expect((await make()).status).toBe(201);
+  });
+  it('invitations only: an invited guest is let in at the door once', async () => {
+    const { o } = await screens(['ticketing']);
+    const e = (await o.post(`${v()}/events`, { title: 'Company iftar', startsAt: new Date(Date.now() + 36e5).toISOString(), endsAt: new Date(Date.now() + 6 * 36e5).toISOString() })).body;
+    const map = await o.put(`${v()}/events/${e.id}/map`, { zones: [{ name: 'Guests', kind: 'standing', price: 0, capacity: 100, x: 0, y: 0, w: 10, h: 10 }] });
+    await o.patch(`${v()}/events/${e.id}`, { status: 'published' });
+    const zoneId = map.body.zones[0].id;
+    expect((await o.post(`${v()}/events/${e.id}/invites`, { zoneId, firstName: 'Tarek', lastName: 'Aly', phone: '01055555555', channels: ['whatsapp'] })).status).toBe(201);
+    const [t] = await db.select().from(schema.tickets);
+    expect((await o.post(`${v()}/checkin`, { token: t.qrToken })).body.ok).toBe(true);
+    expect((await o.post(`${v()}/checkin`, { token: t.qrToken })).body.ok).toBe(false);
+  });
 });

@@ -311,6 +311,8 @@ export const reservations = pgTable('reservations', {
   decidedBy: uuid('decided_by'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   arrivedAt: timestamp('arrived_at', { withTimezone: true }),
+  /** Only at venues without food and drinks: there an open bill can't say that the table is in use. */
+  seatedAt: timestamp('seated_at', { withTimezone: true }),
   qrToken: text('qr_token').notNull(),
   source: text('source').notNull().default('online'),
   createdAt: createdAt(),

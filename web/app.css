@@ -591,10 +591,7 @@ video.cam{width:100%;border-radius:16px;background:#05061a;aspect-ratio:1;object
 @media(max-width:600px){.imgbox{grid-template-columns:minmax(0,1fr)}}
 
 /* ---------- guest pages: phone first, wide layout on big screens ---------- */
-.glay:not(.gbook) .gside{display:none}
-.gbook{display:flex;flex-direction:column}
-.gbook .gside{display:contents}
-.gbook .gloc{order:3;padding-top:0}
+.glay .gside{display:none}
 .buycard{border:1.5px solid var(--line);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:10px;background:#fff}
 .buycard>small{font-size:13px;color:#5b6280;font-weight:600}
 .buycard>b{font-size:22px;font-weight:800;font-stretch:115%;letter-spacing:-.02em;line-height:1.1}
@@ -611,16 +608,10 @@ video.cam{width:100%;border-radius:16px;background:#05061a;aspect-ratio:1;object
   #guest .screen:has(.glay) .infobar{display:none}
   #guest .glay{display:grid;max-width:1180px;margin:0 auto;padding:24px 32px 56px;gap:40px;align-items:start;grid-template-columns:minmax(0,1fr) 360px}
   #guest .glay .gside{display:flex;flex-direction:column;gap:16px;position:sticky;top:24px}
-  #guest .glay:not(.gbook) .gmain>.poster{border-radius:24px;min-height:340px}
-  #guest .glay:not(.gbook) .gmain>.poster b{font-size:48px}
-  #guest .glay:not(.gbook) .gmain>.gbody{padding:24px 0 0}
-  #guest .glay:not(.gbook) .gmain>.gbody h2{font-size:30px!important}
-  #guest .gbook{grid-template-columns:400px minmax(0,1fr)}
-  #guest .gbook .gside{display:flex}
-  #guest .gbook .ghero{border-radius:24px;padding:28px}
-  #guest .gbook .gloc{padding:0;order:0}
-  #guest .gbook .gmain{max-width:640px;width:100%;border:1.5px solid var(--line);border-radius:24px;overflow:clip}
-  #guest .gbook .wnav{border-radius:0 0 24px 24px}
+  #guest .glay .gmain>.poster{border-radius:24px;min-height:340px}
+  #guest .glay .gmain>.poster b{font-size:48px}
+  #guest .glay .gmain>.gbody{padding:24px 0 0}
+  #guest .glay .gmain>.gbody h2{font-size:30px!important}
 }
 .sheet:not(.on){box-shadow:none}
 .setgrid{align-items:start}

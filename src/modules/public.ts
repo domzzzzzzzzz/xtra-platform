@@ -56,6 +56,8 @@ export default async function publicRoutes(app: FastifyInstance) {
       askNames: s.askNames ?? true,
       mapPick: s.mapPick ?? false,
       ...(await bookableNights(v)),
+      /** Requests are accepted on their own, with no review by the venue. */
+      instant: s.approval === 'auto',
       /** Full nights offer "Join the waitlist". */
       waitlist: s.tableWaitlist?.on === true,
       socials: s.socials ?? {},

@@ -295,6 +295,11 @@ export default async function reservations(app: FastifyInstance) {
       [r] = await db.update(schema.reservations).set({ tableId }).where(eq(schema.reservations.id, r.id)).returning();
       walletChanged(passTokens.reservation(r.id));
     }
+    // Without food and drinks there is no bill: the table is in use until staff free it ("complete").
+    if (!(await venueOf(r.venueId)).features.includes('ordering')) {
+      [r] = await db.update(schema.reservations).set({ seatedAt: r.seatedAt ?? new Date() }).where(eq(schema.reservations.id, r.id)).returning();
+      return { reservation: r, tab: null };
+    }
     const [open] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.reservationId, r.id), eq(schema.tabs.status, 'open')));
     const tab = open ?? await withMenus((await db.insert(schema.tabs).values({
       venueId: r.venueId, reservationId: r.id, tableId, guestId: r.guestId, partySize: r.partySize, openedBy: user.sub,

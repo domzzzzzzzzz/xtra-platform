@@ -100,18 +100,19 @@ const aheadSel=()=>{const v=RAWSET().bookAhead??7;return `<label class="f" style
 /* ---------- guest booking page: sittings and set menus ---------- */
 /** The sitting cards that replace the time list. `sl` is the night's slots from the API. */
 const isSit=sl=>!!sl?.[0]?.name;
-function gSits(sl,gp){return `<div class="gsits">${sl.map(s=>`<button class="${gp.slot===s.id?'on':''}" data-a="gpslot" data-v="${s.id}" ${s.full?'disabled':''} aria-pressed="${gp.slot===s.id}"><b>${esc(s.name)}</b><span class="num">${sitTime(s)}</span><small>${s.full?'Full':s.menus.length?`Menus from ${egp(P2E(Math.min(...s.menus.map(m=>m.price))))}`:s.minPerPerson?`Minimum ${egp(P2E(s.minPerPerson))} a guest`:'Order at the table'}</small></button>`).join('')}</div>`}
+function gSits(sl,gp){return `<div class="gsits">${sl.map(s=>{const few=!s.full&&s.placesLeft!=null&&s.placesLeft<gp.party,on=gp.slot===s.id;
+  return `<button class="${on?'on':''}" data-a="gpslot" data-v="${s.id}" ${s.full||few?'disabled':''} aria-pressed="${on}"><b>${esc(s.name)}</b><span class="num">${sitTime(s)}</span><small>${s.full?'Full':few?`${s.placesLeft} ${s.placesLeft===1?'place':'places'} left`:s.menus.length?`Menus from ${egp(P2E(Math.min(...s.menus.map(m=>m.price))))}`:s.minPerPerson?`Minimum ${egp(P2E(s.minPerPerson))} a guest`:'Order at the table'}</small></button>`}).join('')}</div>`}
 const gMenuN=gp=>Object.values(gp.menus||{}).reduce((s,n)=>s+n,0);
+const gPicked=(s,gp)=>(s?.menus||[]).filter(m=>gp.menus?.[m.id]).map(m=>({...m,qty:gp.menus[m.id]}));
 /** How many guests have each menu. Shown once a sitting with menus is picked. */
 function gMenus(s,gp){if(!s?.menus?.length)return '';const n=gMenuN(gp),left=gp.party-n;
-  return `<div><div class="lbl">${s.menuRequired?'Pick a menu for every guest':'Set menus'}</div><div class="gmenus">${s.menus.map(m=>{const q=gp.menus?.[m.id]||0;return `<div class="gmenu ${q?'on':''}"><div><b>${esc(m.name)}</b>${m.description?`<p>${esc(m.description)}</p>`:''}<span class="num">${egp(P2E(m.price))} a guest</span></div><div class="stepper"><button data-a="gpmenu" data-v="${m.id}:-1" aria-label="One less ${esc(m.name)}" ${q?'':'disabled'}>−</button><b class="num">${q}</b><button data-a="gpmenu" data-v="${m.id}:1" aria-label="One more ${esc(m.name)}" ${left>0?'':'disabled'}>+</button></div></div>`}).join('')}</div>
-  <p class="gmhint">${left>0?`${n} of ${gp.party} guests have a menu.${s.menuRequired?'':' The rest can order at the table.'}`:`All ${gp.party} guests have a menu.`} Service and VAT are added on the bill.</p></div>`}
+  return bkSec(s.menuRequired?'A menu for every guest':'Set menus',`<div class="gmenus">${s.menus.map(m=>{const q=gp.menus?.[m.id]||0;return `<div class="gmenu ${q?'on':''}"><div><b>${esc(m.name)}</b>${m.description?`<p>${esc(m.description)}</p>`:''}<span class="num">${egp(P2E(m.price))} a guest</span></div><div class="stepper"><button data-a="gpmenu" data-v="${m.id}:-1" aria-label="One less ${esc(m.name)}" ${q?'':'disabled'}>−</button><b class="num" aria-live="polite">${q}</b><button data-a="gpmenu" data-v="${m.id}:1" aria-label="One more ${esc(m.name)}" ${left>0?'':'disabled'}>+</button></div></div>`}).join('')}</div>
+  <p class="bk-hint">${left>0?`${n} of ${gp.party} guests have a menu.${s.menuRequired?'':' The rest can order at the table.'}`:gp.party===1?'You have your menu.':`All ${gp.party} guests have a menu.`}</p>`,{err:'menus'})}
 const gMenuErr=(s,gp)=>s?.menuRequired&&s.menus.length&&gMenuN(gp)<gp.party?'Pick a menu for every guest.':'';
-const gMenuBody=(s,gp)=>{const L=(s?.menus||[]).filter(m=>gp.menus?.[m.id]).map(m=>({id:m.id,qty:gp.menus[m.id]}));return L.length?{menus:L}:{}};
-const gMenuSum=(s,gp)=>{const L=(s?.menus||[]).filter(m=>gp.menus?.[m.id]);return L.length?`<div class="gcard"><div class="gch">Set menus</div>${L.map(m=>`<div class="sum" style="font-size:14px"><span>${gp.menus[m.id]} × ${esc(m.name)}</span><b class="num">${egp(P2E(m.price*gp.menus[m.id]))}</b></div>`).join('')}<div style="font-size:12px;color:#5b6280">Before service and VAT. You pay on the night.</div></div>`:''};
-/** Minimum and deposit for this booking: the sitting's own, or the area's. */
-const gMoney=(s,A,gp)=>({min:s?.minPerPerson!=null?P2E(s.minPerPerson)*gp.party:A.min,dep:s?.depositPerPerson!=null?P2E(s.depositPerPerson)*gp.party:A.dep});
-ACT.gpmenu=v=>{const [id,d]=v.split(':'),gp=S.gp;gp.menus=gp.menus||{};const q=Math.max(0,(gp.menus[id]||0)+ +d);if(+d>0&&gMenuN(gp)>=gp.party)return;gp.menus[id]=q;gp.err='';render()};
+const gMenuTxt=(s,gp)=>gPicked(s,gp).map(m=>`${m.qty} × ${m.name}`).join(', ');
+const gMenuBody=(s,gp)=>{const L=gPicked(s,gp).map(m=>({id:m.id,qty:m.qty}));return L.length?{menus:L}:{}};
+const gMenuCost=(s,gp)=>gPicked(s,gp).map((m,i,L)=>`<div><dt>${m.qty} × ${esc(m.name)}${i===L.length-1?'<small>On your bill that night, plus service and VAT</small>':''}</dt><dd class="num">${egp(P2E(m.price*m.qty))}</dd></div>`).join('');
+ACT.gpmenu=v=>{const [id,d]=v.split(':'),gp=S.gp;gp.menus=gp.menus||{};const q=Math.max(0,(gp.menus[id]||0)+ +d);if(+d>0&&gMenuN(gp)>=gp.party)return;gp.menus[id]=q;gpFix('menus');render()};
 /** Fewer guests, or another sitting: drop what no longer fits. */
 const gMenuTrim=gp=>{const s=pubSlot(gp.slot),ok=new Set((s?.menus||[]).map(m=>m.id));Object.keys(gp.menus||{}).forEach(k=>{if(!ok.has(k))delete gp.menus[k]});
   let over=gMenuN(gp)-gp.party;for(const k of Object.keys(gp.menus||{}).reverse()){const c=Math.min(over,gp.menus[k]);if(c>0){gp.menus[k]-=c;over-=c}}

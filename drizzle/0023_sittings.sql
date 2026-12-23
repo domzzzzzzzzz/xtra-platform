@@ -11,6 +11,7 @@ CREATE TABLE "set_menus" (
 --> statement-breakpoint
 ALTER TABLE "reservations" ADD COLUMN "sitting" text DEFAULT '' NOT NULL;--> statement-breakpoint
 ALTER TABLE "reservations" ADD COLUMN "menus" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "reservations" ADD COLUMN "seated_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "time_slots" ADD COLUMN "name" text DEFAULT '' NOT NULL;--> statement-breakpoint
 ALTER TABLE "time_slots" ADD COLUMN "from_date" date;--> statement-breakpoint
 ALTER TABLE "time_slots" ADD COLUMN "to_date" date;--> statement-breakpoint

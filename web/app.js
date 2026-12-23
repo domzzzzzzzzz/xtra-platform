@@ -75,7 +75,7 @@ const TABLES=()=>V().layout.filter(isT);
 function slots(){const c=CFG(),o=[];for(let m=c.first;m<=c.last;m+=c.step)o.push(m);return o}
 /* A waitlist message links to /book/venue?date=YYYY-MM-DD: open that night. */
 const urlDay=()=>{try{const d=new URLSearchParams(location.search).get('date');const i=d?pubDays().findIndex(x=>x[3]===d):-1;return i>0?i:0}catch(_){return 0}};
-const newGP=()=>({day:urlDay(),slot:null,party:4,area:null,step:'form',w:0,code:null,st:null,f:{name:'',phone:'',email:'',ig:'',gender:'',consent:true},others:[],err:'',busy:false});
+const newGP=()=>({day:urlDay(),slot:null,party:4,area:null,step:'form',w:0,code:null,st:null,f:{name:'',phone:'',email:'',ig:'',gender:'',note:'',consent:true},others:[],err:'',errs:{},busy:false});
 
 /* ---------- API ---------- */
 const store={get:k=>{try{return localStorage.getItem(k)}catch(_){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}}};
@@ -161,10 +161,10 @@ function msgsFor(r){const at=r.decidedAt?t12(new Date(r.decidedAt).getHours()*60
 
 function bookingFrom(r,tab,areas){const party=r.party||[];
   return {id:r.id,code:r.code,gid:r.guest.id,party:r.partySize,time:hm2min(r.slotLabel.split(' ')[0]||'21:00'),day:Math.max(0,dayIdx(r.date)),date:r.date,sit:r.sitting||'',sitId:r.sitting?r.slotId:null,menus:r.menus||[],
-    area:r.zoneId||areas[0]?.id,table:r.tableId,status:r.status==='arrived'&&tab?'seated':STATUS_IN[r.status]||r.status,src:SRC[r.source]||r.source,
+    area:r.zoneId||areas[0]?.id,table:r.tableId,status:r.status==='arrived'&&(tab||r.seatedAt)?'seated':STATUS_IN[r.status]||r.status,src:SRC[r.source]||r.source,
     dep:P2E(r.depositAmount),depPaid:!!r.depositPaidAt&&!r.depositRefundedAt,depRefunded:!!r.depositRefundedAt,depVia:r.depositPaidAt?'Paid':null,msgs:msgsFor(r),
     arrivedN:party.filter(p=>p.checkedInAt).length,others:party.filter(p=>!p.isBooker).map(p=>({name:p.name,phone:p.phone?fmtPhone(p.phone):'',email:p.email||'',ig:p.instagram||'',gender:cap(p.gender||'')})),
-    note:r.guestNote||'',tabId:tab?.id||null,seatedAt:tab?.createdAt||null,raw:r}}
+    note:r.guestNote||'',tabId:tab?.id||null,seatedAt:tab?.createdAt||r.seatedAt||null,raw:r}}
 
 /* One order line per item + extras + note. fresh = not sent yet, ready = marked ready by the kitchen or bar. */
 const lineKey=i=>i.menuItemId+'|'+(i.options||[]).map(o=>o.group+':'+o.name).join(',')+'|'+(i.note||'');
@@ -305,12 +305,15 @@ const NAV=[['floor','Floor','floor','Tonight'],['bookings','Bookings','bookings'
 const PERMS_NOW=()=>ME.venues[S.vi]?.perms||[],FEAT_NOW=()=>ME.venues[S.vi]?.features||[];
 const CAN=p=>p==='admin'?!!ME.user.isSuperAdmin:p==='page'?PERMS_NOW().includes('setup')&&FEAT_NOW().includes('reservations'):p==='menu'?PERMS_NOW().includes('setup')&&FEAT_NOW().includes('ordering'):PERMS_NOW().includes(p);
 const HAS=f=>FEAT_NOW().includes(f);
+/** The venue's own floor map needs tables in use. Invitations alone only edit an event's map. */
+const hasFloor=()=>HAS('reservations')||HAS('ordering');
+const navOn=n=>CAN(n[2])&&(n[0]!=='editor'||hasFloor()||!!S.edEvent);
 const ROLES={manager:'Manager',door:'Door',waiter:'Waiter'};
 const ROLE_NAME={owner:'Owner',manager:'Manager',door:'Door',waiter:'Waiter'};
 const whoBox=()=>`<div class="role">Signed in</div><div class="who"><b>${esc(ME.user.name)}</b><span class="mute">${esc(ME.user.isSuperAdmin?'XTRA admin':ME.venues[S.vi]?.roleName||ROLE_NAME[VENUES[S.vi].role]||'')}</span></div><button class="btn ghost sm" data-a="signout">Sign out</button>`;
 const MORE=['events','invites','marketing','promoters','community','messages','reports','page','menu','editor','setup','admin'];
 function shell(){
-  const VV=VENUES[S.vi],navs=NAV.filter(n=>CAN(n[2]));ROLE=navs.length>5?'manager':'staff';
+  const VV=VENUES[S.vi],navs=NAV.filter(navOn);ROLE=navs.length>5?'manager':'staff';
   if(!navs.length){$('#rail').innerHTML=`${LOGO}<div class="sp"></div>${whoBox()}`;$('#tabs').innerHTML='';$('#mbar').innerHTML=LOGO;return}
   if(!navs.find(n=>n[0]===VIEW))VIEW=navs[0][0];
   const btn=([k,l])=>`<button class="nav ${VIEW===k?'on':''}" data-a="go" data-v="${k}" ${VIEW===k?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='bookings'&&reqCount()?`<span class="ct">${reqCount()}</span>`:''}${k==='messages'&&msgUnread()?`<span class="ct">${msgUnread()}</span>`:''}</button>`;
@@ -399,7 +402,7 @@ function vFloor(){
   const sec=(h,list,tag,empty)=>list.length||empty?`<div class="arr"><h4>${h}${list.length?` <b class="num">${list.length}</b>`:''}</h4><div class="list">${list.map(b=>arrRow(b,tag(b))).join('')||`<div class="empty">${empty}</div>`}</div></div>`:'';
   const chip=(k,l,n,sw)=>`<button class="fchip ${(S.fst||'')===k?'on':''}" data-a="fst" data-v="${k}" aria-pressed="${(S.fst||'')===k}">${sw?`<i style="background:${SFILL[k]}" class="${k}"></i>`:''}${l}<b class="num">${n}</b></button>`;
   return head('Tonight',DATE+(curSit()?` · ${esc(curSit().name)} ${sitTime(curSit())}`:' · doors '+t12(CFG().first)),`<div class="topacts">${wlBtn()}${CAN('editor')?`<button class="btn ghost" data-a="go" data-v="editor">${ic('editor')}Edit floor map</button>`:''}</div>`)+
-  sitSwitch()+`<div class="kpis"><div class="kpi"><b class="num">${covers}</b><span>guests in${expected?` · ${expected} expected`:''}</span></div><div class="kpi"><b class="num">${(counts.seated||0)+(counts.bill||0)}/${T.length}</b><span>tables seated</span></div><div class="kpi"><b class="num">${egp(spend)}</b><span>open orders</span></div><div class="kpi${late.length?' hot':''}"><b class="num">${late.length||reqCount()}</b><span>${late.length?'running late':'in review'}</span></div></div>
+  sitSwitch()+`<div class="kpis"><div class="kpi"><b class="num">${covers}</b><span>guests in${expected?` · ${expected} expected`:''}</span></div><div class="kpi"><b class="num">${(counts.seated||0)+(counts.bill||0)}/${T.length}</b><span>tables seated</span></div><div class="kpi">${HAS('ordering')?`<b class="num">${egp(spend)}</b><span>open orders</span>`:`<b class="num">${coming.filter(b=>b.status!=='request').length}</b><span>bookings still to come</span>`}</div><div class="kpi${late.length?' hot':''}"><b class="num">${late.length||reqCount()}</b><span>${late.length?'running late':'in review'}</span></div></div>
   <div class="floorwrap"><div class="mapcard"><div class="ftools"><label class="fsearch">${ic('search')}<input id="fq" type="search" placeholder="Find a guest or table" value="${esc(S.fq||'')}" autocomplete="off" aria-label="Find a guest or table"></label><div class="fchips" role="group" aria-label="Show tables">${chip('','All',T.length,false)}${FST.map(([k,l])=>chip(k,l,counts[k]||0,true)).join('')}</div></div><div class="map" id="map"></div></div>
   <div class="side bigbox">${sec('Running late',late,b=>`<span class="pill p-late">${minTxt(lateBy(b))}</span>`)}${sec('Needs a table',noTable.filter(b=>!late.includes(b)),()=>`<span class="pill p-free">Pick</span>`)}${sec('Next up',next,b=>pillFor(b.status),'Nobody else expected tonight.')}</div></div>`;
 }
@@ -461,7 +464,7 @@ function saveFloor(){const st=$('#savest');if(st)st.textContent='saving…';
 function bRow(b){const g=G(b.gid);
   const acts=b.status==='request'?`<button class="btn sm" data-a="approve" data-v="${b.id}">Accept</button><button class="btn sm ghost" data-a="decline" data-v="${b.id}">Decline</button>`:pillFor(b.status);
   const [hm,ap]=t12(b.time).split(NB);
-  return `<div class="row"><button style="all:unset;cursor:pointer" data-a="booking" data-v="${b.id}"><span class="t">${hm}<small>${ap}${b.day?' · '+(b.day>3?DAYS[b.day].slice(1,3).join(' '):DAYS[b.day][0]):''}</small></span></button><button style="all:unset;cursor:pointer;min-width:0" data-a="booking" data-v="${b.id}"><span class="n">${esc(g.name)} ${g.tags.includes('VIP')?'<span class="tag vip">VIP</span>':''}${sitTag(b)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}${b.table?' · '+esc(TN(b.table)):''} · ${esc(b.src)}</span><span class="s">${esc(g.ig)} · ${b.dep?(b.depPaid?`Deposit ${egp(b.dep)} paid`:`Deposit ${egp(b.dep)} due`):'No deposit'}</span></button><div class="acts">${acts}</div></div>`}
+  return `<div class="row"><button style="all:unset;cursor:pointer" data-a="booking" data-v="${b.id}"><span class="t">${hm}<small>${ap}${b.day?' · '+(b.day>3?DAYS[b.day].slice(1,3).join(' '):DAYS[b.day][0]):''}</small></span></button><button style="all:unset;cursor:pointer;min-width:0" data-a="booking" data-v="${b.id}"><span class="n">${esc(g.name)} ${g.tags.includes('VIP')?'<span class="tag vip">VIP</span>':''}${sitTag(b)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}${b.table?' · '+esc(TN(b.table)):''} · ${esc(b.src)}</span><span class="s">${esc(g.ig)} · ${b.dep?(b.depPaid?`Deposit ${egp(b.dep)} paid`:`Deposit ${egp(b.dep)} due`):b.status==='request'?'Not accepted yet':'No deposit'}</span></button><div class="acts">${acts}</div></div>`}
 function vBookings(){
   const F={request:['In review',b=>b.status==='request'],accepted:['Awaiting payment',b=>b.status==='accepted'],confirmed:['Confirmed',b=>b.status==='confirmed'],in:['Arrived',b=>['arrived','seated'].includes(b.status)],all:['All',()=>true]};
   const mine=S.bookings.filter(b=>!S.bnight||b.date===S.bnight),list=mine.filter(F[S.bfilter][1]);
@@ -483,7 +486,7 @@ function vDoor(){
   if(!HX.door)doorLoad();
   return head('Door',DATE,wlBtn())+`<div class="door"><div><button class="scanbtn" data-a="scan">${ic('door','ic')}<span><b>${nfcOn()?'Scan or tap':'Scan pass'}</b>${nfcOn()?(inApp()?'QR, phone, card or wristband':'QR, card or wristband'):"Point the camera at the guest's QR"}</span>${BIGX('bx')}</button>
   ${doorLive()}<div class="dexp"><span><b class="num">${inN}</b> of ${totN} on tonight's list are in${DOORSET().idCheck?` · ID check on, ${DOORSET().minAge}+`:''}</span><div class="meter"><i style="width:${Math.min(100,inN/Math.max(1,totN)*100)}%"></i></div></div></div>
-  <div class="bigbox"><input class="search" id="dsearch" type="search" placeholder="Search name, phone or code" value="${esc(S.dsearch)}" autocomplete="off"><div class="list">${rows.map(r=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="n">${esc(r.name)}</span><span class="s">${esc(r.sub)}</span></span><div class="acts">${r.in?'<span class="pill p-arrived">In</span>':`<button class="btn sm teal" data-a="checkin" data-v="${r.k}:${r.id}">Check in</button>`}</div></div>`).join('')||'<div class="empty">No one by that name. Check the spelling or add them as a walk-in on the floor.</div>'}</div></div></div>`;
+  <div class="bigbox"><input class="search" id="dsearch" type="search" placeholder="Search name, phone or code" value="${esc(S.dsearch)}" autocomplete="off"><div class="list">${rows.map(r=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="n">${esc(r.name)}</span><span class="s">${esc(r.sub)}</span></span><div class="acts">${r.in?'<span class="pill p-arrived">In</span>':`<button class="btn sm teal" data-a="checkin" data-v="${r.k}:${r.id}">Check in</button>`}</div></div>`).join('')||`<div class="empty">No one by that name. Check the spelling${CAN('floor')?' or add them as a walk-in on the floor':''}.</div>`}</div></div></div>`;
 }
 
 /* ---------- orders ---------- */
@@ -535,8 +538,10 @@ let PUB=null;
 const pubGet=u=>api('GET','/public'+u,undefined,null),pubPost=(u,b={})=>api('POST','/public'+u,b,null);
 async function loadPub(slug){const info=await pubGet(`/venues/${slug}`);
   const layout=(info.layout||[]).map(i=>i.kind==='zone'?{id:i.id,kind:'zone',area:i.id,x:i.x,y:i.y,w:i.w,h:i.h,rot:0}:(i.kind==='table'||i.kind==='sofa')?{id:i.id,kind:SHAPES.includes(i.shape)?i.shape:'round',name:i.label,x:i.x,y:i.y,seats:i.seats,rot:i.rotation||0,zone:i.zoneId}:{id:i.id,kind:i.kind,name:i.label,x:i.x,y:i.y,w:i.w,h:i.h,rot:i.rotation||0});
-  PUB={slug,info,layout,areas:info.areas.map(a=>({id:a.id,name:a.name,min:P2E(a.minSpend),dep:P2E(a.deposit)})),days:{}};PDAYS=pubDays();if(S?.gp){S.gp.day=Math.min(S.gp.day,PDAYS.length-1);if(GUEST&&!S.gp.code)S.gp.day=urlDay()}}
-const pubDays=()=>PUB?.info?.nights?.length?PUB.info.nights.map(dparts):[0,1,2,3,4,5,6].map(i=>dparts(addDays(nightYmd(),i)));
+  PUB={slug,info,layout,areas:info.areas.map(a=>({id:a.id,name:a.name,min:P2E(a.minSpend),dep:P2E(a.deposit)})),days:{}};
+  PDAYS=pubDays();if(S.gp.step==='form'&&!S.gp.day)S.gp.day=urlDay()}
+/** Nights the guest can pick. A venue with a season (Ramadan sittings) can have a gap before it. */
+const pubDays=()=>PUB?.info?.nights?.length?PUB.info.nights.map(dparts):Array.from({length:Math.max(7,PUB?.info?.bookAhead||0)},(_,i)=>dparts(addDays(nightYmd(),i)));
 let PDAYS=pubDays();
 const pubAR=id=>PUB.areas.find(a=>a.id===id)||PUB.areas[0]||{id:null,name:'Any area',min:0,dep:0};
 const pubEL=id=>PUB.layout.find(e=>e.id===id);
@@ -548,24 +553,7 @@ function ensurePub(){const slug=GUEST?GUEST.slug:VENUES[S.vi].slug;
   if(!PUB||PUB.slug!==slug){if(!ensurePub.busy){ensurePub.busy=loadPub(slug).then(()=>{ensurePub.busy=null;render()}).catch(e=>{ensurePub.busy=null;if(GUEST&&e.status===404){GUEST.err='This venue page does not exist. Check the link with the venue.';render()}else toast(e.message)})}return false}
   const d=PDAYS[S.gp.day][3];if(!PUB.days[d]){PUB.days[d]={loading:true};pubGet(`/venues/${slug}/slots?date=${d}`).then(r=>{PUB.days[d]=r;render()}).catch(e=>toast(e.message));return false}
   return !PUB.days[d].loading}
-function wsteps(){const a=[{k:'main',t:'Your booking'}];if(S.gp.party>1&&PUB.info.askNames)a.push({k:'guests',t:'Your guests'});a.push({k:'review',t:'Review and send'});return a}
-const STEPS=[['in_review','In review'],['accepted','Accepted, pay deposit'],['confirmed','Confirmed, QR pass ready'],['arrived','At the venue']];
-const PILL={in_review:'request',accepted:'accepted',confirmed:'confirmed',arrived:'arrived',completed:'done',declined:'declined',cancelled:'cancelled',no_show:'noshow'};
-function phoneStatus(st){
-  const order=['in_review','accepted','confirmed','arrived','completed'],idx=order.indexOf(st.status),s=st.status;
-  const steps=['declined','cancelled','no_show'].includes(s)?`<div class="done">Request sent</div><div class="now" style="color:#d93a3a"><span>${s==='declined'?'Declined by the venue':s==='no_show'?'Marked as no-show':'Cancelled'}</span></div>`
-    :`<div class="done">Request sent</div>`+STEPS.map(([k,l])=>{const si=order.indexOf(k);return `<div class="${idx>si||(k==='arrived'&&idx>=3)?'done':idx===si?'now':''}">${l}</div>`}).join('');
-  const dep=P2E(st.deposit.amount),min=P2E(st.minSpend);let action='';
-  if(s==='in_review')action=`<p style="margin:0;color:#5b6280;font-size:14px">${esc(st.venue.name)} usually replies within an hour. We'll send you ${{both:'an email and a WhatsApp',whatsapp:'a WhatsApp',email:'an email'}[st.notifyChannel]||'a message'}.</p>`;
-  if(s==='accepted'&&st.deposit.due)action=`<div class="amount"><span style="font-size:13px;color:#5b6280">Deposit to pay now</span><div class="big num">${egp(dep)}</div><span style="font-size:13px;color:#5b6280">Comes off your bill.${min?' Minimum spend '+egp(min)+'.':''}</span></div>
-   <button class="gbtn" data-a="gppay" ${S.gp.busy?'disabled':''}>${S.gp.busy?'Opening payment…':'Pay '+egp(dep)}</button><div style="font-size:12px;color:#5b6280;text-align:center">Card, Meeza, wallets, InstaPay or valU · secure payment by Paymob</div>`;
-  if(['confirmed','arrived','completed'].includes(s)&&st.passUrl)action=`<a class="gbtn" href="${esc(st.passUrl)}" style="text-decoration:none;text-align:center">Open my pass</a><div style="font-size:13px;color:#5b6280;text-align:center;margin-top:-4px">Log in with your WhatsApp number to show the QR at the door.</div>${dep?`<div class="amount" style="font-size:14px">Deposit paid <b class="num">${egp(dep)}</b></div>`:''}
-   ${st.party.length>1?`<div class="gcard"><div class="gch">Passes for your guests</div>${st.party.filter(p=>!p.isBooker).map(p=>`<div class="sum" style="font-size:14px"><span>${esc(p.name)}</span>${p.passUrl?`<a href="${esc(p.passUrl)}" target="_blank" rel="noopener" style="color:#12153f;font-weight:700">Open pass</a>`:''}</div>`).join('')}<div style="font-size:12px;color:#5b6280">Each guest opens their own pass with their own WhatsApp number. Guests without a number use yours.</div></div>`:''}`;
-  if(s==='declined')action=`<p style="margin:0;color:#5b6280;font-size:14px">Sorry, the venue can't take this booking.${st.declineReason?' '+esc(st.declineReason):''} You were not charged.</p><button class="btn ghost" data-a="gpreset">Try another night</button>`;
-  return `<div class="url">🔒 ${esc(location.host)}/b/${st.code}</div><div class="gbody" style="padding-top:8px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="font-size:20px">My booking</h3>${pillFor(PILL[s]||s)}</div>
-  <div class="facts" style="margin:0"><div><span>Night</span><b>${esc(dparts(st.date).slice(0,3).join(' '))}</b></div><div><span>${st.sitting?esc(st.sitting):'Time'}</span><b class="num">${t12(hm2min(st.time.split(' ')[0]))}</b></div><div><span>Guests</span><b>${st.partySize}</b></div><div><span>${st.table?'Table':'Area'}</span><b>${esc(st.table||st.area||'Any')}</b></div></div>
-  ${st.menus?.length?`<div class="gcard"><div class="gch">Set menus</div><div style="font-size:14px">${menuTxt(st.menus)}</div></div>`:''}<div class="steps">${steps}</div>${action}${['in_review','accepted','confirmed'].includes(s)&&!(st.deposit.paid&&st.deposit.amount)?(S.gp.kill?`<div class="gcard" style="gap:8px"><b>Cancel this booking?</b><span style="font-size:14px;color:#5b6280">Your table goes to someone else.</span><div class="two"><button class="btn warn" data-a="gpcancel">Yes, cancel</button><button class="btn ghost" data-a="gpkeep">Keep it</button></div></div>`:`<button class="linkbtn" data-a="gpkill">Can't make it? Cancel booking</button>`):''}</div>`;
-}
+/* The page itself, its steps and its buttons live in booking.js; the map stays here. */
 function gpMap(){const gp=S.gp,H0=620,PT=(x,y)=>[H0-y,x],PR=r=>({x:H0-(r.y+r.h),y:r.x,w:r.h,h:r.w}),tk=pubTaken(),L=PUB.layout;
   let o=`<svg viewBox="0 0 620 1000" role="img" aria-label="Floor map"><defs><pattern id="ghatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V10" stroke="#d5dbe3" stroke-width="2.6"/></pattern><filter id="gsh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0c1033" flood-opacity=".14"/></filter></defs>`;
   L.filter(x=>x.kind==='zone').forEach(z=>{const r=PR(z);o+=`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="16" fill="#fff" stroke="#e1e6ec" stroke-width="1.5"/>${r.w<200?'':`<text x="${r.x+16}" y="${r.y+30}" font-size="19" font-weight="800" letter-spacing="1.6" fill="#12153f">${esc(pubAR(z.area).name.toUpperCase())}</text>`}`});
@@ -574,41 +562,6 @@ function gpMap(){const gp=S.gp,H0=620,PT=(x,y)=>[H0-y,x],PR=r=>({x:H0-(r.y+r.h),
   L.filter(isT).forEach(t=>{const [cx,cy]=PT(t.x,t.y),taken=tk.has(t.id),sel=gp.table===t.id,fill=taken?'#d7dde3':sel?'#ffff6f':'#bfeaff',f=furn(t,fill,true);
     o+=`<g ${taken?'':`data-a="gptable" data-v="${t.id}" style="cursor:pointer"`} role="button" aria-label="Table ${esc(t.name)}, ${t.seats} seats${taken?', taken':''}"><g transform="translate(${cx} ${cy}) rotate(${(t.rot+90)%360})" ${taken?'':'filter="url(#gsh)"'}>${f.svg}</g><text x="${cx}" y="${cy+1}" text-anchor="middle" font-size="21" font-weight="800" fill="${taken?'#8a90aa':'#12153f'}">${sel?'✓ ':''}${esc(t.name)}</text><text x="${cx}" y="${cy+19}" text-anchor="middle" font-size="14" font-weight="600" fill="${taken?'#8a90aa':'#5b6280'}">${taken?'Taken':t.seats+' seats'}</text></g>`});
   return o+'</svg>'}
-/** The guest's phone: booking form, then the live status of their booking. */
-function guestPhone(){
-  if(!ensurePub())return `<div class="phone"><div class="screen"><div class="loading">Loading…</div></div></div>`;
-  const I=PUB.info,PV=I.venue,gp=S.gp;
-  if(!gp.area||!PUB.areas.some(a=>a.id===gp.area))gp.area=PUB.areas[0]?.id||null;
-  const A=pubAR(gp.area),day=PUB.days[PDAYS[gp.day][3]],sl=day.slots||[];
-  while(gp.others.length<gp.party-1)gp.others.push({name:'',phone:'',email:'',ig:'',gender:''});gp.others.length=Math.max(0,gp.party-1);
-  const f=gp.f,fld=(attr,o,k,l,ph,type='text',extra='')=>`<label class="f">${l}<input ${attr}="${k}" type="${type}" value="${esc(o[k.split(':').pop()])}" placeholder="${ph}" ${extra}></label>`;
-  const gsel=(attr,k,val)=>`<label class="f">Gender<select class="gsel" ${attr}="${k}"><option value="">Choose</option>${['Female','Male'].map(x=>`<option ${val===x?'selected':''}>${x}</option>`).join('')}</select></label>`;
-  const person=(attr,pre,o)=>fld(attr,o,pre+'name','Full name','As on ID','text','autocomplete="off"')+`<div class="f telf">WhatsApp number${telField({bind:`${attr}="${pre}phone"`,value:o.phone,label:'WhatsApp number'})}</div>`+fld(attr,o,pre+'email','Email','name@example.com','email','autocomplete="off"')+fld(attr,o,pre+'ig','Instagram','@handle','text','autocapitalize="off" autocomplete="off"')+gsel(attr,pre+'gender',o.gender);
-  const ST=wsteps(),cur=ST[gp.w]||ST[0];
-  const logo=PV.logoUrl?`<img src="${esc(PV.logoUrl)}" alt="" class="vlogo">`:`<span class="vlogo mono">${esc(PV.name.split(' ').map(w=>w[0]).join('').slice(0,2))}</span>`;
-  const hero=`<div class="ghero">${BIGX('bx')}<div class="ghead">${logo}<div><h2>${esc(PV.name)}</h2><p>${esc(PV.where||'')}</p></div></div></div>`;
-  const socials=Object.entries(I.socials||{}).filter(([,u])=>u).map(([k,u])=>`<a href="https://${esc(u.replace(/^https?:\/\//,''))}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' · ');
-  let body;
-  if(gp.step==='form'){
-    let inner='';
-    const mainWhen=`<div><div class="lbl">Night</div><div class="days">${PDAYS.map(([d,n,mo],i)=>`<button class="${gp.day===i?'on':''}" data-a="gpday" data-v="${i}">${d}<b>${n}</b>${mo}</button>`).join('')}</div></div>
-      <div><div class="lbl">${isSit(sl)?'Sitting':'Arrival time'}</div>${isSit(sl)?gSits(sl,gp):`<div class="slotlist">${sl.map(s=>`<button class="${gp.slot===s.id?'on':''}" data-a="gpslot" data-v="${s.id}" ${s.full?'disabled':''}><span>From <b>${t12(hm2min(s.from))}</b> to <b>${t12(hm2min(s.to))}</b></span><small>${s.full?'Full':gp.slot===s.id?'Selected':''}</small></button>`).join('')||'<p style="color:#5b6280;margin:0">No times open this night.</p>'}</div>`}${wlPub(sl)}</div>`;
-    const mainTable=`<div><div class="lbl">How many guests, including you</div><div class="stepper"><button data-a="gpparty" data-v="-1" aria-label="Fewer">−</button><b class="num">${gp.party}</b><button data-a="gpparty" data-v="1" aria-label="More">+</button></div></div>
-      ${PUB.areas.length?`<div><div class="lbl">Where</div><div class="gareas">${PUB.areas.map(a=>`<button class="${gp.area===a.id?'on':''}" data-a="gparea" data-v="${a.id}"><span><b>${esc(a.name)}</b><br><span style="color:#5b6280">Min spend ${egp(gMoney(pubSlot(gp.slot),a,gp).min)}</span></span><span style="color:#5b6280;text-align:right">Deposit<br><b style="color:#12153f">${gMoney(pubSlot(gp.slot),a,gp).dep?egp(gMoney(pubSlot(gp.slot),a,gp).dep):'None'}</b></span></button>`).join('')}</div></div>`:''}`;
-    const mapPick=I.mapPick&&PUB.layout.length?`<div><div class="lbl">Pick your table</div><div class="evmap gmap">${gpMap()}</div><div style="font-size:13px;color:#5b6280;margin-top:6px">${gp.table&&pubEL(gp.table)?`<b style="color:#12153f">Table ${esc(pubEL(gp.table).name)}</b> · ${pubEL(gp.table).seats} seats · ${esc(pubAR(pubEL(gp.table).zone).name)}`:'Tap a free table. Grey ones are taken.'}</div></div>`:'';
-    if(cur.k==='main')inner=mainWhen+mainTable+mapPick+gMenus(pubSlot(gp.slot),gp)+`<div class="lbl" style="margin:4px 0 -8px;font-size:15px">Your details</div>`+person('data-gp','',f)+`<label class="chk"><input type="checkbox" data-gp="consent" ${f.consent?'checked':''}>Send me offers and events from ${esc(PV.name)} on WhatsApp and email</label>`;
-    if(cur.k==='guests')inner=gp.others.map((o,i)=>`<div class="gcard"><div class="gch">Guest ${i+2}</div>${person('data-gpo',i+':',o)}</div>`).join('');
-    if(cur.k==='review'){const s2=pubSlot(gp.slot),MN=gMoney(s2,A,gp);inner=`<div class="facts" style="margin:0"><div><span>Night</span><b>${dayStrP(gp.day)}</b></div><div><span>${s2?.name?esc(s2.name):'Time'}</span><b class="num">${s2?t12(hm2min(s2.from)):''}</b><span>to ${s2?t12(hm2min(s2.to)):''}</span></div><div><span>Guests</span><b>${gp.party}</b></div><div><span>Area</span><b>${esc(A.name)}</b>${gp.table&&pubEL(gp.table)?`<span>Table ${esc(pubEL(gp.table).name)}</span>`:''}</div></div>
-      <div class="gcard"><div class="gch">You</div><div style="font-size:14px">${esc(f.name)}<br>${esc(fmtPhone(f.phone))} · ${esc(f.email)}<br>${esc(f.ig)} · ${esc(f.gender)}</div></div>
-      ${I.askNames?gp.others.map((o,i)=>`<div class="gcard"><div class="gch">Guest ${i+2}</div><div style="font-size:14px">${esc(o.name)}<br>${esc(o.phone)} · ${esc(o.email)}<br>${esc(o.ig)} · ${esc(o.gender)}</div></div>`).join(''):''}
-      ${gMenuSum(s2,gp)}<div class="amount" style="font-size:14px">Minimum spend <b>${egp(MN.min)}</b>${MN.dep?`<br>Deposit <b>${egp(MN.dep)}</b>, paid only if the venue accepts`:''}</div>`}
-    body=`<div class="wiz"><div class="wbar">${ST.map((s,i)=>`<i class="${i<=gp.w?'on':''}"></i>`).join('')}</div><div class="wlbl">Step ${gp.w+1} of ${ST.length} · <b>${cur.t}</b></div></div><div class="gbody">${inner}${gp.err?`<div class="err" role="alert">${esc(gp.err)}</div>`:''}</div>
-      <div class="wnav">${gp.w?'<button class="btn ghost" data-a="gpprev">Back</button>':''}<button class="gbtn" data-a="${cur.k==='review'?'gpsubmit':'gpnext'}" ${gp.busy?'disabled':''}>${cur.k==='review'?(gp.busy?'Sending…':'Send request'):'Continue'}</button></div>${cur.k==='review'?'<div class="wfoot">No payment now. You pay the deposit only if the venue accepts. By sending you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/refunds" target="_blank" rel="noopener">deposit rules</a>.</div>':''}${socials&&gp.w===0?`<div class="wfoot">${socials}</div>`:''}${gp.w===0?LEGAL:''}`;
-  }
-  else body=gp.st?phoneStatus(gp.st):'<div class="loading">Loading…</div>';
-  const loc=gp.step==='form'&&gp.w===0?`<div class="gbody gloc"><div class="lbl" style="font-size:15px">Location</div>${locCard(PV)}</div>`:'';
-  return `<div class="phone"><div class="screen" style="--vc:${esc(PV.color||'#12153f')}"><div class="sbar"><span>9:41</span><span>●●● 5G</span></div><div class="gscroll" id="gscroll"><div class="glay gbook"><aside class="gside">${hero}${loc}</aside><div class="gmain">${body}</div></div></div></div></div>`;
-}
 const dayStrP=d=>PDAYS[d]?`${PDAYS[d][0]} ${PDAYS[d][1]} ${PDAYS[d][2]}`:'';
 function vPage(){
   const VV=VENUES[S.vi],gp=S.gp,c=CFG(),phone=guestPhone();
@@ -626,33 +579,6 @@ function vPage(){
 let statusTimer=null;
 async function loadStatus(){const gp=S.gp;if(!gp.code)return;try{gp.st=await pubGet(`/bookings/${gp.code}`);render()}catch(e){toast(e.message)}
   clearTimeout(statusTimer);if(gp.st&&['in_review','accepted'].includes(gp.st.status))statusTimer=setTimeout(()=>{if(S.gp.code===gp.code&&(GUEST||VIEW==='page'))loadStatus().then(()=>{if(!GUEST)refresh()})},GUEST?6000:8000)}
-const chk=o=>!o.name.trim()?'Add the full name.':!telOk(o.phone)?'Add a valid WhatsApp number. For Egypt: 10 1234 5678.':!/^\S+@\S+\.\S+$/.test(o.email)?'Add a valid email.':!o.ig.trim()?'Add the Instagram handle.':!o.gender?'Choose the gender.':'';
-const PAGEACT={
-gpday:v=>{S.gp.day=+v;S.gp.slot=null;S.gp.table=null;render()},
-gpprev:()=>{S.gp.err='';S.gp.w=Math.max(0,S.gp.w-1);render();$('#gscroll').scrollTop=0},
-gpnext:()=>{const gp=S.gp,k=wsteps()[gp.w].k;let err='';
-  if(k==='main')err=gp.slot==null?(isSit(PUB.days[PDAYS[gp.day][3]]?.slots)?'Pick a sitting.':'Pick an arrival time.'):gMenuErr(pubSlot(gp.slot),gp)?gMenuErr(pubSlot(gp.slot),gp):PUB.info.mapPick&&PUB.layout.length&&!gp.table?'Pick your table on the map.':chk(gp.f);
-  if(k==='guests'){const i=gp.others.findIndex(o=>chk(o));if(i>=0)err='Guest '+(i+2)+': '+chk(gp.others[i])}
-  gp.err=err;if(!err)gp.w++;render();if(!err)$('#gscroll').scrollTop=0},
-gpslot:v=>{S.gp.slot=v;gMenuTrim(S.gp);render()},
-gpparty:v=>{const gp=S.gp;gp.party=Math.max(1,Math.min(20,gp.party+ +v));if(gp.table&&pubEL(gp.table)?.seats<gp.party)gp.table=null;gMenuTrim(gp);render()},
-gparea:v=>{const gp=S.gp;gp.area=v;if(gp.table&&pubEL(gp.table)?.zone!==v)gp.table=null;render()},
-gptable:v=>{const gp=S.gp,t=pubEL(v);if(t.seats<gp.party){toast(`Table ${t.name} has ${t.seats} seats. Pick a bigger one or fewer guests.`);return}gp.table=gp.table===v?null:v;if(gp.table&&t.zone)gp.area=t.zone;render()},
-gpsubmit:async()=>{const gp=S.gp,f=gp.f;if(gp.busy)return;gp.busy=true;gp.err='';render();
-  const P=o=>({name:o.name.trim(),...(o.phone.trim()?{phone:o.phone.trim()}:{}),...(/^\S+@\S+\.\S+$/.test(o.email)?{email:o.email.trim()}:{}),...(o.ig.trim()?{instagram:o.ig.trim().replace(/^@/,'')}:{}),...(o.gender?{gender:o.gender.toLowerCase()}:{})});
-  try{const r=await pubPost(`/venues/${PUB.slug}/bookings`,{...(REF()?{ref:REF()}:{}),...(SRCQ()?{src:SRCQ()}:{}),date:PDAYS[gp.day][3],slotId:gp.slot,...(gp.area?{zoneId:gp.area}:{}),...(gp.table?{tableId:gp.table}:{}),partySize:gp.party,...gMenuBody(pubSlot(gp.slot),gp),
-      booker:{...P(f),whatsappOptIn:!!f.consent,emailOptIn:!!f.consent},guests:PUB.info.askNames?gp.others.map(P):[]});
-    gp.code=r.code;gp.step='status';gp.busy=false;PUB.days={};
-    if(GUEST)history.replaceState(null,'','/b/'+r.code);
-    await loadStatus();if(!GUEST)await refresh();$('#gscroll')&&($('#gscroll').scrollTop=0);
-    toast(r.status==='in_review'?(GUEST?'Request sent. We will message you as soon as the venue replies.':'Request is in review. Accept or decline it here or under Bookings.'):'Accepted. Check the booking page.')}
-  catch(e){gp.busy=false;gp.err=e.message;if(e.code==='slot_full'||e.code==='table_taken')PUB.days={};render()}},
-gppay:async()=>{const gp=S.gp;if(gp.busy)return;const w=window.open('','_blank');gp.busy=true;render();
-  try{const r=await pubPost(`/bookings/${gp.code}/pay`);if(w)w.location=r.checkoutUrl;else location.href=r.checkoutUrl;toast('Finish paying in the new tab. This page updates by itself.')}catch(e){w&&w.close();toast(e.message)}
-  gp.busy=false;render();clearTimeout(statusTimer);statusTimer=setTimeout(loadStatus,4000)},
-gpreset:()=>{S.gp=newGP();if(GUEST)history.replaceState(null,'','/book/'+PUB.slug);render()}
-};
-
 /* ---------- setup ---------- */
 /* Daily report: a short morning summary of last night to the owner. */
 const DR=()=>{const d=CFG().dailyReport||VENUES[S.vi].raw.settings?.dailyReport||{};return {on:!!d.on,channel:d.channel||'both',emails:d.emails||[],phones:d.phones||[]}};
@@ -673,7 +599,7 @@ function vSetup(){
   const tg=(k,on,l,s)=>`<div class="conn"><div><b>${l}</b><div class="mute" style="font-size:14px">${s}</div></div><button class="toggle ${on?'on':''}" data-a="conn" data-v="${k}" role="switch" aria-checked="${on}" aria-label="${l}"></button></div>`;
   const link=`${location.origin}/book/${VENUES[S.vi].slug}`;
   const tsel=(k,from,to)=>`<select data-cfg="${k}">${Array.from({length:(to-from)/30+1},(_,i)=>from+i*30).map(m=>`<option value="${m}" ${c[k]===m?'selected':''}>${t12(m)}</option>`).join('')}</select>`;
-  return head('Venue setup',esc(VENUES[S.vi].name)+' · changes apply right away',`<button class="btn ghost" data-a="go" data-v="editor">${ic('editor')}Edit floor map</button>`)+`<div class="setgrid">
+  return head('Venue setup',esc(VENUES[S.vi].name)+' · changes apply right away',hasFloor()?`<button class="btn ghost" data-a="go" data-v="editor">${ic('editor')}Edit floor map</button>`:'')+`<div class="setgrid">
   ${HAS('reservations')?`<div class="bigbox"><h3>Booking time slots</h3><div class="two" style="margin-top:12px"><label class="f">First slot${tsel('first',17*60,24*60)}</label><label class="f">Last slot${tsel('last',20*60,27*60)}</label></div>
   <div class="two" style="margin-top:10px"><label class="f">Every<select data-cfg="step">${[15,30,60].map(m=>`<option value="${m}" ${c.step===m?'selected':''}>${m} minutes</option>`).join('')}</select></label><label class="f">Bookings per slot<input type="number" min="1" max="50" data-cfg="max" value="${c.max}" inputmode="numeric"></label></div>
   <div class="slotprev">${slots().map(m=>`<span>${t12(m)}</span>`).join('')||'<span>Last slot is before the first one</span>'}</div>${aheadSel()}</div>
@@ -710,9 +636,9 @@ function bookingBody(b){
   let acts='';
   if(st==='request')acts=`<div class="two"><button class="btn" data-a="approve" data-v="${b.id}">Accept</button><button class="btn warn" data-a="decline" data-v="${b.id}">Decline</button></div>`;
   if(st==='accepted')acts=`<button class="btn teal" data-a="markpaid" data-v="${b.id}">Deposit paid at venue</button><button class="btn ghost" data-a="resend" data-v="${b.id}">Resend payment link</button><button class="btn warn" data-a="decline" data-v="${b.id}">Cancel booking</button>`;
-  if(st==='confirmed')acts=`<button class="btn teal" data-a="checkin" data-v="b:${b.id}">Check in at door</button><button class="btn ghost" data-a="seat" data-v="${b.id}">Seat now</button><button class="btn warn" data-a="noshow" data-v="${b.id}">Mark no-show</button>`;
-  if(st==='arrived')acts=`<button class="btn teal" data-a="seat" data-v="${b.id}">Seat at ${b.table?esc(TN(b.table)):'a table'}</button>`;
-  if(st==='seated')acts=`<button class="btn teal" data-a="toorder" data-v="${b.id}">Add to order</button><button class="btn" data-a="openbill" data-v="${b.id}">Bill · ${egp(bl.total)}</button>`;
+  if(st==='confirmed')acts=`<button class="btn teal" data-a="checkin" data-v="b:${b.id}">Check in at door</button><button class="btn ghost" data-a="seattb" data-v="${b.id}">Seat now</button><button class="btn warn" data-a="noshow" data-v="${b.id}">Mark no-show</button>`;
+  if(st==='arrived')acts=`<button class="btn teal" data-a="seattb" data-v="${b.id}">Seat at ${b.table?esc(TN(b.table)):'a table'}</button>`;
+  if(st==='seated')acts=!HAS('ordering')?`<button class="btn teal" data-a="leftt" data-v="${b.id}">They left, free the table</button>`:`<button class="btn teal" data-a="toorder" data-v="${b.id}">Add to order</button><button class="btn" data-a="openbill" data-v="${b.id}">Bill · ${egp(bl.total)}</button>`;
   const canMove=!b.walkin&&['request','accepted','confirmed','arrived','seated'].includes(st)&&(CAN('floor')||CAN('bookings'));
   const mv=canMove?(S.mv===b.id?`<div class="mvbox"><div class="sum" style="font-size:14px;margin:0 0 8px"><b>${b.table?'Move to another table':'Pick a table'}</b><button class="linkbtn" data-a="mv" data-v="">Cancel</button></div>${tablePicker(b)}</div>`:`<button class="btn ghost" data-a="mv" data-v="${b.id}">${b.table?'Change table':'Pick a table'}</button>`):'';
   const lt=lateBy(b),pct=Math.min(100,bl.sub/Math.max(1,bl.min)*100);
@@ -720,7 +646,7 @@ function bookingBody(b){
   <div class="facts"><div><span>When</span><b class="num">${dayStr(b.day)}, ${b.sit?esc(b.sit)+' ':''}${t12(b.time)}</b></div><div><span>Guests</span><b>${b.party}</b></div><div><span>Table</span><b>${b.table?esc(TN(b.table)):'Not set'}</b></div><div><span>Area</span><b>${esc(A.name)}</b></div><div><span>Phone</span><b class="num">${esc(g.phone)}</b></div><div><span>Deposit</span><b class="num">${b.dep?(b.depRefunded?egp(b.dep)+' refunded':b.depPaid?egp(b.dep)+' paid':egp(b.dep)+' due'):'None'}</b></div><div><span>Instagram</span><b>${esc(g.ig||'—')}</b></div><div><span>Gender</span><b>${esc(g.gender||'—')}</b></div></div>
   ${b.menus.length?`<div class="card" style="padding:10px 14px;margin-bottom:12px"><b>Set menus</b> · ${menuTxt(b.menus)}</div>`:''}
   ${b.note?`<div class="card" style="padding:10px 14px;margin-bottom:12px"><b>Note</b> · ${esc(b.note)}</div>`:''}
-  ${st==='seated'?`<div class="sum" style="font-size:14px"><span>Spent ${egp(bl.sub)} of ${egp(bl.min)} minimum</span></div><div class="meter ${bl.top?'':'ok'}"><i style="width:${pct}%"></i></div>`:''}
+  ${st==='seated'&&HAS('ordering')?`<div class="sum" style="font-size:14px"><span>Spent ${egp(bl.sub)} of ${egp(bl.min)} minimum</span></div><div class="meter ${bl.top?'':'ok'}"><i style="width:${pct}%"></i></div>`:''}
   <div class="stack">${acts}${mv}${b.depPaid&&b.dep&&st!=='done'&&!(st==='seated'&&S.orders[b.id]?.bill)?`<button class="btn ghost ${S.depKill===b.id?'warnt':''}" data-a="deprefund" data-v="${b.id}">${S.depKill===b.id?`Tap again to refund ${egp(b.dep)}`:'Refund deposit'}</button>`:''}</div>
   ${b.others?.length?`<h3 style="margin-top:20px">Guests coming</h3>${[g].concat(b.others).map((o,i)=>`<div class="conn" style="padding:8px 0;align-items:flex-start"><span><b>${esc(o.name||'Guest '+(i+1))}</b>${i===0?' <span class="mute">(booker)</span>':''}<br><span class="mute" style="font-size:13px">${esc([o.phone,o.email,o.gender].filter(x=>x&&x!=='—').join(' · '))}</span></span><span class="mute">${esc(o.ig||'')}</span></div>`).join('')}`:''}
   ${msgsBlock(b)}
@@ -731,7 +657,7 @@ function openSheet(d,refresh){
   if(d.k==='table'){const t=EL(d.id);if(!t){closeSheet();return}const b=atTable(t.id),A=AR(areaOf(t));
     title=`Table ${esc(t.name)}`;
     if(b)body=`<p class="mute" style="margin:0 0 8px">${esc(A.name)} · ${t.seats} seats · ${KLABEL[t.kind].toLowerCase()}</p><h3 style="margin-bottom:8px">${esc(G(b.gid).name)}</h3>`+bookingBody(b);
-    else body=`<p class="mute" style="margin:0 0 8px">${esc(A.name)} · ${t.seats} seats · min spend ${egp(A.min)}</p><span class="pill p-free">Free</span><h3 style="margin:22px 0 10px">Seat a walk-in</h3><form id="walkin" class="stack" style="margin-top:0"><label class="f">Name <input id="wname" placeholder="Optional" autocomplete="off"></label><div class="f telf">Phone${telField({id:'wphone',ph:'Optional, for WhatsApp'})}</div><div class="f" style="font-size:14px;font-weight:600">Guests<div class="stepper" style="margin-top:6px"><button type="button" data-a="wp" data-v="-1" aria-label="Fewer">−</button><b class="num" id="wparty">${Math.min(4,t.seats)}</b><button type="button" data-a="wp" data-v="1" aria-label="More">+</button></div></div><input type="hidden" id="wtable" value="${t.id}"><button class="btn teal" type="submit">Seat at ${esc(t.name)}</button></form>`;
+    else body=`<p class="mute" style="margin:0 0 8px">${esc(A.name)} · ${t.seats} seats · min spend ${egp(A.min)}</p><span class="pill p-free">Free</span>${HAS('ordering')?`<h3 style="margin:22px 0 10px">Seat a walk-in</h3><form id="walkin" class="stack" style="margin-top:0"><label class="f">Name <input id="wname" placeholder="Optional" autocomplete="off"></label><div class="f telf">Phone${telField({id:'wphone',ph:'Optional, for WhatsApp'})}</div><div class="f" style="font-size:14px;font-weight:600">Guests<div class="stepper" style="margin-top:6px"><button type="button" data-a="wp" data-v="-1" aria-label="Fewer">−</button><b class="num" id="wparty">${Math.min(4,t.seats)}</b><button type="button" data-a="wp" data-v="1" aria-label="More">+</button></div></div><input type="hidden" id="wtable" value="${t.id}"><button class="btn teal" type="submit">Seat at ${esc(t.name)}</button></form>`:`<div class="stack"><button class="btn teal" data-a="newb">New booking</button></div>`}`;
     const wait=b?[]:S.bookings.filter(x=>!x.day&&inSit(x)&&!x.table&&!x.walkin&&['request','accepted','confirmed','arrived'].includes(x.status));
     if(wait.length)body+=`<h3 style="margin:24px 0 4px">Or give it to a booking</h3><div class="list">${wait.map(x=>`<button class="row" data-a="give" data-v="${x.id}:${t.id}"><span class="t">${t12(x.time).split(NB)[0]}</span><span><span class="n">${esc(G(x.gid).name)}</span><span class="s">${gN(x.party)} · ${esc(AR(x.area).name)}${x.party>t.seats?' · bigger than this table':''}</span></span>${pillFor(x.status)}</button>`).join('')}</div>`;}
   if(d.k==='booking'){const b=B(d.id);title=esc(G(b.gid).name);body=bookingBody(b)}
@@ -751,7 +677,7 @@ function openSheet(d,refresh){
     <div class="conn"><div><b>Offers on WhatsApp</b><div class="mute" style="font-size:14px">${g.consent?'Agreed on the booking page':'Has not agreed. We will not send offers.'}</div></div><span class="pill ${g.consent?'p-arrived':'p-free'}">${g.consent?'Yes':'No'}</span></div>
     ${hist.length?`<h3 style="margin-top:16px">Bookings</h3>${hist.map(b=>`<div class="conn"><span>${dayStr(b.day)} · ${t12(b.time)} · ${gN(b.party)}</span>${pillFor(b.status)}</div>`).join('')}`:''}`}
   if(d.k==='scan'){title='Scan pass';body=d.res?scanResult(d.res):`<video class="cam" id="cam" playsinline muted></video><p class="mute" style="text-align:center;margin:8px 0" id="camhint">Hold the QR inside the frame</p>${nfcHint()}<form id="scanform" class="scanin"><input class="search" style="margin:0" id="scancode" placeholder="Or paste the pass link" autocomplete="off"><button class="btn sm" type="submit">Check</button></form>`;if(!d.res&&!refresh)setTimeout(startCam,60)}
-  if(d.k==='more'){title='More';body=`<div class="stack" style="margin-top:0">${ROLE==='manager'?NAV.filter(n=>MORE.includes(n[0])&&CAN(n[2])).map(([k,l])=>`<button class="btn ghost wide" style="justify-content:flex-start" data-a="go" data-v="${k}">${ic(k)}${l}</button>`).join(''):''}<div style="margin-top:12px">${whoBox()}</div></div>`}
+  if(d.k==='more'){title='More';body=`<div class="stack" style="margin-top:0">${ROLE==='manager'?NAV.filter(n=>MORE.includes(n[0])&&navOn(n)).map(([k,l])=>`<button class="btn ghost wide" style="justify-content:flex-start" data-a="go" data-v="${k}">${ic(k)}${l}</button>`).join(''):''}<div style="margin-top:12px">${whoBox()}</div></div>`}
   if(d.k==='venue'){title='Your venues';body=`<p class="mute" style="margin:0 0 12px">One XTRA account, many venues. Each has its own floor map, slots, staff and booking link.</p><div class="stack" style="margin-top:0">${ME.venues.map((v,i)=>`<button class="btn ${i===S.vi?'':'ghost'} wide" style="justify-content:space-between" data-a="setvenue" data-v="${i}"><span>${esc(v.name)}</span><span style="font-weight:400;opacity:.8">${esc(ME.user.isSuperAdmin?(v.active===false?'Paused':''):v.roleName||ROLE_NAME[v.role]||'')}</span></button>`).join('')}</div>${repMulti()&&CAN("reports")?`<button class="btn ghost wide" style="margin-top:12px" data-a="repall">${ic('reports')}Compare all venues</button>`:''}
     ${ME.user.isSuperAdmin?`<button class="btn ghost wide" style="margin-top:16px" data-a="go" data-v="admin">${ic('admin')}New venue, roles and accounts in XTRA admin</button>`:''}`}
   if(!title){const r=orderSheet(d)||shiftSheet(d)||prSheet(d)||hostSheet(d);if(r){title=r[0];body=r[1]}}
@@ -829,8 +755,9 @@ deprefund:v=>{if(S.depKill!==v){S.depKill=v;openSheet(S.sheet,true);setTimeout((
 markpaid:v=>act(()=>POST(vurl(`/reservations/${v}/deposit-paid`)),'Deposit recorded. QR pass sent.'),
 resend:v=>act(()=>POST(vurl(`/reservations/${v}/resend`)),`Sent again by ${chWord()}`,{reload:false}),
 noshow:v=>act(()=>POST(vurl(`/reservations/${v}/no-show`)),'Marked as no-show. Table is free again.'),
-seat:v=>{const b=B(v),tableId=b.table||autoTable(b);if(!tableId){toast('No free table in this area. Pick one on the floor.');return}
+seattb:v=>{const b=B(v),tableId=b.table||autoTable(b);if(!tableId){toast('No free table in this area. Pick one on the floor.');return}
   act(()=>POST(vurl(`/reservations/${v}/seat`),{tableId}),`${first(b)} seated at ${TN(tableId)}`)},
+leftt:v=>{const b=B(v);act(()=>POST(vurl(`/reservations/${v}/complete`)),b.table?`${TN(b.table)} is free`:'Done').then(r=>r&&closeSheet())},
 toorder:v=>{S.otable=v;ACT.go('orders')},
 checkin:v=>{const [k,id]=v.split(':');act(()=>k==='l'?POST(vurl(`/guestlist/${id}/checkin`)):POST(vurl('/checkin/manual'),k==='t'?{ticketId:id}:{reservationId:id}),r=>r.ok?`${r.name} checked in${r.type==='booking'&&r.table?' · Table '+r.table:''}`:checkinWhy(r))},
 scan:()=>{closeCam();openSheet({k:'scan'})},
@@ -1502,7 +1429,7 @@ btcopy:v=>{const t=EVL(S.evSel).promos.filter(p=>p.batch===v).map(p=>p.code).joi
 protg:v=>{const p=EVL(S.evSel).promos.find(x=>x.id===v),on=p.on===false;act(()=>PATCH(vurl(`/promos/${v}`),{active:on}),`${p.code} ${on?'is live':'paused'}`)},
 prodel:v=>{const p=EVL(S.evSel).promos.find(x=>x.id===v);act(()=>DEL(vurl(`/promos/${v}`)),`${p.code} deleted`)}
 };
-Object.assign(ACT,PAGEACT,GACT,EVACT,ACCACT);
+Object.assign(ACT,GACT,EVACT,ACCACT);
 ACT.evdone=()=>{const id=S.edEvent;S.edEvent=null;S.sel=null;VIEW='events';S.evSel=id;S.evp=newEVP();render();$('#main').scrollTop=0};
 /* ---------- edit an event's details after it is made ---------- */
 const tzYmd=d=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ}).format(new Date(d));
@@ -1793,7 +1720,7 @@ loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep){readerSetup();awa
 /* ---------- start ---------- */
 (()=>{const p=location.pathname;
   if(/^\/q\/[^/]+$/.test(p))return addEventListener('DOMContentLoaded',()=>bootTable(p));
-  if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return bootGuest(p);
+  if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return addEventListener('DOMContentLoaded',()=>bootGuest(p));
   if(TOKEN)bootStaff();else loginScreen()})();
 
 /* Pinch the event seat map to zoom: the SVG resizes live, the zoom is saved when the fingers lift. */

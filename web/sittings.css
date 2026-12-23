@@ -30,7 +30,8 @@
 .gsits b{font-size:19px}
 .gsits span{font-size:14px}
 .gsits small{font-size:13px;color:#5b6280;margin-top:4px}
-.gsits button.on{border-color:var(--vc);box-shadow:inset 0 0 0 1.5px var(--vc)}
+.gsits button.on{background:var(--vc);border-color:var(--vc);color:var(--von)}
+.gsits button.on small{color:inherit;opacity:.8}
 .gsits button:disabled{opacity:.5}
 .gmenus{border:1.5px solid var(--line);border-radius:14px;overflow:hidden}
 .gmenu{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line)}
@@ -41,8 +42,4 @@
 .gmenu .stepper{flex:none}
 .gmenu .stepper b{min-width:26px;font-size:17px}
 .gmenu .stepper button:disabled{opacity:.35}
-.gmhint{font-size:13px;color:#5b6280;margin:8px 0 0}
-.gmain .days{display:flex;overflow-x:auto;scrollbar-width:none;margin:0 -2px;padding:2px;scroll-snap-type:x proximity}
-.gmain .days::-webkit-scrollbar{display:none}
-.gmain .days button{flex:0 0 calc((100% - 24px)/4.4);scroll-snap-align:start}
 .xtras{margin:18px 0 0;font-size:14px;color:var(--mute)}
