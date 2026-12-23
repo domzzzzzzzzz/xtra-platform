@@ -381,7 +381,7 @@ function turnBy(e,d){if(isT(e)){e.rot=((e.rot||0)+d+360)%360;return}if(e.kind===
 const OPS={undo,redo,best,fit:()=>fit(),zin:()=>zoom(1.3),zout:()=>zoom(1/1.3),
   /* The copy lands beside the original, on the first side with free floor. */
   dup(){const P=picked().filter(e=>e.kind!=='zone');if(!P.length)return;const Bs=P.map(ebox),x0=Math.min(...Bs.map(b=>b.x)),x1=Math.max(...Bs.map(b=>b.x+b.w)),y0=Math.min(...Bs.map(b=>b.y)),y1=Math.max(...Bs.map(b=>b.y+b.h)),w=x1-x0+.9*U,h=y1-y0+.9*U,R=room(),O=L().filter(e=>e.kind!=='zone').map(ebox);
-    const ok=([dx,dy])=>x0+dx>=0&&y0+dy>=0&&x1+dx<=R.w*U&&y1+dy<=R.h*U&&!Bs.some(b=>O.some(o=>gapTo(o,{...b,x:b.x+dx,y:b.y+dy})<AISLE)),side=[1,2,3].flatMap(n=>[[w*n,0],[0,h*n],[-w*n,0],[0,-h*n]]).find(ok)||[.7*U,.7*U];
+    const ok=([dx,dy])=>x0+dx>=0&&y0+dy>=0&&x1+dx<=R.w*U&&y1+dy<=R.h*U&&!Bs.some(b=>O.some(o=>gapTo(o,{...b,x:b.x+dx,y:b.y+dy})<AISLE)),side=[1,2,3].flatMap(n=>[[w*n,0],[0,h*n],[-w*n,0],[0,-h*n]]).find(ok)||(p=>[p.x-(x0+x1)/2,p.y-(y0+y1)/2])(spot(x1-x0,y1-y0));
     E.sel=new Set(copies(P,...side).map(e=>e.id));commit()},
   del(){const P=picked(),busy=P.find(e=>isT(e)&&atTable(e.id));if(busy){toast(`${busy.name} has a booking tonight. Move it first.`);return}
     const z=P.filter(e=>e.kind==='zone');if(z.length&&L().filter(e=>e.kind==='zone').length<=z.length){toast('Keep at least one area.');return}
