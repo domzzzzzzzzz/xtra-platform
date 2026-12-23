@@ -162,6 +162,13 @@
       "when": 1797980421145,
       "tag": "0022_ticket_nfc",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798048955320,
+      "tag": "0024_table_menu",
+      "breakpoints": true
     }
   ]
 }
