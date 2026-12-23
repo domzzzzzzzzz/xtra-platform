@@ -400,7 +400,7 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
   // message for the rest (their ticket, or a link to the whole order).
   // The event decides how: a locked link (default), the QR as a picture, or both.
   // Until Meta approves xtra_ticket_qr, the link still goes so nobody is left without a ticket.
-  const qrOn = event.qrDelivery !== 'link' && waOn('xtra_ticket_qr');
+  const qrOn = event.entry !== 'nfc' && event.qrDelivery !== 'link' && waOn('xtra_ticket_qr');
   const linkToo = !qrOn || event.qrDelivery === 'both';
   const sendQr = async (to: string, items: typeof list) => {
     if (!qrOn) return;

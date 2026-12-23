@@ -58,7 +58,7 @@ const absolute = (u?: string | null) => {
 const brand = (c?: string | null) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : '#12153f');
 
 /** Under the list of passes in every email. */
-export const PASS_HELP = 'Open it on your phone and log in with your WhatsApp number to show the QR at the door. Only that number can open it.';
+export const PASS_HELP = 'Open it on your phone and log in with your WhatsApp number to use it at the door. Only that number can open it.';
 
 export function renderEmail(d: EmailDoc): string {
   const color = brand(d.venue.color);

@@ -6,6 +6,7 @@ import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { parse, venueAccess, MANAGERS, DOOR, FLOOR, egp } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { readDoor, tagUid } from '../lib/nfc.js';
 import { normalizePhone, qrToken, shortCode } from '../lib/codes.js';
 import { nightOf, prettyDate, weekdayOf } from '../lib/dates.js';
 import { notifyGuest } from '../integrations/notify.js';
@@ -301,7 +302,7 @@ export default async function reservations(app: FastifyInstance) {
     if (b.ticketId) {
       const [t] = await db.select({ qr: schema.tickets.qrToken }).from(schema.tickets).where(eq(schema.tickets.id, b.ticketId));
       if (!t) throw notFound('Ticket not found');
-      return checkIn(req.params.venueId, t.qr, { idOk: true });
+      return checkIn(req.params.venueId, t.qr, { idOk: true, byName: true });
     }
     if (!b.reservationId) throw badRequest('Pick a booking or a ticket');
     const r = await loadRes(req.params.venueId, b.reservationId);
@@ -400,8 +401,39 @@ export default async function reservations(app: FastifyInstance) {
   /* ---------- door check-in: one scan works for booking passes and tickets */
   app.post<{ Params: P }>('/venues/:venueId/checkin', async (req) => {
     await venueAccess(req, req.params.venueId, DOOR);
-    const { token, idOk } = parse(z.object({ token: z.string().min(10).max(200), idOk: z.boolean().optional() }), req.body);
+    const { token, idOk } = parse(z.object({ token: z.string().min(8).max(200), idOk: z.boolean().optional() }), req.body);
     return checkIn(req.params.venueId, token, { idOk });
+  });
+
+  /* Give an NFC card or wristband to a ticket. A new one replaces the ticket's old one. */
+  app.post<{ Params: P }>('/venues/:venueId/checkin/tag', async (req, reply) => {
+    const { user } = await venueAccess(req, req.params.venueId, DOOR);
+    const b = parse(z.object({ tag: z.string().max(60), ticketId: z.string().uuid() }), req.body);
+    const uid = tagUid(b.tag);
+    if (!uid || readDoor(b.tag).via !== 'tag') throw badRequest('That is not an NFC card or wristband', 'not_a_tag');
+    const [t] = await db.select({ t: schema.tickets, e: schema.events, status: schema.ticketOrders.status }).from(schema.tickets)
+      .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId))
+      .innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
+      .where(and(eq(schema.tickets.id, b.ticketId), eq(schema.events.venueId, req.params.venueId)));
+    if (!t || t.status !== 'paid') throw notFound('Ticket not found');
+    if (t.e.entry === 'qr') throw badRequest('NFC is off for this event', 'nfc_off');
+    if (t.t.checkedInAt) throw conflict('This guest is already in', 'already_in');
+    const venue = await venueOf(req.params.venueId);
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.ticketTags).where(eq(schema.ticketTags.ticketId, t.t.id));
+      const [row] = await tx.insert(schema.ticketTags).values({ venueId: venue.id, eventId: t.e.id, ticketId: t.t.id, uid, linkedBy: user.sub }).onConflictDoNothing().returning();
+      if (!row) throw conflict('This card or wristband already belongs to another guest', 'tag_taken');
+    });
+    reply.code(201);
+    return { ticketId: t.t.id, name: `${t.t.firstName} ${t.t.lastName}`.trim(), event: t.e.title, tonight: nightOf(t.e.startsAt, venue.timezone) === nightOf(new Date(), venue.timezone) };
+  });
+
+  /* Linked to the wrong guest, or lost: it stops working. */
+  app.delete<{ Params: P & { ticketId: string } }>('/venues/:venueId/checkin/tag/:ticketId', async (req) => {
+    await venueAccess(req, req.params.venueId, DOOR);
+    const [gone] = await db.delete(schema.ticketTags).where(and(eq(schema.ticketTags.venueId, req.params.venueId), eq(schema.ticketTags.ticketId, parse(z.string().uuid(), req.params.ticketId)))).returning();
+    if (!gone) throw notFound('Nothing is linked to this ticket');
+    return { ok: true };
   });
 }
 
@@ -422,7 +454,26 @@ export type DoorGuest = { vip: boolean; visits: number; tags: string[]; birthDat
 export type CheckInResult =
   | ({ ok: true; type: 'booking'; name: string; party: number; arrivedCount: number; table: string | null; minSpend: number; note: string; needsId?: boolean; minAge?: number } & DoorGuest)
   | ({ ok: true; type: 'ticket'; name: string; ticketType: string; event: string; seat: string | null; needsId?: boolean; minAge?: number } & DoorGuest)
-  | { ok: false; reason: 'unknown' | 'already_in' | 'not_confirmed' | 'wrong_night' | 'wrong_venue' | 'transferred'; name?: string; at?: Date | null; to?: string };
+  | { ok: false; reason: 'unknown' | 'already_in' | 'not_confirmed' | 'wrong_night' | 'wrong_venue' | 'transferred' | 'nfc_only' | 'qr_only' | 'phone_tap'; name?: string; at?: Date | null; to?: string }
+  /** A card or wristband nobody has yet: the door can give it to a guest of one of these events. */
+  | { ok: false; reason: 'tag_unlinked'; events: { id: string; title: string; startsAt: Date }[]; name?: string; at?: Date | null; to?: string };
+
+/** The ticket a tapped card or wristband belongs to tonight, or why there is none. */
+async function byTag(venueId: string, uid: string, timezone: string): Promise<{ token: string } | Extract<CheckInResult, { ok: false }>> {
+  const tonight = nightOf(new Date(), timezone);
+  const linked = await db.select({ qr: schema.tickets.qrToken, first: schema.tickets.firstName, last: schema.tickets.lastName, startsAt: schema.events.startsAt }).from(schema.ticketTags)
+    .innerJoin(schema.tickets, eq(schema.tickets.id, schema.ticketTags.ticketId)).innerJoin(schema.events, eq(schema.events.id, schema.ticketTags.eventId))
+    .where(and(eq(schema.ticketTags.venueId, venueId), eq(schema.ticketTags.uid, uid)));
+  const now = linked.find((l) => nightOf(l.startsAt, timezone) === tonight);
+  if (now) return { token: now.qr };
+  const events = (await db.select({ id: schema.events.id, title: schema.events.title, startsAt: schema.events.startsAt }).from(schema.events)
+    .where(and(eq(schema.events.venueId, venueId), ne(schema.events.entry, 'qr'), inArray(schema.events.status, ['published', 'ended']))).orderBy(schema.events.startsAt))
+    .filter((e) => nightOf(e.startsAt, timezone) >= tonight);
+  // Already given out for a coming event. An event tonight wins: wristbands get used again.
+  const later = linked.find((l) => nightOf(l.startsAt, timezone) > tonight);
+  if (later && !events.some((e) => nightOf(e.startsAt, timezone) === tonight)) return { ok: false, reason: 'wrong_night', name: `${later.first} ${later.last}`.trim() };
+  return events.length ? { ok: false, reason: 'tag_unlinked', events } : { ok: false, reason: 'unknown' };
+}
 
 export const ageOn = (birth: string | null, at = new Date()) => {
   if (!birth) return null;
@@ -453,8 +504,17 @@ async function ticketVisit(venueId: string, guestId: string) {
  * scan only shows who it is (needsId) and nothing is marked; the door then
  * sends the same token again with idOk once the ID matches.
  */
-export async function checkIn(venueId: string, token: string, opts: { idOk?: boolean } = {}): Promise<CheckInResult> {
+export async function checkIn(venueId: string, raw: string, opts: { idOk?: boolean; /** Picked from the door list, nothing was scanned. */ byName?: boolean } = {}): Promise<CheckInResult> {
   const venue = await venueOf(venueId);
+  const read = opts.byName ? { via: 'qr' as const, token: raw } : readDoor(raw);
+  if (read.via === 'phone') return { ok: false, reason: 'phone_tap' };
+  if (read.via === 'bad') return { ok: false, reason: 'unknown' };
+  let token: string;
+  if (read.via === 'tag') {
+    const found = await byTag(venueId, read.uid, venue.timezone);
+    if (!('token' in found)) return found;
+    token = found.token;
+  } else token = read.token;
   const tonight = nightOf(new Date(), venue.timezone);
   const door = venue.settings.door;
   const askId = Boolean(door?.idCheck) && !opts.idOk;
@@ -499,6 +559,8 @@ export async function checkIn(venueId: string, token: string, opts: { idOk?: boo
     if (t.o.status !== 'paid') return { ok: false, reason: 'not_confirmed', name };
     if (nightOf(t.e.startsAt, venue.timezone) !== tonight) return { ok: false, reason: 'wrong_night', name };
     if (t.t.checkedInAt) return { ok: false, reason: 'already_in', name, at: t.t.checkedInAt };
+    if (!opts.byName && t.e.entry === 'nfc' && read.via === 'qr') return { ok: false, reason: 'nfc_only', name };
+    if (t.e.entry === 'qr' && read.via !== 'qr') return { ok: false, reason: 'qr_only', name };
     // The holder's own profile when the ticket carries their phone, else the buyer's.
     const holder = t.t.phone ? (await db.select({ id: schema.guests.id }).from(schema.guests).where(eq(schema.guests.phone, t.t.phone)))[0]?.id ?? null : t.o.guestId;
     const who = await doorGuest(venueId, holder, t.t.birthDate);

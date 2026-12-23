@@ -8,7 +8,7 @@ import { db, schema } from '../db/index.js';
 import { guestUser, parse } from '../lib/http.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { byNight, nightOf, weekdayOf } from '../lib/dates.js';
-import { appleWalletLink, applePkpass, appleWalletReady, googleWalletLink, googleWalletReady } from '../integrations/wallet.js';
+import { appleWalletLink, applePkpass, appleNfcReady, googleNfcReady, appleWalletReady, googleWalletLink, googleWalletReady } from '../integrations/wallet.js';
 import { findPass, maskPhone, mayOpen, samePhone, viewerPhone, walletKey, walletKeyOk } from './pass-access.js';
 import { appleImages, livePass, loadPass } from './passes.js';
 
@@ -37,7 +37,7 @@ export default async function publicRoutes(app: FastifyInstance) {
     const [t] = await db.select({ qr: schema.tickets.qrToken }).from(schema.tickets)
       .innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
       .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId))
-      .where(and(eq(schema.tickets.linkToken, token), eq(schema.ticketOrders.status, 'paid'), ne(schema.events.qrDelivery, 'link')));
+      .where(and(eq(schema.tickets.linkToken, token), eq(schema.ticketOrders.status, 'paid'), ne(schema.events.qrDelivery, 'link'), ne(schema.events.entry, 'nfc')));
     if (!t) throw notFound('QR not found');
     return reply.header('Cache-Control', 'private, max-age=3600').type('image/png').send(await qrPng(t.qr));
   });
@@ -171,13 +171,15 @@ export default async function publicRoutes(app: FastifyInstance) {
       }
       const v = p.view;
       return {
-        locked: true, type: v.type, event: v.event ?? null, venue: v.venue, startsAt: v.startsAt ?? null, date: v.date ?? null, time: v.time ?? null,
+        locked: true, type: v.type, entry: v.entry ?? 'qr', event: v.event ?? null, venue: v.venue, startsAt: v.startsAt ?? null, date: v.date ?? null, time: v.time ?? null,
         ticketType: v.ticketType ?? null, posterUrl: v.posterUrl ?? null, phoneHint: maskPhone(ref.owner!), signedInAs: viewer ? maskPhone(viewer) : null,
       };
     }
     const link = ref.linkToken;
     return {
-      ...p.view, locked: false, qr: ref.qrToken, link, mine: Boolean(ref.owner),
+      ...p.view, locked: false,
+      // NFC only: the page never gets a QR to show.
+      qr: p.info.entry === 'nfc' ? null : ref.qrToken, nfc: { apple: appleNfcReady(), google: googleNfcReady() }, link, mine: Boolean(ref.owner),
       googleWalletUrl: googleWalletReady() ? `${googleWalletLink(link)}?k=${walletKey(link)}` : null,
       appleWallet: appleWalletReady() ? { configured: true, url: `${appleWalletLink(link)}?k=${walletKey(link)}` } : { configured: false },
     };

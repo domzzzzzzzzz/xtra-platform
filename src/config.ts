@@ -36,6 +36,8 @@ export const config = {
     issuerId: env.GOOGLE_WALLET_ISSUER_ID ?? '',
     serviceAccountEmail: env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL ?? '',
     privateKey: (env.GOOGLE_WALLET_PRIVATE_KEY ?? '').replace(/\\n/g, '\n'),
+    /** Smart Tap: the redemption issuer whose readers may read our passes. Empty = no NFC in Google passes. */
+    smartTapIssuerId: env.GOOGLE_SMART_TAP_ISSUER_ID ?? '',
   },
   /** Apple Wallet: Pass Type ID certificate (PEM text; "\n" escapes allowed). */
   appleWallet: {
@@ -48,6 +50,11 @@ export const config = {
     /** Or simply the .p12 exported from Keychain (base64) and its password. */
     p12: env.APPLE_PASS_P12 ?? '',
     p12Password: env.APPLE_PASS_P12_PASSWORD ?? '',
+    /**
+     * The reader's public key (P-256, compressed, base64). Set it only once the
+     * certificate above is one Apple issued with NFC: iPhones refuse NFC passes signed without it.
+     */
+    nfcPublicKey: (env.APPLE_NFC_PUBLIC_KEY ?? '').replace(/-----[^-]+-----|\s+/g, ''),
   },
   holdMinutes: 10,
 };

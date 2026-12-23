@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { PKPass } from 'passkit-generator';
 import forge from 'node-forge';
 import { config } from '../config.js';
+import { nfcValue, type Entry } from '../lib/nfc.js';
 
 export type PassField = { key: 'section' | 'row' | 'seat' | 'area' | 'table' | 'guests' | 'entry'; label: string; value: string };
 
@@ -56,6 +57,8 @@ export type PassInfo = {
   voided?: boolean;
   /** The guest's pass page. */
   passUrl: string;
+  /** How this event lets guests in. Passes without it (bookings) use the QR. */
+  entry?: Entry;
 };
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url');
@@ -83,6 +86,11 @@ export const googleWalletReady = () => {
   const g = config.googleWallet;
   return Boolean(g.issuerId && g.serviceAccountEmail && g.privateKey);
 };
+
+/** Google passes can be tapped on a Smart Tap reader. */
+export const googleNfcReady = () => googleWalletReady() && Boolean(config.googleWallet.smartTapIssuerId);
+const taps = (p: PassInfo) => (p.entry === 'nfc' || p.entry === 'both') && !p.voided;
+const showsQr = (p: PassInfo) => p.entry !== 'nfc';
 
 const googleIds = (p: PassInfo) => {
   const g = config.googleWallet;
@@ -127,6 +135,7 @@ export function googleClass(p: PassInfo) {
     logo: { sourceUri: { uri: p.hasLogo ? walletImageUrl.logo(p.venueId) : walletImageUrl.xtraLogo() }, contentDescription: lang(p.hasLogo ? p.venueName : 'XTRA') },
     ...(hero ? { heroImage: { sourceUri: { uri: hero }, contentDescription: lang(p.kind === 'ticket' ? p.title : p.venueName) } } : {}),
     classTemplateInfo: googleTemplate,
+    ...(googleNfcReady() ? { enableSmartTap: p.entry === 'nfc' || p.entry === 'both', redemptionIssuers: [config.googleWallet.smartTapIssuerId] } : {}),
     ...(p.lat != null && p.lng != null ? { locations: [{ latitude: p.lat, longitude: p.lng }] } : {}),
   };
 }
@@ -148,7 +157,8 @@ export function googleObject(p: PassInfo) {
     ...(p.code ? { ticketNumber: p.code, reservationInfo: { confirmationCode: p.code } } : {}),
     ...(seatInfo ? { seatInfo } : {}),
     hexBackgroundColor: brand(p.color),
-    barcode: { type: 'QR_CODE', value: p.qrToken, alternateText: p.code || p.qrToken.slice(0, 8).toUpperCase() },
+    ...(showsQr(p) ? { barcode: { type: 'QR_CODE', value: p.qrToken, alternateText: p.code || p.qrToken.slice(0, 8).toUpperCase() } } : {}),
+    ...(taps(p) && googleNfcReady() ? { smartTapRedemptionValue: nfcValue(p.qrToken) } : {}),
     // The card rows read these by id (see googleTemplate); they also list in the pass details.
     textModulesData: [
       { id: 'date', header: 'Date', body: cairo(p.startsAt, { weekday: 'short', day: 'numeric', month: 'short' }) },
@@ -213,6 +223,7 @@ const WALLET_API = 'https://walletobjects.googleapis.com/walletobjects/v1';
 export async function googleUpdate(p: PassInfo): Promise<boolean> {
   if (!googleWalletReady()) return false;
   const token = await googleAccessToken();
+  // PATCH keeps what is not sent, so a QR or tap value the pass no longer has goes as null.
   const call = async (kind: 'eventTicketClass' | 'eventTicketObject', body: { id: string }) => {
     const res = await fetch(`${WALLET_API}/${kind}/${encodeURIComponent(body.id)}`, {
       method: 'PATCH', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -221,7 +232,7 @@ export async function googleUpdate(p: PassInfo): Promise<boolean> {
     if (!res.ok) throw new Error(`Google ${kind}: ${res.status} ${await res.text()}`);
     return true;
   };
-  if (!(await call('eventTicketObject', googleObject(p)))) return false;
+  if (!(await call('eventTicketObject', { barcode: null, ...(googleNfcReady() ? { smartTapRedemptionValue: null } : {}), ...googleObject(p) }))) return false;
   await call('eventTicketClass', googleClass(p));
   return true;
 }
@@ -264,6 +275,14 @@ export function appleCreds(): AppleCreds | null {
 }
 
 export const appleWalletReady = () => appleCreds() !== null;
+/** iPhone passes can be tapped on a reader (needs Apple's NFC certificate and the reader's public key). */
+export const appleNfcReady = () => appleWalletReady() && Boolean(config.appleWallet.nfcPublicKey);
+
+/** What the guest does at the door with a wallet pass. `live` = this wallet's passes can be tapped. */
+export const doorHelp = (entry: Entry | undefined, live: boolean) =>
+  entry === 'nfc' ? (live ? 'Hold your phone near the reader.' : 'Tap the card or wristband you were given. No card yet? Give your name at the door.')
+    : entry === 'both' && live ? 'Hold your phone near the reader, or show this QR.'
+      : 'Show this QR.';
 
 /** Apple's WWDR G4 intermediate: from APPLE_WWDR_CERT, or downloaded from Apple once. */
 let wwdrCache: string | null = null;
@@ -372,11 +391,12 @@ export async function applePkpass(p: PassInfo, img: AppleImages = {}): Promise<B
     { key: 'venue', label: 'Venue', value: [p.venueName, p.address].filter(Boolean).join(', ') },
     { key: 'place', label: 'Your place', value: p.subtitle, changeMessage: 'Your place changed: %@' },
     { key: 'link', label: 'Your pass online', value: p.passUrl, attributedValue: `<a href="${p.passUrl}">Open my pass</a>` },
-    { key: 'help', label: 'At the door', value: 'Show this QR. Each guest needs their own pass.' },
+    { key: 'help', label: 'At the door', value: `${doorHelp(p.entry, appleNfcReady())} Each guest needs their own pass.` },
     // Apple requires the issuer's name, address, phone and email for questions and complaints.
     { key: 'issuer', label: 'Issued by', value: issuerContact() },
   );
-  pass.setBarcodes({ message: p.qrToken, format: 'PKBarcodeFormatQR', messageEncoding: 'iso-8859-1', altText: p.qrToken.slice(0, 8).toUpperCase() });
+  if (taps(p) && appleNfcReady()) pass.setNFC({ message: nfcValue(p.qrToken), encryptionPublicKey: config.appleWallet.nfcPublicKey });
+  if (showsQr(p)) pass.setBarcodes({ message: p.qrToken, format: 'PKBarcodeFormatQR', messageEncoding: 'iso-8859-1', altText: p.qrToken.slice(0, 8).toUpperCase() });
   return pass.getAsBuffer();
 }
 
