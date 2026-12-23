@@ -43,4 +43,32 @@ describe('Admin accounts', () => {
     expect((await sara.get('/api/admin/admins')).status).toBe(401);
     expect((await a.get('/api/admin/admins')).body).toHaveLength(1);
   });
+
+  it('lets only an admin set a new password for someone else', async () => {
+    const a = client(app);
+    await a.login('boss@xtra.eg', 'new-pass-123');
+    const v = await a.post('/api/admin/venues', { name: 'Saba', owner: { name: 'Omar', email: 'omar@saba.eg', password: 'omar-pass-1' } });
+    const vid = v.body.id ?? v.body.venue.id;
+    const omar = client(app);
+    await omar.login('omar@saba.eg', 'omar-pass-1');
+    const waiter = await omar.post(`/api/venues/${vid}/staff`, { name: 'Ali', email: 'ali@saba.eg', password: 'ali-pass-12', role: 'waiter' });
+    const id = waiter.body.userId, url = `/api/admin/users/${id}/password`;
+
+    expect((await client(app).put(url, { password: 'stolen-pass' })).status).toBe(401);
+    expect((await omar.put(url, { password: 'stolen-pass' })).status).toBe(403); // venue owners cannot
+    expect((await a.put(url, { password: 'short' })).status).toBe(400);
+    expect((await a.put('/api/admin/users/00000000-0000-4000-8000-000000000000/password', { password: 'long-enough' })).status).toBe(404);
+    const me = (await a.get('/api/admin/admins')).body.find((x: any) => x.me);
+    expect((await a.put(`/api/admin/users/${me.id}/password`, { password: 'long-enough' })).status).toBe(400);
+
+    const ali = client(app);
+    await ali.login('ali@saba.eg', 'ali-pass-12');
+    await new Promise((r) => setTimeout(r, 2100));
+    const ok = await a.put(url, { password: 'fresh-pass-1' });
+    expect(ok.status).toBe(200);
+    expect(Object.keys(ok.body).sort()).toEqual(['email', 'id', 'name']);
+    expect((await ali.get('/api/auth/me')).status).toBe(401);
+    expect((await client(app).login('ali@saba.eg', 'ali-pass-12')).status).toBe(401);
+    expect((await client(app).login('ali@saba.eg', 'fresh-pass-1')).status).toBe(200);
+  });
 });
