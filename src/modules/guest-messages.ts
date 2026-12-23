@@ -3,6 +3,7 @@
  * values) and the branded email for each moment of a booking or ticket.
  * The template names and texts match docs/whatsapp-templates.md.
  */
+import { appleWalletReady, googleWalletReady } from '../integrations/wallet.js';
 import type { Receipt } from './receipts.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
@@ -176,7 +177,6 @@ export const winback = (v: VenueLike & { slug: string }, g: Person & { id: strin
   'We miss you. Come back this week, your table is waiting.',
   `Hi ${g.firstName}, it has been a while and ${v.name} misses you. Come back this week:`);
 
-/** One ticket, for its holder's WhatsApp. */
 /**
  * An invitation with a picture or a video on top (templates xtra_invite_image / xtra_invite_video,
  * header = the media). {{5}} carries the venue's own message.
@@ -191,7 +191,14 @@ export function qrWa(t: { firstName: string; qrUrl: string; event: string; when:
   return { name: 'xtra_ticket_qr', headerMedia: { type: 'image', link: t.qrUrl }, params: [t.firstName || 'there', t.event, t.when, t.type] };
 }
 
+/**
+ * One ticket, for its holder's WhatsApp. With a wallet set up and xtra_ticket_wallet approved,
+ * the message has two buttons: Add to Wallet (w/...) and Open ticket (t/...). Before that, only Open ticket.
+ */
 export function ticketWa(v: VenueLike, t: { firstName: string; link: string; type: string }, event: string, when: string): WaTemplate {
+  if (config.whatsapp.newTemplates.includes('xtra_ticket_wallet') && (appleWalletReady() || googleWalletReady())) {
+    return { name: 'xtra_ticket_wallet', header: v.name, params: [t.firstName || 'there', event, when, t.type], button: [`w/${t.link}`, `t/${t.link}`] };
+  }
   return { name: 'xtra_ticket', header: v.name, params: [t.firstName || 'there', event, when, t.type], button: `t/${t.link}` };
 }
 
@@ -322,7 +329,7 @@ export function ticketReceived(v: VenueLike, x: { to: string; from: string; even
   return {
     kind: 'ticket_transfer', subject: `${x.from} sent you a ticket · ${x.event}`,
     body: `Hi ${x.to}, ${x.from} sent you a ticket for ${x.event} at ${v.name}, ${x.when}. Open it with this WhatsApp number: ${url}`,
-    wa: { name: 'xtra_ticket', header: v.name, params: [x.to || 'there', x.event, x.when, x.type], button: `t/${x.link}` },
+    wa: ticketWa(v, { firstName: x.to, link: x.link, type: x.type }, x.event, x.when),
     mail: { venue: v, doc: {
       preheader: `${x.event}, ${x.when}. Your ticket is ready.`, title: `${x.from} sent you a ticket.`,
       intro: `Hi ${x.to}, this ticket for ${x.event} is now yours. It is in your name and lets you in once.`,

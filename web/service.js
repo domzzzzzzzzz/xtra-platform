@@ -312,4 +312,4 @@ ACT.send=async()=>{if(!OFF.on&&!OFF.q.length)return _send();const t=await tabCal
 setInterval(()=>{if(OFF.q.length&&!OFF.flushing&&navigator.onLine)flush()},10000);
 if(OFF.q.length)setTimeout(()=>{paintOff();flush()},1500);
 /* The app itself loads with no connection: a service worker keeps the last version. */
-if('serviceWorker' in navigator&&!/^\/(book|b|e|o|t|p|pl|r|q)\//.test(location.pathname))navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
+if('serviceWorker' in navigator&&!/^\/(book|b|e|o|t|p|w|pl|r|q)\//.test(location.pathname))navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});

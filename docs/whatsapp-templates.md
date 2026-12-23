@@ -15,6 +15,7 @@ Create these in WhatsApp Manager → Message templates. For all of them:
 | `xtra_booking_cancelled` | Utility | Hi {{1}}, your booking for {{2}} has been cancelled. {{3}} If you have any questions, reply to this message. | Nour · Sat 5 Dec · Your EGP 1,000 deposit will be refunded to your card within 7 days. | Choose another date | book/lumen-rooftop |
 | `xtra_booking_pass` | Utility | Hi {{1}}, you are on the guest list for {{2}} at {{3}}. Your entry pass is ready, please show it at the door when you arrive. | Nour · Sat 5 Dec · 10:00 PM | Open pass | p/abc123 |
 | `xtra_ticket` | Utility | Hi {{1}}, your {{4}} ticket for {{2}} on {{3}} is ready. Please show the QR code at the door when you arrive. | Nour · Afro Night · Sat 5 Dec, 10:00 pm · VIP | Open ticket | t/abc123 |
+| `xtra_ticket_wallet` | Utility | Hi {{1}}, your {{4}} ticket for {{2}} on {{3}} is ready. Save it to your phone wallet and have it ready at the door when you arrive. | Nour · Afro Night · Sat 5 Dec, 10:00 pm · VIP | **Two buttons:** 1. Add to Wallet, 2. Open ticket | 1. w/abc123, 2. t/abc123 |
 | `xtra_ticket_order` | Utility | Hi {{1}}, your {{2}} tickets for {{3}} on {{4}} are ready. Open them and share each one with its guest. | Nour · 4 · Afro Night · Sat 5 Dec, 10:00 pm | Open tickets | o/6JVFCS |
 | `xtra_visit_thanks` | Marketing | Hi {{1}}, thank you for spending the night with us. We hope to see you again soon. | Nour | Book again | book/lumen-rooftop |
 | `xtra_birthday` | Marketing | Hi {{1}}, your birthday is coming up and we would love to celebrate with you. Book your table now. | Nour | Book a table | book/lumen-rooftop |
@@ -70,3 +71,5 @@ The Meta app and the WhatsApp account are shared with other brands, so do not ch
 Without `WHATSAPP_APP_SECRET` the webhook refuses every call.
 
 `xtra_ticket_approved` and `xtra_ticket_declined` are for events with *Approve guests before they pay* on. Until Meta approves them, approved and declined guests are told by email only (the request-received message is always email only). Add both names to `WHATSAPP_NEW_TEMPLATES` once approved.
+
+`xtra_ticket_wallet` replaces `xtra_ticket` once it is approved and listed in `WHATSAPP_NEW_TEMPLATES` (needs Apple or Google Wallet set up). *Add to Wallet* opens `/w/<ticket>`: the guest logs in with their WhatsApp number if they have not yet, and the phone's own wallet opens. Keep `xtra_ticket` approved, it is the fallback. Orders with several tickets still use `xtra_ticket_order`; each ticket's page has the wallet buttons.

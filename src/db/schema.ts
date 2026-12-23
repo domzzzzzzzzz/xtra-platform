@@ -767,7 +767,7 @@ export const messages = pgTable('messages', {
 }, (t) => [index('messages_venue_idx').on(t.venueId), index('messages_to_idx').on(t.to, t.createdAt), index('messages_provider_idx').on(t.providerId), index('messages_ref_idx').on(t.ref)]);
 
 export type MessagePayload = {
-  whatsappTemplate?: { name: string; params: string[]; button?: string; header?: string; language?: string; headerMedia?: { type: 'image' | 'video'; link: string } } | null;
+  whatsappTemplate?: { name: string; params: string[]; button?: string | string[]; header?: string; language?: string; headerMedia?: { type: 'image' | 'video'; link: string } } | null;
   html?: string;
   fromName?: string;
   replyTo?: string;
