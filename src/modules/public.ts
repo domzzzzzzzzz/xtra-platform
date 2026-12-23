@@ -60,6 +60,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       areas: items.filter((i) => i.kind === 'zone').map((z) => ({ id: z.id, name: z.label, minSpend: z.minSpend, deposit: z.deposit, color: z.color })),
       /** The floor map, for venues that let guests pick their table. */
       layout: s.mapPick ? items.filter((i) => i.kind !== 'chair').map((i) => ({ id: i.id, kind: i.kind, shape: i.shape, label: i.label, x: i.x, y: i.y, w: i.w, h: i.h, rotation: i.rotation, seats: i.seats, zoneId: i.zoneId })) : [],
+      room: s.room ?? null,
     };
   });
 
