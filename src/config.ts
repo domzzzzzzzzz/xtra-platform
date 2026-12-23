@@ -38,6 +38,10 @@ export const config = {
     privateKey: (env.GOOGLE_WALLET_PRIVATE_KEY ?? '').replace(/\\n/g, '\n'),
     /** Smart Tap: the redemption issuer whose readers may read our passes. Empty = no NFC in Google passes. */
     smartTapIssuerId: env.GOOGLE_SMART_TAP_ISSUER_ID ?? '',
+    /** For the XTRA Door app: the Collector ID, and the readers' private key (PEM, "\n" escapes or base64 allowed) with its version in the console. */
+    smartTapCollectorId: env.GOOGLE_SMART_TAP_COLLECTOR_ID ?? '',
+    smartTapKeyVersion: Number(env.GOOGLE_SMART_TAP_KEY_VERSION || 1),
+    smartTapPrivateKey: env.GOOGLE_SMART_TAP_PRIVATE_KEY ?? '',
   },
   /** Apple Wallet: Pass Type ID certificate (PEM text; "\n" escapes allowed). */
   appleWallet: {

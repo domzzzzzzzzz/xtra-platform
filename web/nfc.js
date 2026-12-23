@@ -15,7 +15,7 @@ function doorRead(token){token=String(token||'').trim().split('/').pop();if(toke
   if(S.sheet?.k==='scan'&&S.sheet.res?.reason==='tag_unlinked'&&NX.q){toast('Finish linking this one first');return}
   S.sheet={k:'scan'};navigator.vibrate?.(60);doScan(token)}
 /** Android Chrome reads cards and wristbands itself. Must start from a tap on the screen. */
-async function nfcStart(){if(!webNfc()||NX.ctl||!nfcOn())return;
+async function nfcStart(){if(inApp()||!webNfc()||NX.ctl||!nfcOn())return;
   const ctl=NX.ctl=new AbortController();
   try{const r=new NDEFReader();
     const got=ev=>{if(VIEW==='door'&&S?.sheet?.k==='scan'&&ev.serialNumber)doorRead(ev.serialNumber)};
@@ -25,7 +25,9 @@ async function nfcStart(){if(!webNfc()||NX.ctl||!nfcOn())return;
 function nfcStop(){NX.ctl?.abort();NX.ctl=null}
 /** Under the camera: what this device can read. */
 function nfcHint(){if(!nfcOn())return '';
-  return `<div class="nfcline">${NFCICON}<span id="nfchint">${webNfc()?'Or hold the card or wristband to the back of this phone':'This device reads QR only. For NFC use an Android phone in Chrome, or connect an NFC reader.'}</span></div>`}
+  if(inApp()){const n=XtraReader.nfc();
+    return `<div class="nfcline">${NFCICON}<span id="nfchint">${n==='on'?'Or hold their phone, card or wristband to the back of this phone':n==='off'?'NFC is off on this phone.':'This phone has no NFC. It reads QR only.'}</span>${n==='off'?'<button class="btn sm" data-a="nfcset">Turn on</button>':''}</div>`}
+  return `<div class="nfcline">${NFCICON}<span id="nfchint">${webNfc()?'Or hold the card or wristband to the back of this phone':'This device reads QR only. For NFC use an Android phone with the XTRA Door app, or connect an NFC reader.'}</span></div>`}
 
 /* Readers type the code very fast and press Enter. The physical key is used, so the keyboard language does not matter. */
 const wedge={buf:'',at:0};
@@ -48,6 +50,22 @@ document.addEventListener('keydown',e=>{
     return}
   const ch=keyChar(e);if(!ch)return;
   wedge.buf=(fast?wedge.buf:'')+ch;wedge.at=now},true);
+
+/* ---------- XTRA Door, the Android app (android/) ----------
+   The app shows this website and adds window.XtraReader. It calls xtraTap for everything held to the phone. */
+const inApp=()=>!!window.XtraReader;
+/** Gives the app the reader key of the signed-in venue, so it can read tickets in Google Wallet. */
+async function readerSetup(){if(!inApp())return;XtraReader.clearReader();if(!CAN('door'))return;
+  try{const {google:g}=await GET(vurl('/door/reader'));if(g)XtraReader.setReader(g.collectorId,g.keyVersion,g.key)}catch(_){}}
+window.xtraTap=(what,value)=>{if(!S||!ME)return toast('Sign in first');
+  if(!CAN('door'))return toast('Your account cannot check guests in');
+  if(what==='read'){if(VIEW!=='door')ACT.go('door');return doorRead(value)}
+  navigator.vibrate?.([60,60,60]);
+  toast({unlock:'Ask them to unlock their phone and open the ticket, then tap again',again:'Could not read it. Hold both phones back to back for a second.',
+    refused:'Google Wallet refused this reader. Use the QR or find them by name.',setup:'Phone taps are not set up yet. Use the QR or find them by name.'}[what]||'Tap again')};
+window.xtraNfcState=()=>{if(S?.sheet?.k==='scan'&&!S.sheet.res){const h=$('#nfchint')?.parentElement;if(h)h.outerHTML=nfcHint()}};
+window.xtraBack=()=>{if(S?.sheet){ACT.close();return true}if(S&&VIEW!=='door'&&CAN('door')){ACT.go('door');return true}return false};
+ACT.nfcset=()=>XtraReader.nfcSettings();
 
 const scan0=ACT.scan;
 ACT.scan=()=>{NX.last='';scan0();nfcStart()};

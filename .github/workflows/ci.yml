@@ -24,3 +24,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openjdk-21-jdk-headless aapt apksigner zipalign dalvik-exchange libandroid-23-java junit4
+      - run: android/build.sh

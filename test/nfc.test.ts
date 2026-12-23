@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { config } from '../src/config.js';
 import { db, pool, schema } from '../src/db/index.js';
-import { nfcValue, readDoor, tagUid } from '../src/lib/nfc.js';
+import { doorReader, nfcValue, readDoor, tagUid } from '../src/lib/nfc.js';
 import { applePkpass, appleNfcReady, googleClass, googleObject, type PassInfo } from '../src/integrations/wallet.js';
 import { client, fakeAppleCerts, freshApp, guestToken } from './helpers.js';
 
@@ -164,5 +164,27 @@ describe('wallet passes', () => {
     expect(g).not.toHaveProperty('barcode');
     expect(googleObject({ ...info, entry: 'both', voided: true })).not.toHaveProperty('smartTapRedemptionValue');
     Object.assign(config.googleWallet, { issuerId: '', serviceAccountEmail: '', privateKey: '', smartTapIssuerId: '' });
+  });
+});
+
+describe('XTRA Door app', () => {
+  it('gives the reader key to door staff only, and only once it is set up', async () => {
+    const url = `${v()}/door/reader`;
+    expect((await api.get(url)).body).toEqual({ google: null });
+    const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const pem = privateKey.export({ type: 'sec1', format: 'pem' }).toString();
+    const g = config.googleWallet;
+    try {
+      g.smartTapCollectorId = '12091497';
+      const want = { collectorId: '12091497', keyVersion: 1, key: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64') };
+      for (const form of [pem, pem.replace(/\n/g, '\\n'), Buffer.from(pem).toString('base64')]) {
+        g.smartTapPrivateKey = form;
+        expect(doorReader()).toEqual(want);
+      }
+      expect((await api.get(url)).body).toEqual({ google: want });
+      expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+      g.smartTapPrivateKey = 'not a key';
+      expect(doorReader()).toBeNull();
+    } finally { g.smartTapCollectorId = ''; g.smartTapPrivateKey = ''; }
   });
 });

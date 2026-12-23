@@ -476,7 +476,7 @@ function vDoor(){
    .filter(r=>!q||r.name.toLowerCase().includes(q)||r.sub.toLowerCase().includes(q)||r.phone.replace(/\s/g,'').includes(q.replace(/\s/g,'')))
    .sort((a,b)=>a.in-b.in||a.name.localeCompare(b.name));
   if(!HX.door)doorLoad();
-  return head('Door',DATE,wlBtn())+`<div class="door"><div><button class="scanbtn" data-a="scan">${ic('door','ic')}<span><b>${nfcOn()?'Scan or tap':'Scan pass'}</b>${nfcOn()?'QR, card or wristband':"Point the camera at the guest's QR"}</span>${BIGX('bx')}</button>
+  return head('Door',DATE,wlBtn())+`<div class="door"><div><button class="scanbtn" data-a="scan">${ic('door','ic')}<span><b>${nfcOn()?'Scan or tap':'Scan pass'}</b>${nfcOn()?(inApp()?'QR, phone, card or wristband':'QR, card or wristband'):"Point the camera at the guest's QR"}</span>${BIGX('bx')}</button>
   ${doorLive()}<div class="dexp"><span><b class="num">${inN}</b> of ${totN} on tonight's list are in${DOORSET().idCheck?` · ID check on, ${DOORSET().minAge}+`:''}</span><div class="meter"><i style="width:${Math.min(100,inN/Math.max(1,totN)*100)}%"></i></div></div></div>
   <div class="bigbox"><input class="search" id="dsearch" type="search" placeholder="Search name, phone or code" value="${esc(S.dsearch)}" autocomplete="off"><div class="list">${rows.map(r=>`<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="n">${esc(r.name)}</span><span class="s">${esc(r.sub)}</span></span><div class="acts">${r.in?'<span class="pill p-arrived">In</span>':`<button class="btn sm teal" data-a="checkin" data-v="${r.k}:${r.id}">Check in</button>`}</div></div>`).join('')||'<div class="empty">No one by that name. Check the spelling or add them as a walk-in on the floor.</div>'}</div></div></div>`;
 }
@@ -1749,7 +1749,7 @@ growthSheet=d=>{
 function loginScreen(){$('#app').hidden=true;$('#guest').hidden=true;const L=$('#login');L.hidden=false;
   L.innerHTML=`<div class="login"><div class="card">${LOGO}<h1>Sign in</h1><p class="mute">Your venue's floor, bookings, door and tickets.</p><form id="slogin" class="stack"><label class="f">Email<input id="lemail" type="email" required autocomplete="username"></label><label class="f">Password<input id="lpass" type="password" required autocomplete="current-password"></label><p id="lerr" class="err" role="alert" style="margin:0"></p><button class="btn" type="submit">Sign in</button></form></div>${POWERED}</div>`;
   $('#lemail')?.focus()}
-function signOut(){TOKEN=null;store.set('xtra.staff',null);S=null;ME=null;closeCam();loginScreen()}
+function signOut(){window.XtraReader?.clearReader();TOKEN=null;store.set('xtra.staff',null);S=null;ME=null;closeCam();loginScreen()}
 async function bootStaff(){
   $('#login').hidden=true;$('#app').hidden=false;$('#main').innerHTML='<div class="loading">Loading…</div>';
   try{ME=await GET('/auth/me')}catch(e){if(e.status===401)return signOut();$('#main').innerHTML=`<div class="loading">${esc(e.message)}</div>`;return}
@@ -1757,6 +1757,7 @@ async function bootStaff(){
   try{const P=await GET('/platform');PLATFORM={bookingFeeBps:P.bookingFeeBps,feeVatBps:P.feeVatBps};LIVE_INT=P.integrations}catch(_){}
   const saved=store.get('xtra.venue'),vi=Math.max(0,ME.venues.findIndex(v=>v.id===saved));
   try{await loadVenue(vi)}catch(e){toast(e.message);if(e.status===401)return signOut()}
+  if(inApp()&&CAN('door'))VIEW='door';
   render();ro.observe($('#main'));
   setInterval(()=>{if(S&&!S.sheet&&!drag&&document.visibilityState==='visible'&&!['editor','setup','community','menu','kitchen'].includes(VIEW)&&!document.activeElement?.matches('input,textarea,select'))refresh()},20000)}
 /** Extra loads after a venue: slot ids (synced with the setup grid) and automation counts. */
@@ -1766,7 +1767,7 @@ async function afterLoad(){const VD=VDATA[S.vi],mgr=CAN('setup');
   if(mgr&&want!==have)try{await syncSlots()}catch(_){}
   if(CAN('marketing'))try{const n=await GET(vurl('/automations'));S.autos.forEach(a=>{a.n=n[a.k]||0})}catch(_){}}
 const _loadVenue=loadVenue;
-loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep)await afterLoad()};
+loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep){readerSetup();await afterLoad()}};
 
 /* ---------- start ---------- */
 (()=>{const p=location.pathname;

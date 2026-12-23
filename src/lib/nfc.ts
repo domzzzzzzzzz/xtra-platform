@@ -39,3 +39,15 @@ export function readDoor(raw: string): DoorRead {
   const want = Buffer.from(mac(m[1])), got = Buffer.from(m[2]);
   return want.length === got.length && crypto.timingSafeEqual(want, got) ? { via: 'nfc', token: m[1] } : { via: 'bad' };
 }
+
+/** What the XTRA Door app needs to read Google Wallet tickets, or null while it is not set up. */
+export function doorReader() {
+  const { smartTapCollectorId: collectorId, smartTapKeyVersion: keyVersion, smartTapPrivateKey: raw } = config.googleWallet;
+  if (!/^\d+$/.test(collectorId) || !raw) return null;
+  const pem = raw.includes('-----') ? raw.replace(/\\n/g, '\n') : Buffer.from(raw, 'base64').toString();
+  try {
+    const key = crypto.createPrivateKey(pem);
+    if (key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') return null;
+    return { collectorId, keyVersion, key: key.export({ type: 'pkcs8', format: 'der' }).toString('base64') };
+  } catch { return null; }
+}

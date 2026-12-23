@@ -5,6 +5,7 @@
  * and their friends) + walk-ins the door counted in − people who went out.
  * The door also records guests it turned away, with why.
  */
+import { doorReader } from '../lib/nfc.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -68,6 +69,13 @@ export default async function door(app: FastifyInstance) {
   app.get<{ Params: P }>('/venues/:venueId/door', async (req) => {
     await venueAccess(req, req.params.venueId, DOOR);
     return doorCount(req.params.venueId);
+  });
+
+  /* The XTRA Door app asks for this after sign in. It keeps the key in memory only. */
+  app.get<{ Params: P }>('/venues/:venueId/door/reader', async (req, reply) => {
+    await venueAccess(req, req.params.venueId, DOOR);
+    reply.header('Cache-Control', 'no-store');
+    return { google: doorReader() };
   });
 
   /* Count by hand: a walk-in (or someone back in), someone going out, a guest turned away. */

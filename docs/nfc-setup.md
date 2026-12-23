@@ -8,7 +8,7 @@ Each event has **Entry at the door**: QR (default), NFC, or Both. What can be ta
 | iPhone or Apple Watch (Apple Wallet) | A reader certified for Apple VAS, such as Dot Origin VTAP100 | Apple's NFC certificate + `APPLE_NFC_PUBLIC_KEY` |
 | Android phone (Google Wallet) | The same reader (Google Smart Tap) | Smart Tap set up in the Google Wallet console + `GOOGLE_SMART_TAP_ISSUER_ID` |
 
-An iPhone cannot read NFC from a web page, and no phone browser can read another phone's wallet pass. That is why phone taps need a reader.
+An iPhone cannot read NFC from a web page, and no phone browser can read another phone's wallet pass. An Android phone with the XTRA Door app can read Google Wallet (below). Apple Wallet needs a certified reader.
 
 ## Cards and wristbands
 
@@ -53,3 +53,15 @@ KBSource=A1
 ```
 
 The reader must press Enter after each read, and send card serial numbers in hex. Check both, and the settings above, against the VTAP configuration guide for your model: this has not been tried on a real reader yet.
+
+## XTRA Door (Android app)
+
+`android/` is the Door screen of the website in an app that also reads **Google Wallet tickets**, cards and wristbands with the phone's own NFC, and QR codes with the camera. It does not read Apple Wallet: iPhone guests show the QR, so keep those events on **Both**.
+
+1. On the server set `GOOGLE_SMART_TAP_COLLECTOR_ID` and `GOOGLE_SMART_TAP_PRIVATE_KEY` (the readers' `private1.pem`: the PEM itself, or base64 of the file on one line), then redeploy. The key version is 1 unless `GOOGLE_SMART_TAP_KEY_VERSION` says otherwise.
+2. Build: `android/build.sh` (packages and signing are explained at its top). Always sign with the same key, or phones refuse the update. Raise `versionCode` in `AndroidManifest.xml` for each release.
+3. Install the APK on an Android 8+ phone with NFC, sign in with a door account, and hold the guest's phone back to back.
+
+The app gets the reader key after a staff account with the Door permission signs in, and keeps it in memory only. The key can read XTRA tickets from a phone held against the reader, nothing else. If it ever leaks, add a new key in the Google Wallet console under the next version and change both variables.
+
+The protocol code (`SmartTap.java`) follows Google's own sample app and is tested against a simulated wallet. Google certifies terminals for its partners; this app is not certified.
