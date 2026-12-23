@@ -77,7 +77,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   const version = Date.now().toString(36);
   const html = (await readFile(path.join(webRoot, 'index.html'), 'utf8')).replace(/(\/web\/[\w./-]+\.(?:css|js))"/g, `$1?v=${version}"`);
   const page = async (_req: unknown, reply: any) => reply.header('Cache-Control', 'no-cache').type('text/html').send(html);
-  for (const route of ['/', '/b/:code', '/p/:token', '/t/:token', '/o/:code', '/me', '/paid', '/pl/:token', '/r/:token', '/q/:token']) app.get(route, page);
+  for (const route of ['/', '/b/:code', '/p/:token', '/t/:token', '/w/:token', '/o/:code', '/me', '/paid', '/pl/:token', '/r/:token', '/q/:token']) app.get(route, page);
   // Offline mode: the service worker keeps the staff app working when the connection drops.
   app.get('/sw.js', async (_req, reply) => reply.header('Cache-Control', 'no-cache').header('Service-Worker-Allowed', '/').type('application/javascript')
     .send((await readFile(path.join(webRoot, 'sw.js'), 'utf8')).replace('__VERSION__', version)));

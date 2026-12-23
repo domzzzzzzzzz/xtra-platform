@@ -15,10 +15,11 @@ import { renderEmail, renderText, type EmailDoc } from './email-html.js';
 /**
  * A Meta-approved WhatsApp template. `header` fills the header's {{1}} (the
  * venue name), `params` the body, and `button` the {{1}} at the end of the
- * URL button (the path after the app URL, e.g. "b/AB12CD").
+ * URL button (the path after the app URL, e.g. "b/AB12CD"). A template with
+ * two buttons takes a list, in the order they have in the template.
  */
 export type WaTemplate = {
-  name: string; params: string[]; button?: string; header?: string; language?: string;
+  name: string; params: string[]; button?: string | string[]; header?: string; language?: string;
   /** For a template whose header is a picture or a video: a public https link to it. */
   headerMedia?: { type: 'image' | 'video'; link: string };
 };
@@ -56,14 +57,14 @@ export const emailReady = () => smtpReady() || Boolean(config.email.resendKey);
 /** Meta wants the full international number without "+" (01xxxxxxxxx becomes 201xxxxxxxxx). */
 const waNumber = (to: string) => normalizePhone(to).slice(1);
 
-function templatePayload(t: WaTemplate) {
+export function templatePayload(t: WaTemplate) {
   const lang = { code: t.language ?? config.whatsapp.language };
   const text = (v: string) => ({ type: 'text', text: v.replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim() || '-' });
   const components = [
     ...(t.headerMedia ? [{ type: 'header', parameters: [{ type: t.headerMedia.type, [t.headerMedia.type]: { link: publicUrl(t.headerMedia.link) } }] }]
       : t.header != null ? [{ type: 'header', parameters: [text(t.header)] }] : []),
     ...(t.params.length ? [{ type: 'body', parameters: t.params.map(text) }] : []),
-    ...(t.button != null ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: t.button }] }] : []),
+    ...(t.button != null ? [t.button].flat().map((b, i) => ({ type: 'button', sub_type: 'url', index: String(i), parameters: [{ type: 'text', text: b }] })) : []),
   ];
   return components.length ? { name: t.name, language: lang, components } : { name: t.name, language: lang };
 }

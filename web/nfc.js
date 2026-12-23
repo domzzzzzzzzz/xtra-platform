@@ -92,3 +92,16 @@ function passEntry(p,qr){const tap=p.type==='ticket'&&p.entry&&p.entry!=='qr',ph
   if(p.qr)return `<div class="pq"><span>${qrSVG(qr)}</span><small>${phone?'Show this at the door, or add it to your wallet and tap':'Show this at the door'}</small></div>`;
   return `<div class="ptap">${NFCICON}<b>${phone?'Tap to get in':'Card or wristband entry'}</b><small>${phone?'Add this ticket to your wallet, then hold your phone near the reader at the door.':'Tap the one you were given at the door. If you do not have one yet, give your name and the team will find your ticket.'}</small></div>`}
 const passFoot=p=>p.qr?(p.mine?'This QR is yours only and works once. Only your WhatsApp number opens this page.':'This QR works once at the door.'):'This ticket works once. Only your WhatsApp number opens this page.';
+
+/* ---------- /w/<ticket>: the "Add to Wallet" button of the WhatsApp message ---------- */
+const phoneOS=()=>{const u=navigator.userAgent;return /iPhone|iPad|iPod/.test(u)?'ios':/Android/.test(u)?'android':''};
+/** The wallet this phone uses, when it is set up. */
+function walletHere(p){const os=phoneOS(),a=p.appleWallet?.configured&&p.appleWallet.url,g=p.googleWalletUrl;
+  return os==='ios'&&a?{name:'Apple Wallet',url:a}:os==='android'&&g?{name:'Google Wallet',url:g}:null}
+/** Opens the wallet once, as soon as the ticket is unlocked. */
+function walletOpen(){const p=GUEST.pass;if(!GUEST.wallet||GUEST.walletDone||!p||p.locked||p.transferred||p.used)return;
+  const w=walletHere(p);if(!w)return;GUEST.walletDone=true;setTimeout(()=>{location.href=w.url},400)}
+/** The big button on top, in case the wallet did not open by itself. */
+function walletFirst(p){const w=GUEST?.wallet&&!p.used&&walletHere(p);if(!w)return '';
+  const tap=p.entry&&p.entry!=='qr'&&tapsHere(p);
+  return `<div class="wfirst"><h2>Save your ticket</h2><p>${tap?'Then hold your phone near the reader at the door.':'Then it is one tap away at the door, even with no signal.'}</p><a class="gbtn" href="${esc(w.url)}">Add to ${w.name}</a></div>`}

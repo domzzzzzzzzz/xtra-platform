@@ -1587,7 +1587,7 @@ const ro=new ResizeObserver(()=>{const m=$('#map');if(m)m.innerHTML=mapSVG(m.cli
 let GUEST=null;
 function passScreen(p){if(p.transferred)return movedScreen(p);if(p.locked)return lockedScreen(p);const night=p.type==='ticket'?new Date(p.startsAt).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:TZ}):dparts(p.date).slice(0,3).join(' ');
   const qr=location.origin+(p.type==='ticket'?'/t/':'/p/')+p.qr;
-  return `<div class="gbody"><div class="wpass" style="--pc:#2e3192"><div class="pass-h"><b>${esc(p.venue)}</b><span>${esc(p.type==='ticket'?p.ticketType:'Table booking')}</span></div><div class="pt"><small>${p.type==='ticket'?'Event':'Booking'}</small><b>${esc(p.type==='ticket'?p.event:p.venue)}</b></div><div class="pr"><div><small>Date</small>${esc(night)}</div><div><small>${p.type==='ticket'?'Doors':'Time'}</small>${esc(p.type==='ticket'?t12((()=>{const [h,m]=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(p.startsAt)).split(':').map(Number);return h*60+m})()):t12(hm2min(p.time.split(' ')[0])))}</div></div><div class="pr"><div><small>Guest</small>${esc(p.name)}</div><div><small>Status</small>${p.used?'Checked in':'Valid'}</div></div>${placeBoxes(p)}${passEntry(p,qr)}</div>
+  return `<div class="gbody">${walletFirst(p)}<div class="wpass" style="--pc:#2e3192"><div class="pass-h"><b>${esc(p.venue)}</b><span>${esc(p.type==='ticket'?p.ticketType:'Table booking')}</span></div><div class="pt"><small>${p.type==='ticket'?'Event':'Booking'}</small><b>${esc(p.type==='ticket'?p.event:p.venue)}</b></div><div class="pr"><div><small>Date</small>${esc(night)}</div><div><small>${p.type==='ticket'?'Doors':'Time'}</small>${esc(p.type==='ticket'?t12((()=>{const [h,m]=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(p.startsAt)).split(':').map(Number);return h*60+m})()):t12(hm2min(p.time.split(' ')[0])))}</div></div><div class="pr"><div><small>Guest</small>${esc(p.name)}</div><div><small>Status</small>${p.used?'Checked in':'Valid'}</div></div>${placeBoxes(p)}${passEntry(p,qr)}</div>
   ${p.googleWalletUrl||p.appleWallet?.configured?`<div class="wallets">${p.appleWallet?.configured?`<a class="wbtn" href="${esc(p.appleWallet.url)}"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="5" width="18" height="14" rx="3" fill="#fff"/><rect x="3" y="8" width="18" height="3" fill="#ff5f57"/><rect x="3" y="11" width="18" height="3" fill="#febc2e"/><rect x="3" y="14" width="18" height="3" fill="#28c840"/></svg><span><small>Add to</small>Apple Wallet</span></a>`:''}${p.googleWalletUrl?`<a class="wbtn" href="${esc(p.googleWalletUrl)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="5" width="18" height="14" rx="3" fill="#4285f4"/><rect x="3" y="9" width="18" height="3" fill="#34a853"/><rect x="3" y="12" width="18" height="3" fill="#fbbc04"/><rect x="3" y="15" width="18" height="4" rx="1" fill="#ea4335"/></svg><span><small>Add to</small>Google Wallet</span></a>`:''}</div>`:''}
   ${findSeat(p)}
   ${txBlock(p)}
@@ -1595,11 +1595,11 @@ function passScreen(p){if(p.transferred)return movedScreen(p);if(p.locked)return
 /** Someone else's pass, or not logged in yet: what it is, and log in with the number it is on. */
 function lockedScreen(p){const tk=p.type==='ticket',night=tk&&p.startsAt?new Date(p.startsAt).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:TZ}):p.date?dparts(p.date).slice(0,3).join(' '):'';
   return `<div class="gbody"><div class="lockcard"><small>${tk?esc(p.ticketType||'Ticket'):'Table booking'}</small><b>${esc(tk?p.event:p.venue)}</b><span>${esc([night,tk?p.venue:''].filter(Boolean).join(' · '))}</span></div>
-  <h2 style="font-size:22px;margin:4px 0 0">Log in to open your ${tk?'ticket':'pass'}</h2>
-  <p style="margin:-4px 0 0;font-size:14px;color:#5b6280">This ${tk?'ticket':'pass'} is on <b class="num" style="color:#12153f">${esc(p.phoneHint)}</b>. Log in with that WhatsApp number to ${p.entry==='nfc'?'open it':'show the QR'}.${p.signedInAs?` You are logged in as <b class="num">${esc(p.signedInAs)}</b>.`:''}</p>
+  <h2 style="font-size:22px;margin:4px 0 0">${GUEST.wallet?'Log in to add your ticket to your wallet':`Log in to open your ${tk?'ticket':'pass'}`}</h2>
+  <p style="margin:-4px 0 0;font-size:14px;color:#5b6280">This ${tk?'ticket':'pass'} is on <b class="num" style="color:#12153f">${esc(p.phoneHint)}</b>. Log in with that WhatsApp number to ${GUEST.wallet?'save it':p.entry==='nfc'?'open it':'show the QR'}.${p.signedInAs?` You are logged in as <b class="num">${esc(p.signedInAs)}</b>.`:''}</p>
   ${otpForm()}
   <p style="margin:0;font-size:12px;color:#5b6280">Got this link from someone else? It only opens on their number. They can send you the ticket from their phone with Send to a friend.</p></div>`}
-async function loadPass(){const a=location.pathname.split('/')[2];GUEST.pass=await api('GET',`/public/pass/${a}`,undefined,GTOKEN||null)}
+async function loadPass(){const a=location.pathname.split('/')[2];GUEST.pass=await api('GET',`/public/pass/${a}`,undefined,GTOKEN||null);walletOpen()}
 /** Section / Row / Seat (or Table) in big type on the pass, like a boarding pass. */
 function placeBoxes(p){const cell=(l,v)=>`<div><small>${l}</small><b>${esc(v)}</b></div>`;
   if(p.type==='ticket'&&p.seat&&p.zoneKind==='seated'){const [row,num]=p.seat.split('-');return `<div class="pseat">${cell('Section',p.ticketType)}${cell('Row',row)}${cell('Seat',num||p.seat)}</div>`}
@@ -1655,14 +1655,14 @@ function guestView(){const G2=GUEST;
 async function bootGuest(path){
   const [,k,a]=path.split('/');REF();SRCQ();document.body.classList.add('guestmode');$('#guest').hidden=false;
   VENUES=[];S={vi:0,gp:newGP(),evp:newEVP(),sheet:null,events:[],bookings:[],guests:[],orders:{}};
-  const map={book:'book',b:'status',e:'event',o:'order',t:'pass',p:'pass',me:'me',paid:'paid',pl:'promoter',r:'receipt'};GUEST={kind:map[k]||'paid'};if(GUEST.kind==='book')GUEST.slug=decodeURIComponent(a);
+  const map={book:'book',b:'status',e:'event',o:'order',t:'pass',p:'pass',w:'pass',me:'me',paid:'paid',pl:'promoter',r:'receipt'};GUEST={kind:map[k]||'paid'};if(GUEST.kind==='book')GUEST.slug=decodeURIComponent(a);
   await loadMe();render();
   try{
     if(GUEST.kind==='status'){const st=await pubGet(`/bookings/${a}`);GUEST.slug=st.venue.slug;S.gp.code=st.code;S.gp.step='status';S.gp.st=st;loadStatus()}
     if(GUEST.kind==='event'){GUEST.eventId=a;await loadPubEvent(a);document.title=PEV[a].name;const rq=new URLSearchParams(location.search).get('req');if(rq)await reqLoad(rq)}
     if(GUEST.kind==='order'){const o=await pubGet(`/orders/${a}`);GUEST.order=o;GUEST.eventId=o.eventId;loadPubEvent(o.eventId).then(render).catch(()=>{});
       if(o.status==='held'){const tick=async()=>{try{GUEST.order=await pubGet(`/orders/${a}`);render();if(GUEST.order.status==='held')setTimeout(tick,3000)}catch(_){}};setTimeout(tick,3000)}}
-    if(GUEST.kind==='pass')await loadPass();
+    if(GUEST.kind==='pass'){GUEST.wallet=k==='w';await loadPass()}
     if(GUEST.kind==='promoter')await plLoad();
     if(GUEST.kind==='receipt'){GUEST.rc=await pubGet(`/receipts/${a}`);document.title=`Receipt · ${GUEST.rc.venue.name}`}
   }catch(e){GUEST.err=e.status===404||e.status===400?'This link is not valid any more.':e.message}
@@ -1771,7 +1771,7 @@ loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep)await afterLoad()}
 /* ---------- start ---------- */
 (()=>{const p=location.pathname;
   if(/^\/q\/[^/]+$/.test(p))return addEventListener('DOMContentLoaded',()=>bootTable(p));
-  if(/^\/(book|b|e|o|t|p|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return bootGuest(p);
+  if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return bootGuest(p);
   if(TOKEN)bootStaff();else loginScreen()})();
 
 /* Pinch the event seat map to zoom: the SVG resizes live, the zoom is saved when the fingers lift. */
