@@ -57,6 +57,22 @@ export default async function accounts(app: FastifyInstance) {
     return { id: u.id, name: u.name, email: u.email, existing: Boolean(existing) };
   });
 
+  /*
+   * A new password for someone who forgot theirs: any account, set by an XTRA
+   * admin. Signs them out everywhere. Your own goes through My account, which
+   * asks for the current one.
+   */
+  app.put<{ Params: { id: string } }>('/admin/users/:id/password', async (req) => {
+    const me = await superAdmin(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const b = parse(z.object({ password }), req.body);
+    if (id === me.sub) throw badRequest('Change your own password in My account');
+    const [u] = await db.update(schema.users).set({ passwordHash: await bcrypt.hash(b.password, 10), passwordChangedAt: new Date() })
+      .where(eq(schema.users.id, id)).returning();
+    if (!u) throw notFound('Account not found');
+    return { id: u.id, name: u.name, email: u.email };
+  });
+
   /* Remove an admin. Not yourself, never the last one. Venue staff keep their venue access. */
   app.delete<{ Params: { id: string } }>('/admin/admins/:id', async (req) => {
     const me = await superAdmin(req);

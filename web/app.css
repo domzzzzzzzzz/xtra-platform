@@ -173,6 +173,8 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:60
 .pw{position:relative}.pw input{padding-right:50px}.pw input::-ms-reveal{display:none}
 .pweye{position:absolute;right:2px;bottom:1px;width:44px;height:44px;display:grid;place-items:center;border:0;background:none;color:var(--mute);border-radius:10px;cursor:pointer}
 .pweye:hover{color:var(--ink)}.pweye:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}.pweye svg{width:20px;height:20px}
+.pwset{text-align:left;border:0;background:none;padding:6px 0;font-size:13px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+@media(max-width:600px){.conn:has(.rolesel){flex-wrap:wrap}.conn:has(.rolesel)>div{flex:1 1 100%}}
 .f input:focus,.f select:focus,.f textarea:focus{outline:none;border-color:var(--accent)}
 .stepper{display:flex;align-items:center;gap:6px}
 .stepper button{width:44px;height:44px;border-radius:10px;border:0;background:var(--panel);font-size:20px;font-weight:700}
