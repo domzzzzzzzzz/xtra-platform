@@ -83,7 +83,7 @@ const TABLES=()=>V().layout.filter(isT);
 function slots(){const c=CFG(),o=[];for(let m=c.first;m<=c.last;m+=c.step)o.push(m);return o}
 /* A waitlist message links to /book/venue?date=YYYY-MM-DD: open that night. */
 const urlDay=()=>{try{const d=new URLSearchParams(location.search).get('date');const i=d?pubDays().findIndex(x=>x[3]===d):-1;return i>0?i:0}catch(_){return 0}};
-const newGP=()=>({day:urlDay(),slot:null,party:4,area:null,step:'form',w:0,code:null,st:null,f:{name:'',phone:'',email:'',ig:'',gender:'',consent:true},others:[],err:'',busy:false});
+const newGP=()=>({day:urlDay(),slot:null,party:4,area:null,step:'form',w:0,code:null,st:null,f:{name:'',phone:'',email:'',ig:'',gender:'',note:'',consent:true},others:[],err:'',errs:{},busy:false});
 
 /* ---------- API ---------- */
 const store={get:k=>{try{return localStorage.getItem(k)}catch(_){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}}};
@@ -497,8 +497,9 @@ let PUB=null;
 const pubGet=u=>api('GET','/public'+u,undefined,null),pubPost=(u,b={})=>api('POST','/public'+u,b,null);
 async function loadPub(slug){const info=await pubGet(`/venues/${slug}`);
   const layout=(info.layout||[]).map(i=>i.kind==='zone'?{id:i.id,kind:'zone',area:i.id,x:i.x,y:i.y,w:i.w,h:i.h,rot:0}:(i.kind==='table'||i.kind==='sofa')?{id:i.id,kind:SHAPES.includes(i.shape)?i.shape:'round',name:i.label,x:i.x,y:i.y,seats:i.seats,rot:i.rotation||0,zone:i.zoneId}:{id:i.id,kind:FIX[i.shape]?i.shape:i.kind,name:i.label,x:i.x,y:i.y,w:i.w,h:i.h,rot:i.rotation||0});
-  PUB={slug,info,layout,room:info.room,areas:info.areas.map(a=>({id:a.id,name:a.name,min:P2E(a.minSpend),dep:P2E(a.deposit),color:a.color})),days:{}}}
-const pubDays=()=>[0,1,2,3,4,5,6].map(i=>dparts(addDays(nightYmd(),i)));
+  PUB={slug,info,layout,room:info.room,areas:info.areas.map(a=>({id:a.id,name:a.name,min:P2E(a.minSpend),dep:P2E(a.deposit),color:a.color})),days:{}};
+  PDAYS=pubDays();if(S.gp.step==='form'&&!S.gp.day)S.gp.day=urlDay()}
+const pubDays=()=>Array.from({length:Math.max(7,PUB?.info?.bookAhead||0)},(_,i)=>dparts(addDays(nightYmd(),i)));
 let PDAYS=pubDays();
 const pubAR=id=>PUB.areas.find(a=>a.id===id)||PUB.areas[0]||{id:null,name:'Any area',min:0,dep:0};
 const pubEL=id=>PUB.layout.find(e=>e.id===id);
@@ -508,61 +509,9 @@ function ensurePub(){const slug=GUEST?GUEST.slug:VENUES[S.vi].slug;
   if(!PUB||PUB.slug!==slug){if(!ensurePub.busy){ensurePub.busy=loadPub(slug).then(()=>{ensurePub.busy=null;render()}).catch(e=>{ensurePub.busy=null;if(GUEST&&e.status===404){GUEST.err='This venue page does not exist. Check the link with the venue.';render()}else toast(e.message)})}return false}
   const d=PDAYS[S.gp.day][3];if(!PUB.days[d]){PUB.days[d]={loading:true};pubGet(`/venues/${slug}/slots?date=${d}`).then(r=>{PUB.days[d]=r;render()}).catch(e=>toast(e.message));return false}
   return !PUB.days[d].loading}
-function wsteps(){const a=[{k:'main',t:'Your booking'}];if(S.gp.party>1&&PUB.info.askNames)a.push({k:'guests',t:'Your guests'});a.push({k:'review',t:'Review and send'});return a}
-const STEPS=[['in_review','In review'],['accepted','Accepted, pay deposit'],['confirmed','Confirmed, QR pass ready'],['arrived','At the venue']];
-const PILL={in_review:'request',accepted:'accepted',confirmed:'confirmed',arrived:'arrived',completed:'done',declined:'declined',cancelled:'cancelled',no_show:'noshow'};
-function phoneStatus(st){
-  const order=['in_review','accepted','confirmed','arrived','completed'],idx=order.indexOf(st.status),s=st.status;
-  const steps=['declined','cancelled','no_show'].includes(s)?`<div class="done">Request sent</div><div class="now" style="color:#d93a3a"><span>${s==='declined'?'Declined by the venue':s==='no_show'?'Marked as no-show':'Cancelled'}</span></div>`
-    :`<div class="done">Request sent</div>`+STEPS.map(([k,l])=>{const si=order.indexOf(k);return `<div class="${idx>si||(k==='arrived'&&idx>=3)?'done':idx===si?'now':''}">${l}</div>`}).join('');
-  const dep=P2E(st.deposit.amount),min=P2E(st.minSpend);let action='';
-  if(s==='in_review')action=`<p style="margin:0;color:#5b6280;font-size:14px">${esc(st.venue.name)} usually replies within an hour. We'll send you ${{both:'an email and a WhatsApp',whatsapp:'a WhatsApp',email:'an email'}[st.notifyChannel]||'a message'}.</p>`;
-  if(s==='accepted'&&st.deposit.due)action=`<div class="amount"><span style="font-size:13px;color:#5b6280">Deposit to pay now</span><div class="big num">${egp(dep)}</div><span style="font-size:13px;color:#5b6280">Comes off your bill.${min?' Minimum spend '+egp(min)+'.':''}</span></div>
-   <button class="gbtn" data-a="gppay" ${S.gp.busy?'disabled':''}>${S.gp.busy?'Opening payment…':'Pay '+egp(dep)}</button><div style="font-size:12px;color:#5b6280;text-align:center">Card, Meeza, wallets, InstaPay or valU · secure payment by Paymob</div>`;
-  if(['confirmed','arrived','completed'].includes(s)&&st.passUrl)action=`<a class="gbtn" href="${esc(st.passUrl)}" style="text-decoration:none;text-align:center">Open my pass</a><div style="font-size:13px;color:#5b6280;text-align:center;margin-top:-4px">Log in with your WhatsApp number to show the QR at the door.</div>${dep?`<div class="amount" style="font-size:14px">Deposit paid <b class="num">${egp(dep)}</b></div>`:''}
-   ${st.party.length>1?`<div class="gcard"><div class="gch">Passes for your guests</div>${st.party.filter(p=>!p.isBooker).map(p=>`<div class="sum" style="font-size:14px"><span>${esc(p.name)}</span>${p.passUrl?`<a href="${esc(p.passUrl)}" target="_blank" rel="noopener" style="color:#12153f;font-weight:700">Open pass</a>`:''}</div>`).join('')}<div style="font-size:12px;color:#5b6280">Each guest opens their own pass with their own WhatsApp number. Guests without a number use yours.</div></div>`:''}`;
-  if(s==='declined')action=`<p style="margin:0;color:#5b6280;font-size:14px">Sorry, the venue can't take this booking.${st.declineReason?' '+esc(st.declineReason):''} You were not charged.</p><button class="btn ghost" data-a="gpreset">Try another night</button>`;
-  return `<div class="url">🔒 ${esc(location.host)}/b/${st.code}</div><div class="gbody" style="padding-top:8px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="font-size:20px">My booking</h3>${pillFor(PILL[s]||s)}</div>
-  <div class="facts" style="margin:0"><div><span>Night</span><b>${esc(dparts(st.date).slice(0,3).join(' '))}</b></div><div><span>Time</span><b class="num">${t12(hm2min(st.time.split(' ')[0]))}</b></div><div><span>Guests</span><b>${st.partySize}</b></div><div><span>${st.table?'Table':'Area'}</span><b>${esc(st.table||st.area||'Any')}</b></div></div>
-  <div class="steps">${steps}</div>${action}${['in_review','accepted','confirmed'].includes(s)&&!(st.deposit.paid&&st.deposit.amount)?(S.gp.kill?`<div class="gcard" style="gap:8px"><b>Cancel this booking?</b><span style="font-size:14px;color:#5b6280">Your table goes to someone else.</span><div class="two"><button class="btn warn" data-a="gpcancel">Yes, cancel</button><button class="btn ghost" data-a="gpkeep">Keep it</button></div></div>`:`<button class="linkbtn" data-a="gpkill">Can't make it? Cancel booking</button>`):''}</div>`;
-}
+/* The page itself, its steps and its buttons live in booking.js, the map in floorplan.js. */
 /* Tables already taken on the picked night. */
 const pubTaken=()=>new Set(PUB.days[PDAYS[S.gp.day][3]]?.takenTables||[]);
-/** The guest's phone: booking form, then the live status of their booking. */
-function guestPhone(){
-  if(!ensurePub())return `<div class="phone"><div class="screen"><div class="loading">Loading…</div></div></div>`;
-  const I=PUB.info,PV=I.venue,gp=S.gp;
-  if(!gp.area||!PUB.areas.some(a=>a.id===gp.area))gp.area=PUB.areas[0]?.id||null;
-  const A=pubAR(gp.area),day=PUB.days[PDAYS[gp.day][3]],sl=day.slots||[];
-  while(gp.others.length<gp.party-1)gp.others.push({name:'',phone:'',email:'',ig:'',gender:''});gp.others.length=Math.max(0,gp.party-1);
-  const f=gp.f,fld=(attr,o,k,l,ph,type='text',extra='')=>`<label class="f">${l}<input ${attr}="${k}" type="${type}" value="${esc(o[k.split(':').pop()])}" placeholder="${ph}" ${extra}></label>`;
-  const gsel=(attr,k,val)=>`<label class="f">Gender<select class="gsel" ${attr}="${k}"><option value="">Choose</option>${['Female','Male'].map(x=>`<option ${val===x?'selected':''}>${x}</option>`).join('')}</select></label>`;
-  const person=(attr,pre,o)=>fld(attr,o,pre+'name','Full name','As on ID','text','autocomplete="off"')+`<div class="f telf">WhatsApp number${telField({bind:`${attr}="${pre}phone"`,value:o.phone,label:'WhatsApp number'})}</div>`+fld(attr,o,pre+'email','Email','name@example.com','email','autocomplete="off"')+fld(attr,o,pre+'ig','Instagram','@handle','text','autocapitalize="off" autocomplete="off"')+gsel(attr,pre+'gender',o.gender);
-  const ST=wsteps(),cur=ST[gp.w]||ST[0];
-  const logo=PV.logoUrl?`<img src="${esc(PV.logoUrl)}" alt="" class="vlogo">`:`<span class="vlogo mono">${esc(PV.name.split(' ').map(w=>w[0]).join('').slice(0,2))}</span>`;
-  const hero=`<div class="ghero">${BIGX('bx')}<div class="ghead">${logo}<div><h2>${esc(PV.name)}</h2><p>${esc(PV.where||'')}</p></div></div></div>`;
-  const socials=Object.entries(I.socials||{}).filter(([,u])=>u).map(([k,u])=>`<a href="https://${esc(u.replace(/^https?:\/\//,''))}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' · ');
-  let body;
-  if(gp.step==='form'){
-    let inner='';
-    const mainWhen=`<div><div class="lbl">Night</div><div class="days">${PDAYS.slice(0,4).map(([d,n,mo],i)=>`<button class="${gp.day===i?'on':''}" data-a="gpday" data-v="${i}">${d}<b>${n}</b>${mo}</button>`).join('')}</div></div>
-      <div><div class="lbl">Arrival time</div><div class="slotlist">${sl.map(s=>`<button class="${gp.slot===s.id?'on':''}" data-a="gpslot" data-v="${s.id}" ${s.full?'disabled':''}><span>From <b>${t12(hm2min(s.from))}</b> to <b>${t12(hm2min(s.to))}</b></span><small>${s.full?'Full':gp.slot===s.id?'Selected':''}</small></button>`).join('')||'<p style="color:#5b6280;margin:0">No times open this night.</p>'}</div>${wlPub(sl)}</div>`;
-    const mainTable=`<div><div class="lbl">How many guests, including you</div><div class="stepper"><button data-a="gpparty" data-v="-1" aria-label="Fewer">−</button><b class="num">${gp.party}</b><button data-a="gpparty" data-v="1" aria-label="More">+</button></div></div>
-      ${PUB.areas.length?`<div><div class="lbl">Where</div><div class="gareas">${PUB.areas.map(a=>`<button class="${gp.area===a.id?'on':''}" data-a="gparea" data-v="${a.id}"><span><b>${esc(a.name)}</b><br><span style="color:#5b6280">Min spend ${egp(a.min)}</span></span><span style="color:#5b6280;text-align:right">Deposit<br><b style="color:#12153f">${a.dep?egp(a.dep):'None'}</b></span></button>`).join('')}</div></div>`:''}`;
-    const mapPick=I.mapPick&&PUB.layout.length?`<div><div class="lbl">Pick your table</div><div class="evmap gmap">${gpMap()}</div><div style="font-size:13px;color:#5b6280;margin-top:6px">${gp.table&&pubEL(gp.table)?`<b style="color:#12153f">Table ${esc(pubEL(gp.table).name)}</b> · ${pubEL(gp.table).seats} seats · ${esc(pubAR(pubEL(gp.table).zone).name)}`:'Tap a free table. Grey ones are taken.'}</div></div>`:'';
-    if(cur.k==='main')inner=mainWhen+mainTable+mapPick+`<div class="lbl" style="margin:4px 0 -8px;font-size:15px">Your details</div>`+person('data-gp','',f)+`<label class="chk"><input type="checkbox" data-gp="consent" ${f.consent?'checked':''}>Send me offers and events from ${esc(PV.name)} on WhatsApp and email</label>`;
-    if(cur.k==='guests')inner=gp.others.map((o,i)=>`<div class="gcard"><div class="gch">Guest ${i+2}</div>${person('data-gpo',i+':',o)}</div>`).join('');
-    if(cur.k==='review'){const s2=pubSlot(gp.slot);inner=`<div class="facts" style="margin:0"><div><span>Night</span><b>${dayStrP(gp.day)}</b></div><div><span>Time</span><b class="num">${s2?t12(hm2min(s2.from)):''}</b><span>to ${s2?t12(hm2min(s2.to)):''}</span></div><div><span>Guests</span><b>${gp.party}</b></div><div><span>Area</span><b>${esc(A.name)}</b>${gp.table&&pubEL(gp.table)?`<span>Table ${esc(pubEL(gp.table).name)}</span>`:''}</div></div>
-      <div class="gcard"><div class="gch">You</div><div style="font-size:14px">${esc(f.name)}<br>${esc(fmtPhone(f.phone))} · ${esc(f.email)}<br>${esc(f.ig)} · ${esc(f.gender)}</div></div>
-      ${I.askNames?gp.others.map((o,i)=>`<div class="gcard"><div class="gch">Guest ${i+2}</div><div style="font-size:14px">${esc(o.name)}<br>${esc(o.phone)} · ${esc(o.email)}<br>${esc(o.ig)} · ${esc(o.gender)}</div></div>`).join(''):''}
-      <div class="amount" style="font-size:14px">Minimum spend <b>${egp(A.min)}</b>${A.dep?`<br>Deposit <b>${egp(A.dep)}</b>, paid only if the venue accepts`:''}</div>`}
-    body=`<div class="wiz"><div class="wbar">${ST.map((s,i)=>`<i class="${i<=gp.w?'on':''}"></i>`).join('')}</div><div class="wlbl">Step ${gp.w+1} of ${ST.length} · <b>${cur.t}</b></div></div><div class="gbody">${inner}${gp.err?`<div class="err" role="alert">${esc(gp.err)}</div>`:''}</div>
-      <div class="wnav">${gp.w?'<button class="btn ghost" data-a="gpprev">Back</button>':''}<button class="gbtn" data-a="${cur.k==='review'?'gpsubmit':'gpnext'}" ${gp.busy?'disabled':''}>${cur.k==='review'?(gp.busy?'Sending…':'Send request'):'Continue'}</button></div>${cur.k==='review'?'<div class="wfoot">No payment now. You pay the deposit only if the venue accepts. By sending you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/refunds" target="_blank" rel="noopener">deposit rules</a>.</div>':''}${socials&&gp.w===0?`<div class="wfoot">${socials}</div>`:''}${gp.w===0?LEGAL:''}`;
-  }
-  else body=gp.st?phoneStatus(gp.st):'<div class="loading">Loading…</div>';
-  const loc=gp.step==='form'&&gp.w===0?`<div class="gbody gloc"><div class="lbl" style="font-size:15px">Location</div>${locCard(PV)}</div>`:'';
-  return `<div class="phone"><div class="screen" style="--vc:${esc(PV.color||'#12153f')}"><div class="sbar"><span>9:41</span><span>●●● 5G</span></div><div class="gscroll" id="gscroll"><div class="glay gbook"><aside class="gside">${hero}${loc}</aside><div class="gmain">${body}</div></div></div></div></div>`;
-}
 const dayStrP=d=>PDAYS[d]?`${PDAYS[d][0]} ${PDAYS[d][1]} ${PDAYS[d][2]}`:'';
 function vPage(){
   const VV=VENUES[S.vi],gp=S.gp,c=CFG(),phone=guestPhone();
@@ -580,34 +529,6 @@ function vPage(){
 let statusTimer=null;
 async function loadStatus(){const gp=S.gp;if(!gp.code)return;try{gp.st=await pubGet(`/bookings/${gp.code}`);render()}catch(e){toast(e.message)}
   clearTimeout(statusTimer);if(gp.st&&['in_review','accepted'].includes(gp.st.status))statusTimer=setTimeout(()=>{if(S.gp.code===gp.code&&(GUEST||VIEW==='page'))loadStatus().then(()=>{if(!GUEST)refresh()})},GUEST?6000:8000)}
-const chk=o=>!o.name.trim()?'Add the full name.':!telOk(o.phone)?'Add a valid WhatsApp number. For Egypt: 10 1234 5678.':!/^\S+@\S+\.\S+$/.test(o.email)?'Add a valid email.':!o.ig.trim()?'Add the Instagram handle.':!o.gender?'Choose the gender.':'';
-const PAGEACT={
-gpday:v=>{S.gp.day=+v;S.gp.slot=null;S.gp.table=null;render()},
-gpprev:()=>{S.gp.err='';S.gp.w=Math.max(0,S.gp.w-1);render();$('#gscroll').scrollTop=0},
-gpnext:()=>{const gp=S.gp,k=wsteps()[gp.w].k;let err='';
-  if(k==='main')err=gp.slot==null?'Pick an arrival time.':PUB.info.mapPick&&PUB.layout.length&&!gp.table?'Pick your table on the map.':chk(gp.f);
-  if(k==='guests'){const i=gp.others.findIndex(o=>chk(o));if(i>=0)err='Guest '+(i+2)+': '+chk(gp.others[i])}
-  gp.err=err;if(!err)gp.w++;render();if(!err)$('#gscroll').scrollTop=0},
-gpslot:v=>{S.gp.slot=v;render()},
-gpparty:v=>{const gp=S.gp;gp.party=Math.max(1,Math.min(20,gp.party+ +v));if(gp.table&&pubEL(gp.table)?.seats<gp.party)gp.table=null;render()},
-gparea:v=>{const gp=S.gp;gp.area=v;if(gp.table&&pubEL(gp.table)?.zone!==v)gp.table=null;render()},
-fpbest:()=>FP.best(),
-gptable:v=>{const gp=S.gp,t=pubEL(v);if(t.seats<gp.party){toast(`Table ${t.name} has ${t.seats} seats. Pick a bigger one or fewer guests.`);return}gp.table=gp.table===v?null:v;if(gp.table&&t.zone)gp.area=t.zone;render()},
-gpsubmit:async()=>{const gp=S.gp,f=gp.f;if(gp.busy)return;gp.busy=true;gp.err='';render();
-  const P=o=>({name:o.name.trim(),...(o.phone.trim()?{phone:o.phone.trim()}:{}),...(/^\S+@\S+\.\S+$/.test(o.email)?{email:o.email.trim()}:{}),...(o.ig.trim()?{instagram:o.ig.trim().replace(/^@/,'')}:{}),...(o.gender?{gender:o.gender.toLowerCase()}:{})});
-  try{const r=await pubPost(`/venues/${PUB.slug}/bookings`,{...(REF()?{ref:REF()}:{}),...(SRCQ()?{src:SRCQ()}:{}),date:PDAYS[gp.day][3],slotId:gp.slot,...(gp.area?{zoneId:gp.area}:{}),...(gp.table?{tableId:gp.table}:{}),partySize:gp.party,
-      booker:{...P(f),whatsappOptIn:!!f.consent,emailOptIn:!!f.consent},guests:PUB.info.askNames?gp.others.map(P):[]});
-    gp.code=r.code;gp.step='status';gp.busy=false;PUB.days={};
-    if(GUEST)history.replaceState(null,'','/b/'+r.code);
-    await loadStatus();if(!GUEST)await refresh();$('#gscroll')&&($('#gscroll').scrollTop=0);
-    toast(r.status==='in_review'?(GUEST?'Request sent. We will message you as soon as the venue replies.':'Request is in review. Accept or decline it here or under Bookings.'):'Accepted. Check the booking page.')}
-  catch(e){gp.busy=false;gp.err=e.message;if(e.code==='slot_full'||e.code==='table_taken')PUB.days={};render()}},
-gppay:async()=>{const gp=S.gp;if(gp.busy)return;const w=window.open('','_blank');gp.busy=true;render();
-  try{const r=await pubPost(`/bookings/${gp.code}/pay`);if(w)w.location=r.checkoutUrl;else location.href=r.checkoutUrl;toast('Finish paying in the new tab. This page updates by itself.')}catch(e){w&&w.close();toast(e.message)}
-  gp.busy=false;render();clearTimeout(statusTimer);statusTimer=setTimeout(loadStatus,4000)},
-gpreset:()=>{S.gp=newGP();if(GUEST)history.replaceState(null,'','/book/'+PUB.slug);render()}
-};
-
 /* ---------- setup ---------- */
 /* Daily report: a short morning summary of last night to the owner. */
 const DR=()=>{const d=CFG().dailyReport||VENUES[S.vi].raw.settings?.dailyReport||{};return {on:!!d.on,channel:d.channel||'both',emails:d.emails||[],phones:d.phones||[]}};
@@ -1455,7 +1376,7 @@ btcopy:v=>{const t=EVL(S.evSel).promos.filter(p=>p.batch===v).map(p=>p.code).joi
 protg:v=>{const p=EVL(S.evSel).promos.find(x=>x.id===v),on=p.on===false;act(()=>PATCH(vurl(`/promos/${v}`),{active:on}),`${p.code} ${on?'is live':'paused'}`)},
 prodel:v=>{const p=EVL(S.evSel).promos.find(x=>x.id===v);act(()=>DEL(vurl(`/promos/${v}`)),`${p.code} deleted`)}
 };
-Object.assign(ACT,PAGEACT,GACT,EVACT,ACCACT);
+Object.assign(ACT,GACT,EVACT,ACCACT);
 ACT.evdone=()=>{const id=S.edEvent;S.edEvent=null;S.sel=null;VIEW='events';S.evSel=id;S.evp=newEVP();render();$('#main').scrollTop=0};
 /* ---------- edit an event's details after it is made ---------- */
 const tzYmd=d=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ}).format(new Date(d));
@@ -1744,7 +1665,7 @@ loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep){readerSetup();awa
 /* ---------- start ---------- */
 (()=>{const p=location.pathname;
   if(/^\/q\/[^/]+$/.test(p))return addEventListener('DOMContentLoaded',()=>bootTable(p));
-  if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return bootGuest(p);
+  if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return addEventListener('DOMContentLoaded',()=>bootGuest(p));
   if(TOKEN)bootStaff();else loginScreen()})();
 
 /* Pinch the event seat map to zoom: the SVG resizes live, the zoom is saved when the fingers lift. */

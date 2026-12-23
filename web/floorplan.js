@@ -160,13 +160,13 @@ function guestMap(){const gp=S.gp,host=document.querySelector('.gmap'),wide=(hos
   const map=SM.frame('gp:'+PUB.slug+(turned?':t':''),null,{drawn:{svg:o,box:Bx,mini:mini(L,areas,R)},soft:true,label:'Pick your table',ar:clamp(Bx.h/Bx.w,.5,wide?.8:1.55)});
   const A=picked&&areas.find(a=>a.id===picked.zone),near=picked&&nearOf(picked,L0);
   const key=(st,l)=>`<span><i style="${st}"></i>${l}</span>`;
-  return `<div class="fpg"><div class="fpg-top"><span>${free?`<b class="num">${free}</b> free table${free===1?'':'s'} for ${gN(gp.party)}`:`No free table for ${gN(gp.party)} this night`}</span>${free?'<button type="button" data-a="fpbest">Pick the best for us</button>':''}</div>${map}
+  return `<div class="fpg"><div class="fpg-top"><span>${free?`<b class="num">${free}</b> free table${free===1?'':'s'} for ${gN(gp.party)}`:`No free table for ${gN(gp.party)} this night`}</span>${free?'<button type="button" data-fp="best">Pick the best for us</button>':''}</div>${map}
   <div class="fpg-key">${areas.filter(a=>zones.some(z=>z.area===a.id)).map(a=>key(`background:${areaCol(areas,a.id)}`,esc(a.name))).join('')}${taken?key('background:#e1e5ec','Taken'):''}${small?key('background:#fff;box-shadow:inset 0 0 0 1.5px #b9c3ce','Too small'):''}</div>
   <div class="fpg-card${picked?' on':''}" aria-live="polite">${picked?`<b class="fpg-n" style="background:${areaCol(areas,picked.zone)}">${esc(picked.name)}</b><div><b>${esc(KLABEL[picked.kind]||'Table')} for ${picked.seats}</b><span>${[A&&esc(A.name),near].filter(Boolean).join(' · ')}</span></div>${A&&(A.min||A.dep)?`<div class="fpg-p">${A.min?`<span>Min spend <b>${egp(A.min)}</b></span>`:''}${A.dep?`<span>Deposit <b>${egp(A.dep)}</b></span>`:''}</div>`:''}`:'<span>Tap a table to see its seats and price. Pinch or use + to zoom in.</span>'}</div></div>`}
 /* The smallest free table that fits, in the chosen area first, closest to the stage. */
 function best(){const gp=S.gp,tk=pubTaken(),L=PUB.layout,st=L.find(e=>e.kind==='stage')||L.find(e=>e.kind==='screen'),R=roomOf(PUB.room,L),px=st?st.x+st.w/2:R.w*U/2,py=st?st.y+st.h/2:R.h*U/2;
   const c=L.filter(t=>isT(t)&&!tk.has(t.id)&&fitsParty(t)).map(t=>({t,s:(t.seats-gp.party)*400+Math.hypot(t.x-px,t.y-py)+(t.zone===gp.area?0:4000)})).sort((a,b)=>a.s-b.s)[0]?.t;
-  if(c){gp.table=c.id;if(c.zone)gp.area=c.zone;render()}}
+  if(c&&gp.table!==c.id)ACT.gptable(c.id)}
 
 /* ================= problems on the map ================= */
 function polyOf(e){if(!isT(e))return [[e.x,e.y],[e.x+e.w,e.y],[e.x+e.w,e.y+e.h],[e.x,e.y+e.h]];
@@ -377,7 +377,7 @@ function addItem(v,at){const [k,n]=v.split(':'),Ls=L(),areas=D().areas;let e;
     if(door&&at){E.drag={main:e};const s=snapMove([e.id],0,0);E.drag=null;E.guides=[];if(s.door)Object.assign(e,s.door)}}
   E.sel=new Set([e.id]);E.block=null;commit()}
 function turnBy(e,d){if(isT(e)){e.rot=((e.rot||0)+d+360)%360;return}if(e.kind==='zone')return;const cx=e.x+e.w/2,cy=e.y+e.h/2;[e.w,e.h]=[e.h,e.w];e.x=r1(cx-e.w/2);e.y=r1(cy-e.h/2)}
-const OPS={undo,redo,fit:()=>fit(),zin:()=>zoom(1.3),zout:()=>zoom(1/1.3),
+const OPS={undo,redo,best,fit:()=>fit(),zin:()=>zoom(1.3),zout:()=>zoom(1/1.3),
   dup(){const P=picked().filter(e=>e.kind!=='zone');if(!P.length)return;let x0=1e9,x1=-1e9;P.forEach(e=>{const b=ebox(e);x0=Math.min(x0,b.x);x1=Math.max(x1,b.x+b.w)});const w=x1-x0+.9*U,R=room(),n=copies(P,x1+w<=R.w*U?w:.7*U,x1+w<=R.w*U?0:.7*U);E.sel=new Set(n.map(e=>e.id));commit()},
   del(){const P=picked(),busy=P.find(e=>isT(e)&&atTable(e.id));if(busy){toast(`${busy.name} has a booking tonight. Move it first.`);return}
     const z=P.filter(e=>e.kind==='zone');if(z.length&&L().filter(e=>e.kind==='zone').length<=z.length){toast('Keep at least one area.');return}
@@ -478,7 +478,7 @@ function print(){const Ls=L(),R=room(),areas=D().areas,T=LIGHT,B2=extent(Ls,R,40
   const f=document.createElement('iframe');f.id='fpprint';f.setAttribute('aria-hidden','true');f.style.cssText='position:fixed;width:0;height:0;border:0;right:0;bottom:0';document.getElementById('fpprint')?.remove();document.body.appendChild(f);
   const d=f.contentDocument;d.open();d.write(html);d.close();setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(_){}},150)}
 
-return {view,live,guestMap,best,piece,save,flush,check,ready,room:()=>room()};
+return {view,live,guestMap,piece,save,flush,check,ready,room:()=>room()};
 })();
 /** The guest's table picker: map, legend and the picked table. Called by the booking page. */
 const gpMap=()=>FP.guestMap();
