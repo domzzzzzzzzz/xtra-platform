@@ -110,9 +110,10 @@ const nameFs=t=>{const r=topR(t);return r?clamp(r*.6,16,30):t.kind==='couch'?17:
 function tableSVG(t,{fill,tint=true,ink,name=t.name,line='',occ=0,after='',shade=''}){const f=furn(t,fill,tint,occ),a=nameFs(t),b=clamp(a*.62,11.5,17),two=!!line;
   return `<g transform="translate(${r1(t.x)} ${r1(t.y)}) rotate(${t.rot||0})" ${shade}>${f.svg}</g><text x="${r1(t.x)}" y="${r1(t.y+(two?a*.36-b*.55:a*.36))}" text-anchor="middle" font-size="${r1(a)}" font-weight="800" fill="${ink}" ${FONT}>${esc(name)}</text>${two?`<text x="${r1(t.x)}" y="${r1(t.y+a*.36+b*.62)}" text-anchor="middle" font-size="${r1(b)}" font-weight="600" fill="${ink}" opacity=".82" class="fpl" ${FONT}>${esc(line)}</text>`:''}${after}`}
 /* An area: a soft carpet with its name on a tab in the corner. */
-function zoneSVG(z,{name,sub='',color,T,tint=true,strong=false,tab=''}){const nm=name.toUpperCase(),fs=clamp(Math.min(z.w,z.h)/22,15,24),tw=nm.length*fs*.74,room=z.w-36,show=nm&&room>fs*3,cut=tw>room?nm.slice(0,Math.max(2,Math.floor(room/(fs*.74))-1))+'…':nm,w1=Math.min(tw,room),withSub=sub&&w1+sub.length*fs*.46+16<room;
+/* above: the tab sits on top of the area, for turned maps where tables fill that corner. */
+function zoneSVG(z,{name,sub='',color,T,tint=true,strong=false,tab='',above=false}){const nm=name.toUpperCase(),fs=clamp(Math.min(z.w,z.h)/22,15,24),tw=nm.length*fs*.74,room=z.w-36,show=nm&&room>fs*3,cut=tw>room?nm.slice(0,Math.max(2,Math.floor(room/(fs*.74))-1))+'…':nm,w1=Math.min(tw,room),withSub=sub&&w1+sub.length*fs*.46+16<room;
   return `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="16" fill="${tint?color:T.zone}" fill-opacity="${tint?(strong?.13:.065):1}" stroke="${tint?color:T.line}" stroke-opacity="${tint?.4:1}" stroke-width="1.5"/>
-  ${show?`<g ${tab}><rect x="${z.x+6}" y="${z.y+6}" width="${r1(w1+(withSub?sub.length*fs*.48+14:0)+22)}" height="${r1(fs*1.75)}" rx="9" fill="${tint?color:'transparent'}" fill-opacity="${tint?.12:1}"/><text x="${z.x+17}" y="${r1(z.y+6+fs*1.22)}" font-size="${r1(fs)}" font-weight="800" letter-spacing="${r1(fs*.06)}" fill="${tint?color:T.ink}" class="fpzn" ${FONT}>${esc(cut)}${withSub?`<tspan dx="9" font-weight="600" letter-spacing="0" font-size="${r1(fs*.84)}" fill="${T.mute}">${esc(sub)}</tspan>`:''}</text></g>`:''}`}
+  ${show?`<g ${tab} ${above&&z.y>fs*1.75?`transform="translate(-4 ${r1(-fs*1.75-9)})"`:''}><rect x="${z.x+6}" y="${z.y+6}" width="${r1(w1+(withSub?sub.length*fs*.48+14:0)+22)}" height="${r1(fs*1.75)}" rx="9" fill="${tint?color:'transparent'}" fill-opacity="${tint?.12:1}"/><text x="${z.x+17}" y="${r1(z.y+6+fs*1.22)}" font-size="${r1(fs)}" font-weight="800" letter-spacing="${r1(fs*.06)}" fill="${tint?color:T.ink}" class="fpzn" ${FONT}>${esc(cut)}${withSub?`<tspan dx="9" font-weight="600" letter-spacing="0" font-size="${r1(fs*.84)}" fill="${T.mute}">${esc(sub)}</tspan>`:''}</text></g>`:''}`}
 const SHADOW='<filter id="fpsh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="2" stdDeviation="2.4" flood-color="#0c1033" flood-opacity=".13"/></filter>';
 /** The box the whole drawing needs: the room, plus anything that sticks out of it. */
 function extent(L,R,pad=34){let x0=0,y0=0,x1=R.w*U,y1=R.h*U;L.forEach(e=>{const b=ebox(e);x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.h)});return {x:x0-pad,y:y0-pad,w:x1-x0+2*pad,h:y1-y0+2*pad}}
@@ -128,7 +129,7 @@ function live(narrow){let L=VDATA[S.vi].layout,R=roomOf(roomSet(),L);const areas
   const area=new Map(L.filter(isT).map(t=>[t.id,areaOf(t)]));if(turned)({L,room:R}=turn(L,R));
   const TT=L.filter(isT),filt=S.fq||S.fst;let o=`<defs>${SHADOW}</defs>${roomSVG(R,T)}`;
   L.filter(e=>e.kind==='zone').forEach(z=>{const A=areas.find(a=>a.id===z.area)||{name:'Area'},inZ=TT.filter(t=>area.get(t.id)===z.area),busy=inZ.filter(t=>tstate(t)!=='free').length;
-    o+=zoneSVG(z,{name:A.name,sub:inZ.length?`${busy} of ${inZ.length} taken`:'',color:areaCol(areas,z.area),T,tint:false})});
+    o+=zoneSVG(z,{name:A.name,sub:inZ.length?`${busy} of ${inZ.length} taken`:'',color:areaCol(areas,z.area),T,tint:false,above:turned})});
   o+=poleSVG(R,T);L.filter(e=>!isT(e)&&e.kind!=='zone').forEach(f=>o+=piece(f,T,R));
   const sel=S.sheet&&(S.sheet.k==='table'?S.sheet.id:S.sheet.k==='booking'||S.sheet.k==='bill'?B(S.sheet.id)?.table:null);
   TT.forEach(t=>{const st=tstate(t),b=atTable(t.id),occ=['seated','bill','arrived'].includes(st)&&b?Math.min(t.seats,st==='arrived'?b.arrivedN||b.party:Math.max(b.arrivedN,b.party)):0;
@@ -150,7 +151,7 @@ const fitsParty=t=>t.seats>=S.gp.party;
 function guestMap(){const gp=S.gp,host=document.querySelector('.gmap'),wide=(host?.clientWidth||Math.min(innerWidth,480))>=560;
   let L=PUB.layout,R=roomOf(PUB.room,L);const areas=PUB.areas,T=LIGHT,L0=L,turned=!wide&&R.w>R.h*1.1,tk=pubTaken();if(turned)({L,room:R}=turn(L,R));
   let o=`<defs>${SHADOW}</defs>${roomSVG(R,T)}`;const zones=L.filter(e=>e.kind==='zone'),picked=gp.table&&pubEL(gp.table);
-  zones.forEach(z=>{const A=areas.find(a=>a.id===z.area);if(A)o+=zoneSVG(z,{name:A.name,color:areaCol(areas,z.area),T,strong:picked?.zone===z.area})});
+  zones.forEach(z=>{const A=areas.find(a=>a.id===z.area);if(A)o+=zoneSVG(z,{name:A.name,color:areaCol(areas,z.area),T,strong:picked?.zone===z.area,above:turned})});
   o+=poleSVG(R,T);L.filter(e=>!isT(e)&&e.kind!=='zone').forEach(f=>o+=piece(f,T,R));
   let small=false,taken=false;
   L.filter(isT).forEach(t=>{const out=tk.has(t.id),me=gp.table===t.id,tiny=!out&&!fitsParty(t),c=areaCol(areas,t.zone);if(out)taken=true;if(tiny)small=true;
@@ -378,7 +379,10 @@ function addItem(v,at){const [k,n]=v.split(':'),Ls=L(),areas=D().areas;let e;
   E.sel=new Set([e.id]);E.block=null;commit()}
 function turnBy(e,d){if(isT(e)){e.rot=((e.rot||0)+d+360)%360;return}if(e.kind==='zone')return;const cx=e.x+e.w/2,cy=e.y+e.h/2;[e.w,e.h]=[e.h,e.w];e.x=r1(cx-e.w/2);e.y=r1(cy-e.h/2)}
 const OPS={undo,redo,best,fit:()=>fit(),zin:()=>zoom(1.3),zout:()=>zoom(1/1.3),
-  dup(){const P=picked().filter(e=>e.kind!=='zone');if(!P.length)return;let x0=1e9,x1=-1e9;P.forEach(e=>{const b=ebox(e);x0=Math.min(x0,b.x);x1=Math.max(x1,b.x+b.w)});const w=x1-x0+.9*U,R=room(),n=copies(P,x1+w<=R.w*U?w:.7*U,x1+w<=R.w*U?0:.7*U);E.sel=new Set(n.map(e=>e.id));commit()},
+  /* The copy lands beside the original, on the first side with free floor. */
+  dup(){const P=picked().filter(e=>e.kind!=='zone');if(!P.length)return;const Bs=P.map(ebox),x0=Math.min(...Bs.map(b=>b.x)),x1=Math.max(...Bs.map(b=>b.x+b.w)),y0=Math.min(...Bs.map(b=>b.y)),y1=Math.max(...Bs.map(b=>b.y+b.h)),w=x1-x0+.9*U,h=y1-y0+.9*U,R=room(),O=L().filter(e=>e.kind!=='zone').map(ebox);
+    const ok=([dx,dy])=>x0+dx>=0&&y0+dy>=0&&x1+dx<=R.w*U&&y1+dy<=R.h*U&&!Bs.some(b=>O.some(o=>gapTo(o,{...b,x:b.x+dx,y:b.y+dy})<AISLE)),side=[1,2,3].flatMap(n=>[[w*n,0],[0,h*n],[-w*n,0],[0,-h*n]]).find(ok)||[.7*U,.7*U];
+    E.sel=new Set(copies(P,...side).map(e=>e.id));commit()},
   del(){const P=picked(),busy=P.find(e=>isT(e)&&atTable(e.id));if(busy){toast(`${busy.name} has a booking tonight. Move it first.`);return}
     const z=P.filter(e=>e.kind==='zone');if(z.length&&L().filter(e=>e.kind==='zone').length<=z.length){toast('Keep at least one area.');return}
     D().areas=D().areas.filter(a=>!z.some(e=>e.area===a.id));D().layout=L().filter(e=>!E.sel.has(e.id));E.sel.clear();commit()},

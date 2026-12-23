@@ -1,5 +1,5 @@
 /* Floor map: editor, live floor and the guest's table picker (see floorplan.js) */
-:root{--fpwall:light-dark(#cfcfd6,#3a3a41);--fppole:light-dark(#111114,#f2f2f3);--fpdeep:light-dark(#26262b,#e3e3e6);--fpdeepink:light-dark(#ffffff,#111114);--fpdoor:light-dark(#0b8aa3,#3cc3dd);--fpgrid:light-dark(#efeff2,#1b1b1f);--fpsel:light-dark(#2f6bff,#6d97ff)}
+:root{--fpwall:light-dark(#cfcfd6,#3a3a41);--fppole:light-dark(#111114,#f2f2f3);--fpdeep:light-dark(#26262b,#3b3b43);--fpdeepink:light-dark(#ffffff,#f2f2f3);--fpdoor:light-dark(#0b8aa3,#3cc3dd);--fpgrid:light-dark(#efeff2,#1b1b1f);--fpsel:light-dark(#2f6bff,#6d97ff)}
 .fp{display:grid;grid-template-columns:186px minmax(0,1fr) 264px;gap:14px;align-items:start;user-select:none;-webkit-user-select:none}
 .fp input,.fp select{user-select:text;-webkit-user-select:text}
 .fppal{display:flex;flex-direction:column;gap:2px;max-height:max(520px,calc(100vh - 170px));overflow-y:auto;scrollbar-width:thin;padding-right:4px}
@@ -23,7 +23,7 @@
 .fpchk.warn i,.fpiss i{background:#e39a14}.fpchk.bad i,.fpiss .bad i{background:var(--red)}
 .fpstage{position:relative;height:max(460px,calc(100vh - 232px));background:var(--panel);border-radius:16px;overflow:hidden}
 #fpc{display:block;width:100%;height:100%;touch-action:none;outline:none;cursor:default}
-#fpc:focus-visible{outline:2px solid var(--fpsel);outline-offset:-2px;border-radius:16px}
+
 #fpc.pan,#fpc.pan *{cursor:grab!important}
 #fpc .el{cursor:move}#fpc .el.zone{cursor:default}#fpc .ztab{cursor:move}
 .fpzoom{position:absolute;right:12px;bottom:12px;display:flex;background:var(--bg);border-radius:11px;box-shadow:0 2px 12px #0003;overflow:hidden}
@@ -60,6 +60,7 @@
 .smap.soft .smctl{top:auto;bottom:8px;right:8px;flex-direction:row}.smap.soft .smctl button{width:38px;height:34px}.smap.soft .smctl button+button{border-top:0;border-left:1px solid #e6eaef}
 .smap.soft:not(.zoomed){touch-action:pan-y;cursor:default}
 /* Live floor */
+.map .smctl svg{width:14px;height:14px}
 .map .smap{background:var(--panel);box-shadow:none;border-radius:12px}
 .map .smap .smctl,.map .smap .smmini{background:var(--bg)}
 .map .smap .smctl button{color:var(--ink)}.map .smap .smctl button+button{border-color:var(--line)}
@@ -67,6 +68,7 @@
 
 /* Guest table picker */
 .evmap.gmap{color-scheme:light;background:none;padding:0;max-height:none;overflow:visible;touch-action:auto;color:#12153f}
+.gmap svg{min-width:0;margin:0}
 .fpg{display:grid;gap:10px}
 .fpg-top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;color:#5b6280}.fpg-top b{color:#12153f}
 .fpg-top button{border:0;background:#12153f;color:#fff;border-radius:10px;padding:9px 13px;font-weight:700;font-size:13.5px;white-space:nowrap}
@@ -88,3 +90,5 @@
 .fppal .fpblock{margin:0}.fppal small{font-size:11.5px}
 .fpstage{height:min(64vh,620px);min-height:380px}.fpins{position:static;max-height:none}.fpkeys{display:none}}
 @media(max-width:700px){.fpbar>div.off{display:none}.fpg-card{flex-wrap:wrap}.fpg-card .fpg-p{flex-basis:100%;flex-direction:row;justify-content:space-between;text-align:left}}
+.fpins .btn.ghost{background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}.fpins .btn.ghost.on{box-shadow:inset 0 0 0 2px var(--ink)}
+.fpkinds .ch,.fpkinds .tt,.fpkinds .sofa,.fpkinds .seam{stroke:var(--mute)}
