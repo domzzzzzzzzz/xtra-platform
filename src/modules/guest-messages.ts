@@ -12,7 +12,7 @@ import { egp } from '../lib/http.js';
 import { emailParts, type VenueLike, type WaTemplate } from '../integrations/notify.js';
 import type { EmailDoc } from '../integrations/email-html.js';
 
-type Res = { code: string; date: string; slotLabel: string; partySize: number; depositAmount: number; depositPaidAt?: Date | null; minSpend?: number };
+type Res = { code: string; date: string; slotLabel: string; partySize: number; depositAmount: number; depositPaidAt?: Date | null; minSpend?: number; sitting?: string; menus?: { name: string; qty: number }[] };
 type Person = { id?: string; firstName: string };
 type Doc = Omit<EmailDoc, 'venue'>;
 export type GuestMessage = { kind: string; subject: string; body: string; wa?: WaTemplate; mail: { venue: VenueLike; doc: Doc } };
@@ -28,10 +28,13 @@ export function prettyTime(slotLabel: string) {
   const h = +m[1] % 24;
   return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
 }
+/** "Iftar, 5:15 PM" when the booking is for a sitting. */
+const timeOf = (r: Res) => [r.sitting, prettyTime(r.slotLabel)].filter(Boolean).join(', ');
 const guests = (n: number) => `${n} ${n === 1 ? 'guest' : 'guests'}`;
 
 function bookingRows(r: Res, extra: [string, string][] = []): [string, string][] {
-  return [['Date', prettyDate(r.date)], ['Time', prettyTime(r.slotLabel)], ['Guests', String(r.partySize)], ...extra, ['Booking code', r.code]];
+  return [['Date', prettyDate(r.date)], ['Time', timeOf(r)], ['Guests', String(r.partySize)],
+    ...(r.menus?.length ? [['Set menus', r.menus.map((m) => `${m.qty} x ${m.name}`).join(', ')] as [string, string]] : []), ...extra, ['Booking code', r.code]];
 }
 
 /** Signed link that turns off offer emails for one guest. */
@@ -39,7 +42,7 @@ export const unsubscribeSig = (guestId: string) => crypto.createHmac('sha256', c
 export const unsubscribeUrl = (guestId: string) => `${app()}/unsubscribe?g=${guestId}&s=${unsubscribeSig(guestId)}`;
 
 export function bookingReceived(v: VenueLike, g: Person, r: Res): GuestMessage {
-  const date = prettyDate(r.date), time = prettyTime(r.slotLabel);
+  const date = prettyDate(r.date), time = timeOf(r);
   return {
     kind: 'booking_received', subject: `Booking request received · ${v.name} · ${date}`,
     body: `Hi ${g.firstName}, we received your booking request at ${v.name} for ${date} at ${time}, ${guests(r.partySize)}. We will confirm it shortly. Track it: ${app()}/${statusPath(r.code)}`,
@@ -98,7 +101,7 @@ export function bookingCancelled(v: VenueLike & { slug: string }, g: Person, r: 
  * pass with its QR, and the deposit receipt when one was paid.
  */
 export function bookingConfirmed(v: VenueLike, g: Person, r: Res, pass: { name: string; link: string }): GuestMessage {
-  const date = prettyDate(r.date), time = prettyTime(r.slotLabel), url = `${app()}/p/${pass.link}`;
+  const date = prettyDate(r.date), time = timeOf(r), url = `${app()}/p/${pass.link}`;
   const dep = r.depositPaidAt && r.depositAmount > 0 ? egp(r.depositAmount) : null;
   return {
     kind: 'booking_confirmed', subject: `You're booked · ${v.name} · ${date}`,
@@ -122,7 +125,7 @@ export function bookingConfirmed(v: VenueLike, g: Person, r: Res, pass: { name: 
  * table can go to someone else.
  */
 export function bookingReminder(v: VenueLike, g: Person, r: Res, passLink: string): GuestMessage {
-  const time = prettyTime(r.slotLabel), url = `${app()}/p/${passLink}`, manage = `${app()}/${statusPath(r.code)}`;
+  const time = timeOf(r), url = `${app()}/p/${passLink}`, manage = `${app()}/${statusPath(r.code)}`;
   return {
     kind: `booking_reminder:${r.code}`, subject: `See you tonight · ${v.name} · ${time}`,
     body: `Hi ${g.firstName}, this is a reminder of your booking tonight at ${v.name} at ${time}. Please have your entry pass ready at the door: ${url}`,
@@ -138,7 +141,7 @@ export function bookingReminder(v: VenueLike, g: Person, r: Res, passLink: strin
 }
 
 export function bookingPass(v: VenueLike, p: { name: string; link: string }, r: Res): GuestMessage {
-  const date = prettyDate(r.date), time = prettyTime(r.slotLabel), url = `${app()}/p/${p.link}`;
+  const date = prettyDate(r.date), time = timeOf(r), url = `${app()}/p/${p.link}`;
   const first = p.name.split(' ')[0] || p.name;
   return {
     kind: 'booking_pass', subject: `Your pass · ${v.name} · ${date}`,

@@ -51,6 +51,7 @@ const settingsBody = z.object({
   approval: z.enum(['manual', 'auto']),
   askNames: z.boolean(),
   mapPick: z.boolean(),
+  bookAhead: z.number().int().min(1).max(180),
   socials: z.record(z.string().max(30), z.string().max(200)),
   connections: z.record(z.string().max(30), z.boolean()),
   automations: z.record(z.string().max(30), z.boolean()),
@@ -270,7 +271,7 @@ export default async function venues(app: FastifyInstance) {
   /* ---------- time slots */
   app.get<{ Params: P }>('/venues/:venueId/slots', async (req) => {
     await venueAccess(req, req.params.venueId);
-    return (await db.select().from(schema.timeSlots).where(eq(schema.timeSlots.venueId, req.params.venueId))).sort(byNight);
+    return (await db.select().from(schema.timeSlots).where(and(eq(schema.timeSlots.venueId, req.params.venueId), eq(schema.timeSlots.name, '')))).sort(byNight);
   });
 
   app.put<{ Params: P }>('/venues/:venueId/slots', async (req) => {
@@ -278,10 +279,11 @@ export default async function venues(app: FastifyInstance) {
     const { slots } = parse(z.object({ slots: z.array(slot).max(100) }), req.body);
     const { venueId } = req.params;
     return db.transaction(async (tx) => {
-      // Existing bookings keep their slot label, so replacing slots is safe.
-      await tx.delete(schema.timeSlots).where(eq(schema.timeSlots.venueId, venueId));
+      // Existing bookings keep their slot label, so replacing slots is safe. Sittings have their own screen and stay.
+      const usual = and(eq(schema.timeSlots.venueId, venueId), eq(schema.timeSlots.name, ''));
+      await tx.delete(schema.timeSlots).where(usual);
       if (slots.length) await tx.insert(schema.timeSlots).values(slots.map((s) => ({ ...s, venueId })));
-      return tx.select().from(schema.timeSlots).where(eq(schema.timeSlots.venueId, venueId)).orderBy(asc(schema.timeSlots.startsAt));
+      return tx.select().from(schema.timeSlots).where(usual).orderBy(asc(schema.timeSlots.startsAt));
     });
   });
 }

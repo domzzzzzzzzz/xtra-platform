@@ -22,8 +22,9 @@ export const PRESETS: Record<'owner' | 'manager' | 'door' | 'waiter', Perm[]> = 
 };
 
 /** Which feature a screen belongs to (screens with none are always there). */
-export const PERM_FEATURE: Partial<Record<Perm, Feature>> = {
-  bookings: 'reservations', door: 'reservations', orders: 'ordering', kitchen: 'ordering', alltables: 'ordering', promoters: 'reservations', events: 'ticketing',
+/** A list means any of them is enough: the door scans bookings and event invitations alike. */
+export const PERM_FEATURE: Partial<Record<Perm, Feature | Feature[]>> = {
+  floor: ['reservations', 'ordering'], bookings: 'reservations', door: ['reservations', 'ticketing'], orders: 'ordering', kitchen: 'ordering', alltables: 'ordering', promoters: 'reservations', events: 'ticketing',
   marketing: 'marketing', guests: 'guests', community: 'community',
 };
 
@@ -47,6 +48,8 @@ const RULES: [method: string, test: RegExp, rule: Rule][] = [
   ['*', /^\/floor(\/|$)/, { any: ['editor'] }],
   ['GET', /^\/slots$/, ANY],
   ['*', /^\/slots$/, { any: ['setup'] }],
+  ['GET', /^\/(sittings|set-menus)$/, ANY],
+  ['*', /^\/(sittings|set-menus)(\/|$)/, { any: ['setup'], feature: 'reservations' }],
   ['GET', /^\/tiers$/, ANY],
   ['*', /^\/tiers$/, { any: ['community'], feature: 'community' }],
   ['GET', /^\/menu$/, ANY],
@@ -88,4 +91,4 @@ export const permsOf = (row: { role: keyof typeof PRESETS }, custom?: string[] |
 
 /** Screens this person may open, after the venue's features. */
 export const visiblePerms = (perms: Perm[], features: string[]) =>
-  perms.filter((p) => !PERM_FEATURE[p] || features.includes(PERM_FEATURE[p]!));
+  perms.filter((p) => !PERM_FEATURE[p] || [PERM_FEATURE[p]!].flat().some((f) => features.includes(f)));

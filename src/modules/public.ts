@@ -7,7 +7,7 @@ import { placeOf } from './ticketing-service.js';
 import { db, schema } from '../db/index.js';
 import { guestUser, parse } from '../lib/http.js';
 import { conflict, notFound } from '../lib/errors.js';
-import { byNight, nightOf, weekdayOf } from '../lib/dates.js';
+import { nightOf } from '../lib/dates.js';
 import { appleWalletLink, applePkpass, appleNfcReady, googleNfcReady, appleWalletReady, googleWalletLink, googleWalletReady } from '../integrations/wallet.js';
 import { findPass, maskPhone, mayOpen, samePhone, viewerPhone, walletKey, walletKeyOk } from './pass-access.js';
 import { appleImages, livePass, loadPass } from './passes.js';
@@ -18,6 +18,7 @@ import { config } from '../config.js';
 import { qrPng } from '../integrations/qr.js';
 import { acceptReservation, bookingInput, createBooking, statusUrl } from './reservations.js';
 import { startPayment } from './payments.js';
+import { bookableNights, menusFor, menusOf, openSlots } from './sittings.js';
 import { tierFor } from './guests-service.js';
 
 async function venueBySlug(slug: string, feature?: string) {
@@ -54,6 +55,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       notifyChannel: 'both',
       askNames: s.askNames ?? true,
       mapPick: s.mapPick ?? false,
+      ...(await bookableNights(v)),
       /** Full nights offer "Join the waitlist". */
       waitlist: s.tableWaitlist?.on === true,
       socials: s.socials ?? {},
@@ -67,20 +69,24 @@ export default async function publicRoutes(app: FastifyInstance) {
   app.get<{ Params: { slug: string }; Querystring: { date?: string } }>('/public/venues/:slug/slots', async (req) => {
     const v = await venueBySlug(req.params.slug, 'reservations');
     const date = parse(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), req.query.date ?? nightOf(new Date(), v.timezone));
-    const slots = await db.select().from(schema.timeSlots).where(and(
-      eq(schema.timeSlots.venueId, v.id), eq(schema.timeSlots.active, true),
-      or(isNull(schema.timeSlots.weekday), eq(schema.timeSlots.weekday, weekdayOf(date))),
-    )).orderBy(asc(schema.timeSlots.startsAt));
-    slots.sort(byNight);
+    const slots = await openSlots(v, date);
+    const menus = slots.some((s) => s.name) ? await menusOf(v.id) : [];
     const taken = slots.length ? await db.select({ slotId: schema.reservations.slotId, n: sql<number>`sum(${schema.reservations.partySize})::int` })
       .from(schema.reservations).where(and(
         eq(schema.reservations.date, date), inArray(schema.reservations.slotId, slots.map((s) => s.id)),
         inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed', 'arrived']),
       )).groupBy(schema.reservations.slotId) : [];
-    const takenTables = (await db.select({ t: schema.reservations.tableId }).from(schema.reservations).where(and(
+    const takenRows = await db.select({ t: schema.reservations.tableId, slotId: schema.reservations.slotId, sitting: schema.reservations.sitting }).from(schema.reservations).where(and(
       eq(schema.reservations.venueId, v.id), eq(schema.reservations.date, date), sql`${schema.reservations.tableId} is not null`,
       inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed', 'arrived']),
-    ))).map((r) => r.t);
+    ));
+    const takenTables = takenRows.map((r) => r.t);
+    /** What a sitting adds to its slot: its own free tables, prices per guest and set menus. */
+    const sitting = (s: (typeof slots)[number]) => !s.name ? {} : {
+      name: s.name, minPerPerson: s.minPerPerson, depositPerPerson: s.depositPerPerson, menuRequired: s.menuRequired,
+      takenTables: takenRows.filter((r) => !r.sitting || r.slotId === s.id).map((r) => r.t),
+      menus: menusFor(menus, s.id).map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price })),
+    };
     const counts = slots.length ? await db.select({ slotId: schema.reservations.slotId, n: sql<number>`count(*)::int` })
       .from(schema.reservations).where(and(
         eq(schema.reservations.date, date), inArray(schema.reservations.slotId, slots.map((s) => s.id)),
@@ -91,9 +97,9 @@ export default async function publicRoutes(app: FastifyInstance) {
       takenTables,
       slots: slots.map((s) => {
         const bookings = counts.find((t) => t.slotId === s.id)?.n ?? 0;
-        if (s.maxBookings > 0 && bookings >= s.maxBookings) return { id: s.id, from: s.startsAt, to: s.endsAt, full: true, placesLeft: 0 };
+        if (s.maxBookings > 0 && bookings >= s.maxBookings) return { id: s.id, from: s.startsAt, to: s.endsAt, full: true, placesLeft: 0, ...sitting(s) };
         const used = taken.find((t) => t.slotId === s.id)?.n ?? 0;
-        return { id: s.id, from: s.startsAt, to: s.endsAt, full: s.capacity > 0 && used >= s.capacity, placesLeft: s.capacity > 0 ? Math.max(0, s.capacity - used) : null };
+        return { id: s.id, from: s.startsAt, to: s.endsAt, full: s.capacity > 0 && used >= s.capacity, placesLeft: s.capacity > 0 ? Math.max(0, s.capacity - used) : null, ...sitting(s) };
       }),
     };
   });
@@ -121,7 +127,7 @@ export default async function publicRoutes(app: FastifyInstance) {
     const table = await label(r.tableId);
     const showPasses = ['confirmed', 'arrived'].includes(r.status);
     return {
-      code: r.code, status: r.status, date: r.date, time: r.slotLabel, partySize: r.partySize, area, table, minSpend: r.minSpend,
+      code: r.code, status: r.status, date: r.date, time: r.slotLabel, sitting: r.sitting, menus: r.menus, partySize: r.partySize, area, table, minSpend: r.minSpend,
       // Links only: each pass opens for its own guest after a WhatsApp sign in.
       passUrl: showPasses ? passLink(party.find((p) => p.isBooker)?.link) : null,
       deposit: { amount: r.depositAmount, paid: Boolean(r.depositPaidAt), due: r.status === 'accepted' && r.depositAmount > 0 },

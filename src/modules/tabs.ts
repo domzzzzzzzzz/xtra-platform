@@ -12,6 +12,7 @@ import { startPayment } from './payments.js';
 import { notifyGuest } from '../integrations/notify.js';
 import { billReceipt } from './guest-messages.js';
 import { buildReceipt } from './receipts.js';
+import { sittingAt, withMenus } from './sittings.js';
 import type { Perm } from '../lib/access.js';
 
 type P = { venueId: string };
@@ -44,6 +45,9 @@ export async function billFor(tab: Tab) {
       const [zone] = await db.select().from(schema.floorItems).where(eq(schema.floorItems.id, t.zoneId));
       minSpend = zone?.minSpend ?? 0;
     }
+    // A walk-in during a sitting pays that sitting's minimum.
+    const sit = await sittingAt(venue, tab.createdAt);
+    if (sit && sit.minPerPerson !== null) minSpend = sit.minPerPerson * Math.max(1, tab.partySize);
   }
   return out(computeBill({
     items: items.filter((i) => i.status !== 'void'), minSpend, serviceBps: venue.serviceBps, vatBps: venue.vatBps, depositPaid,
@@ -323,10 +327,12 @@ export default async function tabs(app: FastifyInstance) {
     let { tableId } = b;
     let guestId: string | null = null;
     let partySize = b.partySize ?? 0;
+    let booking: typeof schema.reservations.$inferSelect | null = null;
     if (b.reservationId) {
       const [r] = await db.select().from(schema.reservations)
         .where(and(eq(schema.reservations.id, b.reservationId), eq(schema.reservations.venueId, req.params.venueId)));
       if (!r) throw notFound('Booking not found');
+      booking = r;
       tableId = tableId ?? r.tableId ?? undefined;
       guestId = r.guestId;
       partySize = r.partySize;
@@ -352,6 +358,7 @@ export default async function tabs(app: FastifyInstance) {
       waiterId: perms.includes('orders') && !seesAll(perms) ? user.sub : null,
       guestName: b.guestName ?? null, partySize,
     }).returning();
+    if (booking) await withMenus(tab, booking);
     reply.code(201);
     return { ...tab, ...(await billFor(tab)) };
   });

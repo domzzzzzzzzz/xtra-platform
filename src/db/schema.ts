@@ -50,6 +50,8 @@ export type VenueSettings = {
   approval?: 'manual' | 'auto';
   askNames?: boolean;
   mapPick?: boolean;
+  /** How many nights ahead guests can book, tonight included. Sittings open their own nights up to their last date. */
+  bookAhead?: number;
   socials?: Record<string, string>;
   connections?: Record<string, boolean>;
   automations?: Record<string, boolean>;
@@ -176,7 +178,37 @@ export const timeSlots = pgTable('time_slots', {
   /** Max bookings in this slot. 0 = no limit. */
   maxBookings: integer('max_bookings').notNull().default(0),
   active: boolean('active').notNull().default(true),
+  /**
+   * A named slot is a sitting ("Iftar", "Suhoor"). On a night with sittings
+   * guests pick one of them instead of the usual times, and each sitting has
+   * its own tables, minimum and deposit. Empty = a usual time slot.
+   */
+  name: text('name').notNull().default(''),
+  /** Sittings: the first and last night they run. null = open ended. */
+  fromDate: date('from_date'),
+  toDate: date('to_date'),
+  /** Sittings: minimum spend and deposit per guest. null = the area's own. */
+  minPerPerson: integer('min_per_person'),
+  depositPerPerson: integer('deposit_per_person'),
+  /** Sittings: every guest must have a set menu when booking. */
+  menuRequired: boolean('menu_required').notNull().default(false),
 });
+
+/** A menu sold per guest and picked when booking, like an iftar menu or a kids menu. Price before service and VAT, like the menu. */
+export const setMenus = pgTable('set_menus', {
+  id: id(),
+  venueId: venueRef(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  price: integer('price').notNull(),
+  /** Sittings (time_slots ids) that offer it. Empty = all of them. */
+  slotIds: jsonb('slot_ids').$type<string[]>().notNull().default([]),
+  active: boolean('active').notNull().default(true),
+  sort: integer('sort').notNull().default(0),
+}, (t) => [index('set_menus_venue_idx').on(t.venueId)]);
+
+/** Set menus on a booking, copied so later price edits never change it. */
+export type BookedMenu = { id: string; name: string; price: number; qty: number };
 
 /* ---------------------------------------------------------------- guests */
 
@@ -259,6 +291,9 @@ export const reservations = pgTable('reservations', {
   date: date('date').notNull(),
   slotId: uuid('slot_id').references(() => timeSlots.id, { onDelete: 'set null' }),
   slotLabel: text('slot_label').notNull().default(''),
+  /** The sitting's name, as it was when booked. Empty = a usual time slot. */
+  sitting: text('sitting').notNull().default(''),
+  menus: jsonb('menus').$type<BookedMenu[]>().notNull().default([]),
   /** Came through a promoter's link. */
   promoterId: uuid('promoter_id'),
   zoneId: uuid('zone_id'),
