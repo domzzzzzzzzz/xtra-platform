@@ -25,7 +25,7 @@ One page, no build step, served by the same server:
 
 | Address | Who | What |
 | --- | --- | --- |
-| `/` | Staff | Floor, bookings, door scanner, orders and bills, kitchen and bar screen, menu, events, marketing, guests, community, booking page, floor map, venue setup |
+| `/` | Staff | Floor, bookings, door scanner, orders and bills, kitchen and bar screen, F&B, events, marketing, guests, community, booking page, floor map, venue setup |
 | `/book/:slug` | Guests | Booking page of a venue |
 | `/b/:code` | Guests | Booking status, deposit payment, QR pass |
 | `/e/:eventId` | Guests | Ticket page: seat map (theatre rows, standing, tables or a mix), 10-minute hold from the first pick, promo code, Paymob checkout |
@@ -68,6 +68,7 @@ built-in test checkout at `/dev/pay/:id`, and messages are saved to the
 - **XTRA billing**: each venue has a plan (monthly price, Trial / Active / Paused). On the 1st XTRA invoices every active venue (price + 14% VAT, number `XTRA-YYYYMM-NNN`), emails it with a Paymob pay link, and the owner sees it under Venue setup → *Plan and invoices*. Money guests pay online (deposits, tickets, bills; booking fees stay with XTRA, minus refunds) is the venue's settlement; Admin records each payout and both sides see what is still owed.
 - **Split bills**: a bill can be paid in parts: split evenly, by items (service and VAT shared the same way), or any amount, each part by its own method. It closes when the parts reach the total and the table is free. Every bill keeps its payments in `tab_payments`, and reports count money by method from there.
 - **End of night** (Orders → End of night, needs Reports): money in by method for the night (until 6 AM), bills still open, items removed after they were sent, and a cash count that shows short/over. Each close is saved (`shift_closes`) and can be printed.
+- **F&B** (its own screen, for roles with Venue setup): the night's orders with where each came from (waiter or table QR) and its status, best sellers and sales per vendor; and in its other tabs the menu, vendors, stock, and *Table QR*: the settings of table ordering, the QR cards to print and a live preview of the guest menu page. Numbers come from `GET /venues/:id/fnb?night=`.
 - **Extras**: a menu item can have sets of extras (pick one, must pick one, or pick any), each choice with its own price. The price is added to the line and copied onto the bill.
 - **Guest profiles and VIPs**: each guest's profile shows visits, total spend (bills and tickets), spend per visit, average bill, first visit, bookings kept vs cancelled, no-shows, what they usually order, recent bills and ticket orders. Guests get the VIP tag by themselves at 10 visits or EGP 25,000 (Venue setup → VIP guests, both editable, on by default). Each guest is tagged once: if staff take the tag off, it stays off. A ticket scan counts a visit (once a night).
 - **Packages**: reservations, invitations and tickets (`ticketing`) and food and drinks (`ordering`) each work alone or together. Switch them per venue in XTRA admin → venue → Package. The Floor needs reservations or food and drinks; the Door needs reservations or tickets. What is off is hidden from staff and refused by the API. Without food and drinks, seating a booking opens no bill, and staff tap *They left, free the table* instead.

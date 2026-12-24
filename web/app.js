@@ -314,7 +314,7 @@ const egp2=n=>'EGP'+NB+(Math.round(n*100)/100).toLocaleString('en-US',{maximumFr
 const first=b=>G(b.gid).name.split(' ')[0];
 
 /* ---------- shell ---------- */
-const NAV=[['floor','Floor','floor','Tonight'],['bookings','Bookings','bookings','Tonight'],['door','Door','door','Tonight'],['orders','Orders','orders','Tonight'],['kitchen','Kitchen','kitchen','Tonight'],['events','Events','events','Grow'],['invites','Invites','events','Grow'],['marketing','Marketing','marketing','Grow'],['promoters','Promoters','promoters','Grow'],['guests','Guests','guests','Grow'],['community','Community','community','Grow'],['messages','Messages','messages','Grow'],['reports','Reports','reports','Grow'],['page','Booking page','page','Set up'],['menu','Menu','menu','Set up'],['editor','Floor map','editor','Set up'],['setup','Venue setup','setup','Set up'],['admin','XTRA admin','admin','XTRA']];
+const NAV=[['floor','Floor','floor','Tonight'],['bookings','Bookings','bookings','Tonight'],['door','Door','door','Tonight'],['orders','Orders','orders','Tonight'],['kitchen','Kitchen','kitchen','Tonight'],['fnb','F&amp;B','menu','Tonight'],['events','Events','events','Grow'],['invites','Invites','events','Grow'],['marketing','Marketing','marketing','Grow'],['promoters','Promoters','promoters','Grow'],['guests','Guests','guests','Grow'],['community','Community','community','Grow'],['messages','Messages','messages','Grow'],['reports','Reports','reports','Grow'],['page','Booking page','page','Set up'],['editor','Floor map','editor','Set up'],['setup','Venue setup','setup','Set up'],['admin','XTRA admin','admin','XTRA']];
 /** What this person may open at the current venue (from /auth/me, already limited by the venue's features). */
 const PERMS_NOW=()=>ME.venues[S.vi]?.perms||[],FEAT_NOW=()=>ME.venues[S.vi]?.features||[];
 const CAN=p=>p==='admin'?!!ME.user.isSuperAdmin:p==='page'?PERMS_NOW().includes('setup')&&FEAT_NOW().includes('reservations'):p==='menu'?PERMS_NOW().includes('setup')&&FEAT_NOW().includes('ordering'):PERMS_NOW().includes(p);
@@ -325,7 +325,7 @@ const navOn=n=>CAN(n[2])&&(n[0]!=='editor'||hasFloor()||!!S.edEvent);
 const ROLES={manager:'Manager',door:'Door',waiter:'Waiter'};
 const ROLE_NAME={owner:'Owner',manager:'Manager',door:'Door',waiter:'Waiter'};
 const whoBox=()=>`<div class="role">Signed in</div><div class="who"><b>${esc(ME.user.name)}</b><span class="mute">${esc(ME.user.isSuperAdmin?'XTRA admin':ME.venues[S.vi]?.roleName||ROLE_NAME[VENUES[S.vi].role]||'')}</span></div><button class="btn ghost sm" data-a="signout">Sign out</button>`;
-const MORE=['events','invites','marketing','promoters','community','messages','reports','page','menu','editor','setup','admin'];
+const MORE=['fnb','events','invites','marketing','promoters','community','messages','reports','page','editor','setup','admin'];
 function shell(){
   const VV=VENUES[S.vi],navs=NAV.filter(navOn);ROLE=navs.length>5?'manager':'staff';
   if(!navs.length){$('#rail').innerHTML=`${LOGO}<div class="sp"></div>${whoBox()}`;$('#tabs').innerHTML='';$('#mbar').innerHTML=LOGO;return}
@@ -574,7 +574,7 @@ function vSetup(){
   ${CAN('reports')||CAN('setup')?drCard():''}
   ${CAN('setup')&&HAS('reservations')?depCard()+nsCard():''}
   ${hostCards()}
-  ${CAN('setup')&&HAS('ordering')?rcCard()+toCard():''}
+  ${CAN('setup')&&HAS('ordering')?rcCard()+fbLink():''}
   ${venueBill()}
   <div class="bigbox"><h3>Payments and messages</h3>${[['paymob','Paymob','Cards, Meeza, wallets, InstaPay, valU'],['whatsapp','WhatsApp Business','Requests, confirmations, passes, campaigns'],['email','Email','Booking and ticket emails in your venue name'],['appleWallet','Apple Wallet','Add to Apple Wallet on passes and tickets'],['googleWallet','Google Wallet','Add to Google Wallet on passes and tickets']].map(([k,l,d])=>`<div class="conn"><div><b>${l}</b><div class="mute" style="font-size:14px">${d}</div></div><span class="pill ${LIVE_INT[k]?'p-arrived':'p-pending'}">${LIVE_INT[k]?'Live':'Test mode'}</span></div>`).join('')}<p class="mute" style="font-size:13px;margin:10px 0 0">Test mode: payments open a test checkout and messages are saved, not sent. XTRA connects the live accounts.</p></div>
   ${CAN('staff')?`<div class="bigbox"><h3>Staff</h3>${S.staff.map(m=>`<div class="conn"><div><b>${esc(m.name)}</b><div class="mute" style="font-size:14px">${esc(m.email)}</div></div>${roleSelect(m)}</div>`).join('')||'<div class="empty">No staff yet.</div>'}
@@ -585,7 +585,7 @@ function vSetup(){
 const POWERED='<footer class="powered"><span>Powered by</span><img src="/web/brand/xtra-gray.png" alt="XTRA" width="45" height="10"></footer>';
 /** "Powered by XTRA" at the very bottom of every scrolling page (staff screens, guest screens, phone previews). */
 function powered(){document.querySelectorAll('#main,.gscroll').forEach(el=>{if(!el.querySelector(':scope>.powered'))el.insertAdjacentHTML('beforeend',POWERED)})}
-function render(){if(!GUEST&&S&&ME&&!NAV.some(n=>CAN(n[2]))){shell();$('#main').innerHTML='<div class="loading">Your role has no screens at this venue yet. Ask your manager to give it some.</div>';return}if(GUEST){const g=document.querySelector('#guest .gscroll'),st=g?.scrollTop;$('#guest').innerHTML=guestView();const g2=document.querySelector('#guest .gscroll');powered();if(st&&g2)g2.scrollTop=st;return}if(!S||!ME)return;shell();const VW={floor:vFloor,bookings:vBookings,door:vDoor,orders:vOrders,kitchen:vKitchen,menu:vMenu,promoters:vPromoters,guests:vGuests,page:vPage,setup:vSetup,editor:vEditor,events:vEvents,marketing:vMarketing,community:vCommunity,reports:vReports,messages:vMessages,invites:()=>vInvites(),admin:vAdmin}[VIEW];const gs=$('#gscroll')?.scrollTop;$('#main').innerHTML=VW();powered();drawMap();if(gs&&$('#gscroll'))$('#gscroll').scrollTop=gs;if(S.sheet)openSheet(S.sheet,true)}
+function render(){if(!GUEST&&S&&ME&&!NAV.some(n=>CAN(n[2]))){shell();$('#main').innerHTML='<div class="loading">Your role has no screens at this venue yet. Ask your manager to give it some.</div>';return}if(GUEST){const g=document.querySelector('#guest .gscroll'),st=g?.scrollTop;$('#guest').innerHTML=guestView();const g2=document.querySelector('#guest .gscroll');powered();if(st&&g2)g2.scrollTop=st;return}if(!S||!ME)return;shell();const VW={floor:vFloor,bookings:vBookings,door:vDoor,orders:vOrders,kitchen:vKitchen,fnb:()=>vFnb(),promoters:vPromoters,guests:vGuests,page:vPage,setup:vSetup,editor:vEditor,events:vEvents,marketing:vMarketing,community:vCommunity,reports:vReports,messages:vMessages,invites:()=>vInvites(),admin:vAdmin}[VIEW];const gs=$('#gscroll')?.scrollTop;$('#main').innerHTML=VW();powered();drawMap();if(gs&&$('#gscroll'))$('#gscroll').scrollTop=gs;if(S.sheet)openSheet(S.sheet,true)}
 
 /* ---------- sheets ---------- */
 function qrSVG(txt){try{const q=qrcode(0,'M');q.addData(txt);q.make();const n=q.getModuleCount();let p='';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))p+=`M${c} ${r}h1v1h-1z`;return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><path d="${p}" fill="#12153f"/></svg>`}catch(e){return `<div style="width:132px;height:132px;display:grid;place-items:center;color:#12153f;font-weight:800;line-height:1.2">${esc(txt)}</div>`}}
@@ -1669,7 +1669,7 @@ async function bootStaff(){
   try{await loadVenue(vi)}catch(e){toast(e.message);if(e.status===401)return signOut()}
   if(inApp()&&CAN('door'))VIEW='door';
   render();ro.observe($('#main'));
-  setInterval(()=>{if(S&&!S.sheet&&!drag&&document.visibilityState==='visible'&&!['editor','setup','community','menu','kitchen'].includes(VIEW)&&!document.activeElement?.matches('input,textarea,select'))refresh()},20000)}
+  setInterval(()=>{if(S&&!S.sheet&&!drag&&document.visibilityState==='visible'&&!['editor','setup','community','fnb','kitchen'].includes(VIEW)&&!document.activeElement?.matches('input,textarea,select'))refresh()},20000)}
 /** Extra loads after a venue: slot ids (synced with the setup grid) and automation counts. */
 async function afterLoad(){const VD=VDATA[S.vi],mgr=CAN('setup');
   try{VD.slots=await GET(vurl('/slots'))}catch(_){VD.slots=[]}
@@ -2029,10 +2029,10 @@ kundo:async v=>{const [n,st,vd]=v.split(':');try{await POST(vurl(`/kitchen/${n}/
 
 /* ---------- menu ---------- */
 const MEN={cat:null};
-function vMenu(){const cats=[...new Set(MENU_ALL.map(m=>m.category))];
-  if(!cats.length)return head('Menu','What waiters tap when they take an order',`<button class="btn" data-a="mnew">Add item</button>`)+`<div class="bigbox empty">No items yet. Add your first drink or dish, choose whether it goes to the kitchen or the bar, and add extras like size or sauce.</div>`;
-  return head('Menu',`${MENU_ALL.filter(m=>m.active).length} items on the menu · tap one to change it`,`<button class="btn" data-a="mnew">Add item</button>`)+
-  cats.map(c=>`<section class="mcat"><h3>${esc(c)}</h3>${MENU_ALL.filter(m=>m.category===c).map(m=>`<div class="mrow ${m.active?'':'off'}" data-a="medit" data-v="${m.id}" tabindex="0" role="button">${menuPic(m)}<div><b>${esc(m.name)}</b><span class="mute">${m.station==='kitchen'?'Kitchen':'Bar'}${(m.options||[]).length?' · '+(m.options||[]).map(g=>esc(g.name)).join(', '):''}${m.active?'':' · hidden'}</span></div>${stockTag(m)}<span class="num">${egp(P2E(m.price))}</span></div>`).join('')}</section>`).join('')}
+/** Every item by category: the Menu tab of the F&B screen (fnb.js). */
+function menuList(){const cats=[...new Set(MENU_ALL.map(m=>m.category))];
+  if(!cats.length)return `<div class="bigbox empty">No items yet. Add your first drink or dish, choose whether it goes to the kitchen or the bar, and add extras like size or sauce.</div>`;
+  return cats.map(c=>`<section class="mcat"><h3>${esc(c)}</h3>${MENU_ALL.filter(m=>m.category===c).map(m=>`<div class="mrow ${m.active?'':'off'}" data-a="medit" data-v="${m.id}" tabindex="0" role="button">${menuPic(m)}<div><b>${esc(m.name)}</b><span class="mute">${m.station==='kitchen'?'Kitchen':'Bar'}${(m.options||[]).length?' · '+(m.options||[]).map(g=>esc(g.name)).join(', '):''}${m.active?'':' · hidden'}</span></div>${stockTag(m)}<span class="num">${egp(P2E(m.price))}</span></div>`).join('')}</section>`).join('')}
 const blankGroup=()=>({name:'',required:false,multi:false,choices:[{name:'',price:0},{name:'',price:0}]});
 function orderSheet(d){
   if(d.k==='opts'){const P=S.opk,i=ITEMS[P.id];if(!i)return null;const extra=i.opts.reduce((s,g)=>s+(P.pick[g.name]||[]).reduce((a,n)=>a+P2E(g.choices.find(c=>c.name===n)?.price||0),0),0);

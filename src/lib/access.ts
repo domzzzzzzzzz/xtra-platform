@@ -58,6 +58,7 @@ const RULES: [method: string, test: RegExp, rule: Rule][] = [
   ['GET', /^\/vendors$/, ANY],
   ['POST', /^\/vendors\/:vendorId\/status$/, { any: ['kitchen', 'orders', 'setup'], feature: 'ordering' }],
   ['*', /^\/vendors(\/|$)/, { any: ['setup'], feature: 'ordering' }],
+  ['GET', /^\/fnb$/, { any: ['setup'], feature: 'ordering' }],
   ['GET', /^\/table-qr$/, { any: ['setup', 'editor'], feature: 'ordering' }],
   ['GET', /^\/team$/, ANY],
   ['*', /^\/menu(\/|$)/, { any: ['orders', 'setup'], feature: 'ordering' }],

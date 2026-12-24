@@ -29,7 +29,6 @@
 .tmr b{display:block}.tmr .mute{font-size:13px;display:block}
 .neg{color:var(--red)}
 
-.mtabs{margin:-6px 0 16px;align-self:flex-start}
 .stk{font-size:12px;font-weight:700;border-radius:20px;padding:2px 9px;background:var(--panel2);color:var(--ink);white-space:nowrap;margin-left:auto}
 .stk.low{background:var(--yellow);color:var(--chipink)}
 .stk.out{background:var(--red);color:#fff}
