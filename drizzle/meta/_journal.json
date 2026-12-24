@@ -197,6 +197,13 @@
       "when": 1798112853259,
       "tag": "0027_free_event_food",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798114540990,
+      "tag": "0028_vendor_food_limits",
+      "breakpoints": true
     }
   ]
 }

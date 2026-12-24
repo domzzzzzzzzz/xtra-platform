@@ -265,6 +265,37 @@ describe('a free event', () => {
     expect((await open.get(vd('Kitchen'))).body.sales.items).toBe(6);
   });
 
+  it('limits each vendor, and each section of its menu', async () => {
+    const v2 = (await staff.post(ef(`/${free}/vendors`), { name: 'Bar' })).body;
+    link.Bar = tokenOf(v2.url);
+    const add = async (n: string, category: string) => (await open.post(vd('Bar', '/items'), { category, kind: 'drink', name: n, price: 100 })).body.id;
+    const tea = await add('Tea', 'Hot'), coffee = await add('Coffee', 'Hot'), cola = await add('Cola', 'Cold');
+    const put = (b: object) => staff.put(ef(`/${free}/limits`), b);
+    expect((await put({ event: {}, vendors: { [eventId]: { total: 1 } } })).status).toBe(404);
+    expect((await put({ event: { total: -1 } })).status).toBe(400);
+    expect((await put({ event: {}, vendors: { [v2.id]: { total: 3, categories: { Hot: 1 } } } })).status).toBe(200);
+    expect((await open.get(`/api/public/food/${fslug}`)).body.vendors.find((v: any) => v.name === 'Bar').limits).toEqual({ total: 3, categories: { Hot: 1 } });
+    expect((await staff.get(ef(`/${free}`))).body.vendors.find((v: any) => v.name === 'Bar')).toMatchObject({ categories: ['Hot', 'Cold'], limits: { total: 3 } });
+
+    const sara = client(app); sara.setToken(await guestToken(app, '+201066666666'));
+    expect((await ask(sara, [line(tea), line(coffee)])).body.message).toBe('You can have 1 more from Hot at Bar');
+    expect((await ask(sara, [line(tea)])).status).toBe(201);
+    expect((await ask(sara, [line(coffee)])).body.message).toBe('You already had your 1 from Hot at Bar');
+    expect((await ask(sara, [line(cola, 3)])).body.message).toBe('You can have 2 more items from Bar');
+    expect((await ask(sara, [line(cola, 2)])).status).toBe(201);
+    expect((await ask(sara, [line(cola)])).body.message).toBe('You already had your 3 items from Bar');
+    // Another vendor is not touched by it.
+    expect((await ask(sara, [line(it2.cake)])).status).toBe(201);
+
+    // The vendor renames the section: the limit and what was taken both stay.
+    await open.patch(vd('Bar', `/items/${tea}`), { category: 'Hot drinks' });
+    await open.patch(vd('Bar', `/items/${coffee}`), { category: 'Hot drinks' });
+    expect((await staff.get(ef(`/${free}`))).body.vendors.find((v: any) => v.name === 'Bar').limits).toEqual({ total: 3, categories: { 'Hot drinks': 1 } });
+    await put({ event: {}, vendors: { [v2.id]: { categories: { 'Hot drinks': 1 } } } });
+    expect((await ask(sara, [line(coffee)])).body.error).toBe('over_limit');
+    expect((await ask(sara, [line(cola)])).status).toBe(201);
+  });
+
   it('goes back to normal prices when guests pay', async () => {
     await staff.patch(ef(`/${free}`), { free: false });
     const r = await ask(adam, [line(it2.cola)]);

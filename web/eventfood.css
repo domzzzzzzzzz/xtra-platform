@@ -23,3 +23,10 @@
 .eflim p{margin:0;font-size:14px}.eflim p:first-child{font-size:15px;font-weight:600}
 .eflim>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 8px}
 @media(max-width:600px){.eflim>div{grid-template-columns:1fr 1fr}}
+.eflm>p{margin:0 0 14px;font-size:15px}.eflm .bigbox{margin-bottom:12px}
+.eflg{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;margin-top:6px}
+.eflr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;font-size:16px}
+.eflr span{min-width:0;overflow-wrap:anywhere}.eflr.big span{font-weight:600}.eflr.big{margin-top:6px}
+.eflr input{flex:none;width:104px;min-height:44px;text-align:center;border:1.5px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;font-size:16px}.eflr input:focus{outline:none;border-color:var(--accent)}
+.lk{border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+@media(max-width:600px){.eflg{grid-template-columns:minmax(0,1fr)}}

@@ -2,7 +2,7 @@
    give each vendor its private link, and watch every order. Guests use food.html, vendors vendor.html.
    Loaded after fnb.js and uses its helpers and app.js's. */
 ICON.evfood='<path d="M4.5 10.5V20h15v-9.500M3.500 8L5.500 4h13l2 4a2.800 2.800 0 0 1-5.600 0 2.900 2.900 0 0 1-5.800 0A2.800 2.800 0 0 1 3.500 8zM10 20v-5h4v5"/>';
-const EF={vi:null,list:null,sel:null,d:null,tab:'vendors',f:'live',busy:false,err:false,ed:null,vd:null,cx:null};
+const EF={lm:null,vi:null,list:null,sel:null,d:null,tab:'vendors',f:'live',busy:false,err:false,ed:null,vd:null,cx:null};
 const EFS={new:['New','p-pending'],preparing:['Being prepared','p-booked'],ready:['Ready','p-arrived'],done:['Handed over','p-done'],cancelled:['Cancelled','p-declined'],unpaid:['Not paid yet','p-free']};
 const efUrl=(p='')=>vurl('/food-events'+(p?'/'+p:''));
 const EFK=[['food','Food','food item'],['drink','Drinks','drink'],['dessert','Desserts','dessert'],['total','In total','item']];
@@ -24,7 +24,7 @@ function efList(){const L=EF.list;if(!L){if(!EF.busy&&!EF.err)efLoad();return he
     :`<div class="bigbox efhow"><h3>How it works</h3><ol><li><b>Add the event and its vendors.</b> Each vendor gets a private link to run its stand from a phone.</li><li><b>Put up the QR.</b> Guests scan it, type their WhatsApp number and order from any vendor.</li><li><b>Vendors tap Ready.</b> The guest is told to come and pick it up. You see every order and what each vendor sold.</li></ol><button class="btn" data-a="efnew">New event</button></div>`)}
 
 /* ---------- one event ---------- */
-const EFT=[['vendors','Vendors'],['orders','Orders'],['settings','Settings']];
+const EFT=[['vendors','Vendors'],['orders','Orders'],['limits','Limits'],['settings','Settings']];
 const efLive=o=>['new','preparing','ready'].includes(o.status);
 function efNotes(){const D=EF.d,e=D.event,N=[],due=D.orders.filter(o=>o.refundDue);
   if(due.length)N.push(`<div class="efnote bad"><b>${due.length===1?'A refund':`${due.length} refunds`} did not go through.</b> Open Orders, then Refunds, and try again.</div>`);
@@ -42,16 +42,33 @@ function efOrders(){const L=EF.d.orders,F={live:['Now',efLive],done:['Handed ove
   ${show.length?`<div class="fblist">${show.map(o=>`<button class="fbo efo" data-a="eforder" data-v="${o.id}"><span class="fbt num">${esc(o.code)}</span><span class="fbx"><b>${o.items.map(i=>`${i.qty} × ${esc(i.name)}`).join(', ')}</b><span class="mute">${esc(o.vendor)} · ${tm(o.at)} · ${esc(o.guest)}</span></span><span class="pill ${EFS[o.status][1]}">${o.refundDue?'Refund failed':EFS[o.status][0]}</span><span class="num fbm">${EF.d.event.free&&!o.total?'':efMoney(o.total)}</span></button>`).join('')}</div>`:`<div class="bigbox empty">${L.length?'Nothing here right now.':'No orders yet. They show here as soon as guests order.'}</div>`}`}
 function efSettings(){const D=EF.d,e=D.event,row=(k,b,s)=>`<div class="conn"><div><b>${b}</b><div class="mute" style="font-size:14px">${s}</div></div><button class="toggle ${e[k]?'on':''}" data-a="efset" data-v="${k}" role="switch" aria-checked="${e[k]}" aria-label="${b}"></button></div>`;
   const table=row('toTable','Bring it to the table','Guests can type a table number instead of picking up');
-  return (e.free?`<div class="bigbox"><h3>Free for guests</h3><p class="mute" style="margin:4px 0 0">${efLim(e.limits)?`Each guest can have ${efLim(e.limits)}, counted by their WhatsApp number.`:'There is no limit on what each guest can have.'}</p>${table}</div>`:`<div class="bigbox"><h3>How guests pay and get their food</h3>${row('payStand','Pay at the stand','The vendor takes the money when they hand it over')}${row('payOnline','Pay online',`Card or wallet, before the vendor starts${D.paymob?'':'. Test mode until Paymob is connected.'}`)}${table}</div>
+  return (e.free?`<div class="bigbox"><h3>Free for guests</h3><p class="mute" style="margin:4px 0 0">${efLim(e.limits)?`Each guest can have ${efLim(e.limits)}, counted by their WhatsApp number.`:'There is no limit for the whole event.'} Change it in <button class="lk" data-a="eftab" data-v="limits">Limits</button>.</p>${table}</div>`:`<div class="bigbox"><h3>How guests pay and get their food</h3>${row('payStand','Pay at the stand','The vendor takes the money when they hand it over')}${row('payOnline','Pay online',`Card or wallet, before the vendor starts${D.paymob?'':'. Test mode until Paymob is connected.'}`)}${table}</div>
   <form id="effee" class="bigbox efform"><label class="f">Service fee on top, %<input id="effeev" inputmode="decimal" value="${e.feeBps/100}" autocomplete="off"></label><button class="btn ghost" type="submit">Save fee</button><p class="mute">Added to the guest's total. Vendors see their own prices only. 0 means no fee.</p></form>`)+`
-  <div class="stack"><button class="btn ghost" data-a="efedit">Change name, date, photo or ${e.free?'limits':'who pays'}</button>${D.orders.length?'':`<button class="btn warn" data-a="efdel">${EF.sure?'Tap again to delete this event':'Delete event'}</button>`}</div>`}
+  <div class="stack"><button class="btn ghost" data-a="efedit">Change name, date, photo or who pays</button>${D.orders.length?'':`<button class="btn warn" data-a="efdel">${EF.sure?'Tap again to delete this event':'Delete event'}</button>`}</div>`}
+/* What each guest can have. One place for all of it: the event, each vendor, each section of its menu. */
+const efLmOf=()=>{const D=EF.d;return {ev:Object.fromEntries(EFK.map(([k])=>[k,D.event.limits[k]??''])),v:Object.fromEntries(D.vendors.map(v=>[v.id,{total:v.limits.total??'',c:Object.fromEntries(v.categories.map(c=>[c,v.limits.categories?.[c]??'']))}]))}};
+function efLimits(){const D=EF.d;if(!D.event.free)return `<div class="bigbox empty">Guests pay at this event, so they can order as much as they like. Limits are for events that are free for guests.<br><button class="btn" style="margin-top:14px" data-a="effreeon">Make it free for guests</button></div>`;
+  const M=EF.lm||(EF.lm=efLmOf()),box=(l,key,val,big)=>`<label class="eflr ${big?'big':''}"><span dir="auto">${esc(l)}</span><input inputmode="numeric" maxlength="3" data-eflm="${esc(key)}" value="${esc(val)}" placeholder="No limit" autocomplete="off"></label>`;
+  // A vendor or section added since shows up without losing what was typed.
+  const now=efLmOf();for(const v of D.vendors){M.v[v.id]??=now.v[v.id];for(const c of v.categories)M.v[v.id].c[c]??=now.v[v.id].c[c]}
+  return `<div class="eflm"><p class="mute">How much one guest can have, counted by WhatsApp number. All the limits here apply together. Leave a box empty for no limit. Changes save by themselves.</p>
+  <section class="bigbox"><h3>Whole event</h3><div class="eflg">${EFK.map(([k,l])=>box(l,'ev|'+k,M.ev[k])).join('')}</div></section>
+  ${D.vendors.map(v=>`<section class="bigbox"><h3 dir="auto">${esc(v.name)}</h3>${box('Everything from this vendor',`v|${v.id}`,M.v[v.id].total,1)}${v.categories.length?`<div class="eflg">${v.categories.map(c=>box(c,`c|${v.id}|${c}`,M.v[v.id].c[c])).join('')}</div>`:'<p class="mute" style="margin:10px 0 0;font-size:14px">No menu yet. Its sections show here once it has one.</p>'}</section>`).join('')||'<div class="bigbox empty">Add vendors to set a limit for each one.</div>'}</div>`}
+/** Saves on leaving a box, one save after the other so the last one typed always wins. */
+let efLmQ=Promise.resolve();
+function efLmSave(){const M=EF.lm,D=EF.d,sel=EF.sel,b={event:{},vendors:{}};let bad=null;if(!M||!D)return;
+  const num=(v,set,l)=>{const t=String(v).trim();if(t==='')return;if(!/^\d+$/.test(t)||+t>100)bad??=l;else set(+t)};
+  for(const [k,l] of EFK)num(M.ev[k],n=>b.event[k]=n,l);
+  for(const v of D.vendors){const o=b.vendors[v.id]={categories:{}},m=M.v[v.id];num(m.total,n=>o.total=n,v.name);for(const c of v.categories)num(m.c[c]??'',n=>o.categories[c]=n,`${v.name}, ${c}`)}
+  if(bad)return toast(`${bad}: type a number up to 100, or leave it empty`);
+  efLmQ=efLmQ.then(()=>act(()=>PUT(efUrl(`${sel}/limits`),b),'Limit saved',{reload:false})).then(r=>{if(!r||EF.sel!==sel||!EF.d)return;EF.d.event.limits=b.event;for(const v of EF.d.vendors)if(b.vendors[v.id])v.limits=b.vendors[v.id]})}
 function efSide(){const D=EF.d,e=D.event;
   return `<section class="bigbox efqr"><div class="efopen"><div><b>${e.open?'Guests can order':'Orders are closed'}</b><span class="mute">${e.open?'Close it when the event ends':'Open it when the stands are ready'}</span></div><button class="toggle ${e.open?'on':''}" data-a="efset" data-v="open" role="switch" aria-checked="${e.open}" aria-label="Guests can order"></button></div>
   <a href="${esc(e.url)}" target="_blank" rel="noopener" class="qrw" aria-label="Open the guest page">${qrSVG(e.url)}</a><p class="mute">One QR for the whole event. Put it at the entrance, on the tables and at each stand.</p>
   <div class="stack"><button class="btn teal" data-a="efprint">${ic('print')}Print QR poster</button><button class="btn ghost" data-a="efcopy" data-v="guest">Copy link</button></div></section>`}
 function efOne(){const D=EF.d,back='<button class="btn ghost sm efback" data-a="efback">All events</button>';if(!D){if(!EF.busy&&!EF.err)efLoad();return back+efFail()}
   const e=D.event,T=D.totals;return back+head(esc(e.name),`${efDay(e.startsAt)} at ${tm(e.startsAt)}`)+efNotes()+(e.free?`<div class="facts fbf"><div><span>Items ordered</span><b class="num">${T.items}</b></div><div><span>Orders</span><b class="num">${T.orders}</b></div><div><span>Guests</span><b class="num">${T.guests}</b></div><div><span>Average time to ready</span><b class="num">${T.minutes==null?'—':T.minutes<1?'Under 1 min':mins(T.minutes)}</b></div></div>`:`<div class="facts fbf"><div><span>Sold</span><b class="num">${egp(T.sales/100)}</b></div><div><span>Orders</span><b class="num">${T.orders}</b></div><div><span>Paid online</span><b class="num">${egp(T.online/100)}</b></div><div><span>${T.fees?'Service fees':'Average time to ready'}</span><b class="num">${T.fees?egp(T.fees/100):T.minutes==null?'—':T.minutes<1?'Under 1 min':mins(T.minutes)}</b></div></div>`)+`
-  <div class="fbgrid"><div><div class="fbtabs" style="margin-top:0"><div class="seg" role="group" aria-label="This event">${EFT.map(([k,l])=>{const n=k==='orders'?D.orders.filter(efLive).length:0;return `<button class="${EF.tab===k?'on':''}" data-a="eftab" data-v="${k}" aria-pressed="${EF.tab===k}">${l}${n?` <span class="ct">${n}</span>`:''}</button>`}).join('')}</div></div>${{vendors:efVendors,orders:efOrders,settings:efSettings}[EF.tab]()}</div><div class="fbside">${efSide()}</div></div>`}
+  <div class="fbgrid"><div><div class="fbtabs" style="margin-top:0"><div class="seg" role="group" aria-label="This event">${EFT.map(([k,l])=>{const n=k==='orders'?D.orders.filter(efLive).length:0;return `<button class="${EF.tab===k?'on':''}" data-a="eftab" data-v="${k}" aria-pressed="${EF.tab===k}">${l}${n?` <span class="ct">${n}</span>`:''}</button>`}).join('')}</div></div>${{vendors:efVendors,orders:efOrders,limits:efLimits,settings:efSettings}[EF.tab]()}</div><div class="fbside">${efSide()}</div></div>`}
 function vEvFood(){efFor();return EF.sel?efOne():efList()}
 
 /* ---------- sheets ---------- */
@@ -61,7 +78,7 @@ function efSheet(d){
     ${picField(E.photoUrl,'efphoto','efnopic','Add photo')}<label class="f">Name<input data-efe="name" maxlength="80" value="${esc(E.name)}" placeholder="Sahel Food Festival" autocomplete="off"></label>
     <div class="two"><label class="f">Date<input type="date" data-efe="day" value="${esc(E.day)}"></label><label class="f">Starts at<input type="time" data-efe="time" value="${esc(E.time)}"></label></div>
     <div class="efpay" role="group" aria-label="Who pays"><span>Who pays?</span><div class="seg">${[[false,'Guests pay'],[true,'Free for guests']].map(([v,l])=>`<button type="button" class="${E.free===v?'on':''}" data-a="effree" data-v="${v}" aria-pressed="${E.free===v}">${l}</button>`).join('')}</div></div>
-    ${E.free?`<div class="eflim"><p>How many can each guest have?</p><div>${EFK.map(([k,l])=>`<label class="f">${l}<input inputmode="numeric" data-eflim="${k}" maxlength="3" value="${esc(E.lim[k])}" placeholder="No limit" autocomplete="off"></label>`).join('')}</div><p class="mute">For the whole event, counted by WhatsApp number. Leave one empty for no limit.</p></div>`:''}
+    ${E.free&&E.id?`<p class="mute" style="margin:0;font-size:14px">Set how much each guest can have in the Limits tab.</p>`:E.free?`<div class="eflim"><p>How many can each guest have?</p><div>${EFK.map(([k,l])=>`<label class="f">${l}<input inputmode="numeric" data-eflim="${k}" maxlength="3" value="${esc(E.lim[k])}" placeholder="No limit" autocomplete="off"></label>`).join('')}</div><p class="mute">For the whole event, counted by WhatsApp number. Leave one empty for no limit.</p></div>`:''}
     ${old.length?`<label class="f">Vendors and menus<select data-efe="copyFrom"><option value="">Start empty</option>${old.map(x=>`<option value="${x.id}" ${E.copyFrom===x.id?'selected':''}>Same as ${esc(x.name)}</option>`).join('')}</select></label>`:''}
     <button class="btn teal" type="submit">${E.id?'Save':'Create event'}</button></form>`]}
   if(d.k==='efvend'){const E=EF.vd,v=EF.d?.vendors.find(x=>x.id===E.id);return [E.id?'Change vendor':'New vendor',`<form id="efvform" class="stack" style="margin-top:0">${picField(E.photoUrl,'efvphoto','efvnopic','Add photo')}<label class="f">Name<input data-efv="name" maxlength="60" value="${esc(E.name)}" placeholder="The Grill" autocomplete="off"></label><label class="f">What it serves<input data-efv="about" maxlength="120" value="${esc(E.about)}" placeholder="Burgers and fries" autocomplete="off"></label>
@@ -86,11 +103,12 @@ const efCopy=async t=>{try{await navigator.clipboard.writeText(t);toast('Link co
 const efSave=(b,ok)=>act(()=>PATCH(efUrl(EF.sel),b),ok,{reload:false});
 Object.assign(ACT,{
 efretry:()=>{EF.err=false;render()},
-efopen:v=>{Object.assign(EF,{sel:v,d:null,tab:'vendors',f:'live',err:false,sure:false});render();scrollTo(0,0)},
+efopen:v=>{Object.assign(EF,{sel:v,d:null,tab:'vendors',f:'live',lm:null,err:false,sure:false});render();scrollTo(0,0)},
 efback:()=>{Object.assign(EF,{sel:null,d:null,list:null,err:false,sure:false});render()},
-eftab:v=>{EF.tab=v;EF.sure=false;render()},eff:v=>{EF.f=v;render()},
+effreeon:async()=>{const e=EF.d.event;if(await efSave({free:true,...(Object.keys(e.limits).length?{}:{limits:{food:1,drink:2,dessert:1}})},'Free for guests now')){EF.lm=null;efLoad()}},
+eftab:v=>{EF.tab=v;EF.lm=null;EF.sure=false;render()},eff:v=>{EF.f=v;render()},
 efnew:()=>{EF.ed={name:'',day:tzYmd(Date.now()),time:'18:00',free:false,lim:{food:'1',drink:'2',dessert:'1',total:''},photoUrl:null,eventId:'',copyFrom:''};openSheet({k:'efev'})},
-efedit:()=>{const e=EF.d.event;EF.ed={id:e.id,name:e.name,day:tzYmd(e.startsAt),time:tzHm(e.startsAt),photoUrl:e.photoUrl,free:e.free,lim:e.free?Object.fromEntries(EFK.map(([k])=>[k,e.limits[k]??''])):{food:'1',drink:'2',dessert:'1',total:''}};openSheet({k:'efev'})},
+efedit:()=>{const e=EF.d.event;EF.ed={id:e.id,name:e.name,day:tzYmd(e.startsAt),time:tzHm(e.startsAt),photoUrl:e.photoUrl,free:e.free,lim:{food:'1',drink:'2',dessert:'1',total:''}};openSheet({k:'efev'})},
 effree:v=>{EF.ed.free=v==='true';openSheet(S.sheet,true)},
 efnopic:()=>{EF.ed.photoUrl=null;openSheet(S.sheet,true)},efvnopic:()=>{EF.vd.photoUrl=null;openSheet(S.sheet,true)},
 efset:async k=>{const e=EF.d.event,on=!e[k];if(!on&&(k==='payStand'&&!e.payOnline||k==='payOnline'&&!e.payStand))return toast('Keep at least one way to pay');e[k]=on;render();
@@ -111,8 +129,9 @@ efprint:()=>{const D=EF.d,e=D.event,V=VENUES[S.vi],logo=CFG().logo,wa=D.whatsapp
 });
 const _goEF=ACT.go;
 ACT.go=v=>{if(v==='evfood')Object.assign(EF,{sel:null,d:null,list:null,err:false});_goEF(v)};
-document.addEventListener('input',e=>{const k=e.target.dataset||{};if(k.efe&&EF.ed)EF.ed[k.efe]=e.target.value;if(k.eflim&&EF.ed)EF.ed.lim[k.eflim]=e.target.value;if(k.efv&&EF.vd)EF.vd[k.efv]=e.target.value;if(e.target.id==='efwhy')EF.cx={...EF.cx,why:e.target.value}});
+document.addEventListener('input',e=>{const k=e.target.dataset||{};if(k.efe&&EF.ed)EF.ed[k.efe]=e.target.value;if(k.eflm&&EF.lm){const [t,a,...c]=k.eflm.split('|'),x=e.target.value;if(t==='ev')EF.lm.ev[a]=x;else if(t==='v')EF.lm.v[a].total=x;else EF.lm.v[a].c[c.join('|')]=x}if(k.eflim&&EF.ed)EF.ed.lim[k.eflim]=e.target.value;if(k.efv&&EF.vd)EF.vd[k.efv]=e.target.value;if(e.target.id==='efwhy')EF.cx={...EF.cx,why:e.target.value}});
 document.addEventListener('change',async e=>{const el=e.target;
+  if(el.dataset?.eflm)return efLmSave();
   if(el.id==='effrom'){const x=(S.events||[]).find(y=>y.id===el.value);EF.ed.eventId=el.value;if(x)Object.assign(EF.ed,{name:x.title,day:tzYmd(x.startsAt),time:tzHm(x.startsAt),photoUrl:x.poster||EF.ed.photoUrl});return openSheet(S.sheet,true)}
   if(el.id!=='efphoto'&&el.id!=='efvphoto'||!el.files[0])return;const E=el.id==='efphoto'?EF.ed:EF.vd;toast('Uploading…');try{E.photoUrl=await upImage(el.files[0],1400);toast('Photo added. Save to keep it.');if(S.sheet)openSheet(S.sheet,true)}catch(x){toast(x.message)}});
 document.addEventListener('submit',async e=>{const id=e.target.id;if(!['efform','efvform','effee'].includes(id))return;e.preventDefault();const go=e.target.querySelector('[type=submit]');
@@ -122,6 +141,7 @@ document.addEventListener('submit',async e=>{const id=e.target.id;if(!['efform',
     if(E.id){closeSheet();return efLoad()}EF.d=await GET(efUrl(EF.sel)).catch(()=>EF.d);render();return openSheet({k:'eflink',id:r.id})}
   if(E.name.trim().length<2)return toast('Use a longer name');if(!E.day||!E.time)return toast('Pick a date and time');
   const b={name:E.name.trim(),startsAt:cairoISO(E.day,hmMin(E.time)),photoUrl:E.photoUrl||null,free:E.free};
-  if(E.free){b.limits={};for(const [k,l] of EFK){const v=String(E.lim[k]).trim();if(v==='')continue;if(!/^\d+$/.test(v)||+v>100)return toast(`${l}: type a number up to 100, or leave it empty`);b.limits[k]=+v}}
+  if(E.free&&E.id){if(!EF.d.event.free&&!Object.keys(EF.d.event.limits).length)b.limits={food:1,drink:2,dessert:1}}
+  else if(E.free){b.limits={};for(const [k,l] of EFK){const v=String(E.lim[k]).trim();if(v==='')continue;if(!/^\d+$/.test(v)||+v>100)return toast(`${l}: type a number up to 100, or leave it empty`);b.limits[k]=+v}}
   if(!E.id)Object.assign(b,{eventId:E.eventId||null,copyFrom:E.copyFrom||null});go.disabled=true;
   const r=await act(()=>E.id?PATCH(efUrl(E.id),b):POST(efUrl(),b),E.id?'Saved':'Event created. Add its vendors.',{reload:false});go.disabled=false;if(!r)return;closeSheet();E.id?efLoad():ACT.efopen(r.id)});
