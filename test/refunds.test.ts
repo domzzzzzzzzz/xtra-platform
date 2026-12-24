@@ -59,7 +59,8 @@ describe('Waitlist and ticket refunds', () => {
     // The order shows in the event's orders, then is refunded without the booking fee.
     const orders = await api.get(`${v()}/events/${eventId}/orders`);
     const o = orders.body.find((x: any) => x.code === code);
-    expect(o).toMatchObject({ status: 'paid', tickets: 3, ticketPrice: 150000 });
+    expect(o).toMatchObject({ status: 'paid', tickets: 3, ticketPrice: 150000, name: 'Nour Fahmy' });
+    expect(o.holders.map((x: any) => x.type)).toEqual(['Floor', 'Floor', 'Floor']);
     const ref = await api.post(`${v()}/events/${eventId}/orders/${o.id}/refund`, { fees: false, reason: 'Guest cannot come' });
     expect(ref.body).toMatchObject({ refunded: 150000, method: 'paymob' });
     expect((await api.post(`${v()}/events/${eventId}/orders/${o.id}/refund`, {})).status).toBe(409);

@@ -102,6 +102,8 @@ const dpill=d=>d?`<span class="pill ${DST[d.status]?.[1]||''}" ${d.error?`title=
 const invFailed=x=>x.status==='active'&&Object.values(x.delivery||{}).some(d=>d.status==='failed');
 const invDelivered=x=>x.status==='active'&&Object.values(x.delivery||{}).some(d=>['delivered','read','logged'].includes(d.status)||(d.status==='sent'&&!x.phone));
 
+/** This page lists invited guests only: point to the people who paid. */
+const buyersLine=e=>e.orders?`<p class="hint" style="margin:0 0 12px">${e.orders} ticket order${e.orders===1?'':'s'} bought for this event, not listed here. <button class="linkbtn" data-a="buyers" data-v="${e.id}">See who bought</button></p>`:'';
 function vInvites(){const e=invEv();
   if(INV.imp&&e)return vImport(e);
   const add=e&&e.status!=='ended';
@@ -118,7 +120,7 @@ function vInvites(){const e=invEv();
   const yes=L.filter(RFILT.yes),wait=L.filter(RFILT.waiting),no=L.filter(declined).length;
   const kp=R?`<div class="kpis"><div class="kpi"><b class="num">${yes.reduce((s,x)=>s+x.tickets,0)}</b><span>attending, with +1s</span></div><div class="kpi"><b class="num">${wait.length}</b><span>no reply yet</span></div><div class="kpi"><b class="num">${no}</b><span>not attending</span></div><div class="kpi ${fail.length?'hot':''}"><b class="num">${fail.length}</b><span>not delivered</span></div></div>`
    :`<div class="kpis"><div class="kpi"><b class="num">${people}</b><span>guests invited</span></div><div class="kpi"><b class="num">${deliv}<small style="display:inline;font-size:15px;color:var(--mute)"> / ${act.length}</small></b><span>invitations delivered</span></div><div class="kpi"><b class="num">${came}</b><span>came to the door</span></div><div class="kpi ${fail.length?'hot':''}"><b class="num">${fail.length}</b><span>not delivered</span></div></div>`;
-  if(!L.length)return top+pick+kp+`<div class="bigbox invempty"><h3>Nobody is invited to ${esc(e.name)} yet</h3><p class="mute">${asks(e)?'Each guest gets two buttons, Attending and Not attending. Their QR code goes out after they say yes.':'Each guest gets a free ticket with their own QR code, by WhatsApp, email or both.'}</p>
+  if(!L.length)return top+pick+kp+buyersLine(e)+`<div class="bigbox invempty"><h3>Nobody is invited to ${esc(e.name)} yet</h3><p class="mute">${asks(e)?'Each guest gets two buttons, Attending and Not attending. Their QR code goes out after they say yes.':'Each guest gets a free ticket with their own QR code, by WhatsApp, email or both.'}</p>
     ${add?`<div class="invways"><button class="invway" data-a="invadd"><b>Add a guest</b><span>Type a name and number. Good for a few people.</span></button><button class="invway" data-a="impopen"><b>Import a sheet</b><span>Excel (.xlsx) or CSV with names, WhatsApp numbers and emails.</span></button></div><a class="tpl" href="/web/invite-template.xlsx" download="XTRA guest list.xlsx">Download the sample sheet</a>`:''}</div>`;
   const q=INV.q.trim().toLowerCase(),qd=q.replace(/\D/g,'');
   const F={all:()=>true,failed:invFailed,came:x=>x.checkedIn>0,cancelled:x=>x.status==='cancelled'&&!declined(x),...RFILT};
@@ -131,7 +133,7 @@ function vInvites(){const e=invEv();
     <td data-l="WhatsApp">${x.status==='cancelled'&&!declined(x)?'<span class="pill">Cancelled</span>':dpill(x.delivery?.whatsapp)}</td><td data-l="Email">${x.status==='cancelled'&&!declined(x)?'':dpill(x.delivery?.email)}</td>
     <td class="hide dr" data-l="Door">${x.checkedIn?`<span class="pill read">${x.tickets>1?`${x.checkedIn} of ${x.tickets} came`:'Came'}</span>`:'<span class="mute">–</span>'}</td>
     <td class="r">${x.status==='active'?`<div class="acts"><button class="chip" data-a="invresend" data-v="${e.id}:${x.id}">Send again</button><button class="chip ${INV.kill===x.id?'danger':''}" data-a="invkill" data-v="${x.id}">${INV.kill===x.id?'Tap again to cancel':'Cancel'}</button></div>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No invitations match.</div>'}</div>`;
-  return top+pick+kp+bar+tbl+`<p class="hint invfoot">Read and Delivered come from WhatsApp. Email shows Sent once the mail server takes it. Cancelling an invitation stops its QR at the door. <a href="/web/invite-template.xlsx" download="XTRA guest list.xlsx">Sample sheet</a></p>`}
+  return top+pick+kp+buyersLine(e)+bar+tbl+`<p class="hint invfoot">Read and Delivered come from WhatsApp. Email shows Sent once the mail server takes it. Cancelling an invitation stops its QR at the door. <a href="/web/invite-template.xlsx" download="XTRA guest list.xlsx">Sample sheet</a></p>`}
 
 /* ================= import ================= */
 function newImp(e){const P=invPlaces(e);return {ev:e.id,step:'file',file:'',paste:'',pasteOn:false,isHead:true,names:[],data:[],map:{first:-1,last:-1,phone:-1,email:-1},edits:{},off:new Set(),view:'all',zone:P.find(x=>x.left>0)?.id||P[0]?.id||'',via:'both',note:'',busy:false,err:''}}
@@ -180,6 +182,7 @@ function impUse(rows){const I=INV.imp;if(!rows.length){I.err='This sheet is empt
   render();$('#main').scrollTop=0}
 
 Object.assign(ACT,{
+  buyers:v=>{ACT.go('events');ACT.ev(v)},
   invadd:()=>{const e=invEv();if(!e)return;if(!S.inv||S.inv.ev!==e.id)S.inv=newInv(e);S.inv.bulk=false;openSheet({k:'invite'})},
   invf:v=>{INV.f=v;render()},
   invkill:v=>{if(INV.kill!==v){INV.kill=v;render();setTimeout(()=>{if(INV.kill===v){INV.kill=null;render()}},4000);return}
