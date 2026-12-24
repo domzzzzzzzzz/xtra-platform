@@ -1,0 +1,38 @@
+/* The guest's reply page (/i/...), on top of table.css. One question on screen at a time. */
+#page{max-width:1080px;padding-bottom:0;min-height:100svh;display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
+.art{position:relative;background:var(--brand);color:var(--onbrand);min-height:34svh;overflow:hidden;display:flex;align-items:flex-end}
+.art>img{width:100%;height:auto;max-height:52svh;object-fit:cover;display:block}
+.art .word{padding:28px var(--gut);font-size:clamp(44px,15vw,84px);line-height:.92;font-weight:800;font-stretch:122%;letter-spacing:-.035em;overflow-wrap:anywhere}
+.main{padding:24px var(--gut) 40px;display:flex;flex-direction:column;max-width:560px;width:100%;margin:0 auto}
+.main h1{font-size:clamp(28px,8vw,38px);line-height:1.06;font-weight:800;font-stretch:115%;letter-spacing:-.025em;text-wrap:balance}
+.facts{margin-top:12px;display:grid;gap:2px;font-size:17px}
+.facts b{font-weight:700}.facts span{color:var(--mute)}
+.facts a{color:inherit;text-underline-offset:3px}
+.say{margin-top:16px;padding-inline-start:14px;border-inline-start:3px solid var(--act);white-space:pre-wrap}
+.q{margin-top:26px;padding-top:24px;border-top:1px solid var(--line)}
+.q h2{font-size:25px;line-height:1.12;font-weight:800;font-stretch:112%;letter-spacing:-.02em;text-wrap:balance}
+.q h2+p{margin-top:8px;color:var(--mute)}
+.two{display:grid;gap:10px;margin-top:18px}
+.two .btn{min-height:60px;font-size:18px;border-radius:14px}
+.who2{display:grid;gap:22px;margin-top:18px}
+.p1{display:grid;gap:12px}
+.p1 h3{font-size:17px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.fld{display:block;font-weight:600}
+.fld input{display:block;width:100%;margin-top:6px;min-height:54px;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-size:18px;font-weight:500}
+.fld input:focus{border-color:var(--act);outline:0}
+.fld input::placeholder{color:var(--mute);opacity:.6}
+.fld small{display:block;font-weight:400;font-size:14px;color:var(--mute);margin-top:6px}
+.lnk{text-decoration:underline;text-underline-offset:3px;padding:10px 0;min-height:44px}
+.more{font-weight:700;min-height:44px;display:inline-flex;align-items:center;gap:8px}
+/* who is coming, once it is settled */
+.list{list-style:none;margin:18px 0 0;padding:0;border-radius:16px;background:var(--soft)}
+.list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px}
+.list li+li{border-top:2px dashed var(--bg)}
+.list b{display:block;font-size:17px}.list small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+.foot{margin-top:30px;color:var(--mute);font-size:14px;text-align:center}
+@media(min-width:860px){
+  #page{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);max-width:none}
+  .art{height:100svh;position:sticky;top:0}.art>img{height:100%;max-height:none}
+  .art .word{font-size:clamp(64px,8vw,130px);padding:44px}
+  .main{padding:9svh 48px 40px;margin:0}
+}

@@ -193,6 +193,33 @@ export function inviteWa(v: VenueLike, m: { kind: 'image' | 'video'; url: string
     params: [t.firstName || 'there', v.name, t.event, t.when, t.message?.trim() || 'Your ticket is free.'], button: t.button };
 }
 
+/**
+ * An invitation that asks for a reply: two buttons, Attending and Not attending, each opening the
+ * guest's own page (/i/...). Templates xtra_rsvp, or xtra_rsvp_image / xtra_rsvp_video with the
+ * picture or video on top. {{4}} carries the venue's own message.
+ */
+export function rsvpInvite(v: VenueLike, x: { firstName: string; event: string; when: string; token: string; note?: string | null; media?: { kind: 'image' | 'video'; url: string } | null; again?: boolean; askPlus: boolean }): GuestMessage {
+  const first = x.firstName || 'there', yes = `i/${x.token}/yes`, no = `i/${x.token}/no`;
+  const note = x.note?.trim();
+  const media = x.media && waOn(`xtra_rsvp_${x.media.kind}`) ? x.media : null;
+  return {
+    kind: 'invite_rsvp', subject: `${x.again ? 'Are you coming?' : 'You\'re invited'} · ${x.event} · ${x.when}`,
+    body: `Hi ${first}, ${v.name} invited you to ${x.event}, ${x.when}.${note ? ` ${note}` : ''} Attending: ${app()}/${yes} Not attending: ${app()}/${no}`,
+    wa: {
+      ...(media ? { name: `xtra_rsvp_${media.kind}`, headerMedia: { type: media.kind, link: media.url }, params: [first, v.name, x.event, x.when, note || 'Your place is free.'] }
+        : { name: 'xtra_rsvp', header: v.name, params: [first, x.event, x.when, note || 'Your place is free.'] }),
+      button: [yes, no],
+    },
+    mail: { venue: v, doc: {
+      preheader: `${x.event}, ${x.when}. Tell us if you are coming.`, title: x.again ? `Are you coming to ${x.event}?` : `You're invited to ${x.event}.`,
+      intro: `Hi ${first}, ${v.name} ${x.again ? 'is still waiting for your reply' : 'has invited you'}. Tell us if you are coming${x.askPlus ? ' and if you are bringing someone' : ''}, and we send you your QR code for the door.`,
+      ...(note ? { message: note } : {}), ...(x.media ? { media: x.media } : {}),
+      rows: [['Event', x.event], ['When', x.when], ['Venue', v.name]],
+      button: { label: 'Attending', url: `${app()}/${yes}?m=1` }, secondary: { label: 'Not attending', url: `${app()}/${no}?m=1` },
+    } },
+  };
+}
+
 /** The guest's QR as a picture (template xtra_ticket_qr), for events that send it in the chat. */
 export function qrWa(t: { firstName: string; qrUrl: string; event: string; when: string; type: string }): WaTemplate {
   return { name: 'xtra_ticket_qr', headerMedia: { type: 'image', link: t.qrUrl }, params: [t.firstName || 'there', t.event, t.when, t.type] };
@@ -213,9 +240,22 @@ export function ticketWa(v: VenueLike, t: { firstName: string; link: string; typ
 export function ticketOrderEmail(
   v: VenueLike, o: { code: string; subtotal: number; discount: number; fee: number; feeVat: number; total: number },
   event: string, when: string, tickets: { name: string; type: string; link: string }[], buyer: string,
-  invite?: { note?: string | null; media?: { kind: 'image' | 'video'; url: string } | null },
+  invite?: { note?: string | null; media?: { kind: 'image' | 'video'; url: string } | null; /** They said yes to an invitation that asked. */ replied?: boolean },
 ): Omit<GuestMessage, 'wa'> {
   const n = tickets.length;
+  if (invite?.replied) {
+    return {
+      kind: 'ticket_invite', subject: `You're on the list · ${event} · ${when}`,
+      body: `Hi ${buyer}, you are on the list for ${event} at ${v.name}, ${when}. Your ticket: ${app()}/t/${tickets[0].link}`,
+      mail: { venue: v, doc: {
+        preheader: `${event}, ${when}. Your ticket is ready.`, title: `See you there, ${buyer}.`,
+        intro: `You are on the list for ${event}. Your ticket is below, free of charge. It lets one person in once.`,
+        rows: [['Event', event], ['When', when], ['Venue', v.name], ['Invitation', o.code]],
+        passes: tickets.map((t) => ({ caption: `${t.name} · ${t.type}`, url: `${app()}/t/${t.link}` })),
+        note: 'The venue may ask for an ID at the door.',
+      } },
+    };
+  }
   if (invite) {
     return {
       kind: 'ticket_invite', subject: `You're invited · ${event} · ${when}`,

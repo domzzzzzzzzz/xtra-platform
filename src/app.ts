@@ -41,6 +41,7 @@ import transfers from './modules/transfers.js';
 import { embedScript, metaFor, withMeta } from './modules/share.js';
 import accounts from './modules/accounts.js';
 import legal from './modules/legal.js';
+import rsvp, { inviteMeta } from './modules/rsvp.js';
 import inbox, { unsubscribePage, whatsappWebhook } from './modules/inbox.js';
 
 export async function buildApp(opts: FastifyServerOptions = {}) {
@@ -66,7 +67,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, eventFood, ticketRequests]) await api.register(m);
+    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, eventFood, ticketRequests, rsvp]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);
@@ -94,6 +95,9 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   const foodHtml = await load('food.html'), vendorHtml = await load('vendor.html');
   app.get('/f/:slug', async (req: any, reply) => light(reply, titled(foodHtml, await foodMeta(req.params.slug).catch(() => null))));
   app.get('/v/:token', async (_req, reply) => light(reply.header('Referrer-Policy', 'no-referrer'), vendorHtml));
+  // An invitation that asks for a reply. The two buttons in the message open /yes and /no.
+  const inviteHtml = await load('invite.html');
+  for (const route of ['/i/:token', '/i/:token/:answer']) app.get(route, async (req: any, reply) => light(reply.header('Referrer-Policy', 'no-referrer'), titled(inviteHtml, await inviteMeta(req.params.token).catch(() => null))));
   // Offline mode: the service worker keeps the staff app working when the connection drops.
   app.get('/sw.js', async (_req, reply) => reply.header('Cache-Control', 'no-cache').header('Service-Worker-Allowed', '/').type('application/javascript')
     .send((await readFile(path.join(webRoot, 'sw.js'), 'utf8')).replace('__VERSION__', version)));

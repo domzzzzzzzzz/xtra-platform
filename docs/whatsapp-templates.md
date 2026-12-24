@@ -55,6 +55,20 @@ These three have a **media header** instead of the venue-name text header. When 
 - `xtra_ticket_qr` goes after the ticket message on events set to *QR in chat* or *Both* (Event → Tickets on WhatsApp). Its picture is `/api/public/qr/<link token>.png`, which answers only for those events.
 - Until each one is approved and listed in `WHATSAPP_NEW_TEMPLATES`, the old messages go instead: invitations go without the picture (the email still shows it), and *QR in chat* events still send the link so no guest is left without a ticket.
 
+## Invitations that ask for a reply (added 2026-12-24)
+
+For events with *Ask guests to reply first* on (Invites → Replies). Each has **two buttons**, both Visit website, Dynamic, URL `https://hospitality.xtratickets.com/{{1}}`: 1. *Attending*, 2. *Not attending*. A tap opens the guest's reply page and answers straight away; the page then asks about a +1. No webhook is needed.
+
+| Name | Category | Header | Body | Body samples | Button samples |
+|---|---|---|---|---|---|
+| `xtra_rsvp` | Utility | Text `{{1}}` (venue) | Hi {{1}}, a place is reserved for you at {{2}} on {{3}}. {{4}} Tap a button below to let us know if you are attending. | Nour · Sahel Closing Night · Mon 21 Dec, 9:00 pm · Dress code is all white. | 1. i/abc123/yes, 2. i/abc123/no |
+| `xtra_rsvp_image` | Utility | Image | Hi {{1}}, {{2}} reserved a place for you at {{3}} on {{4}}. {{5}} Tap a button below to let us know if you are attending. | Nour · Lumen Rooftop · Sahel Closing Night · Mon 21 Dec, 9:00 pm · Dress code is all white. | (same) |
+| `xtra_rsvp_video` | Utility | Video | (same body as `xtra_rsvp_image`) | (same) | (same) |
+
+- Deploy the code before adding the names to `WHATSAPP_NEW_TEMPLATES`: the buttons open `/i/...`.
+- Until `xtra_rsvp` is listed, these invitations go by email only, and staff are told so. Until the image or video one is listed, `xtra_rsvp` goes without the picture.
+- After a yes, the guest and each +1 get `xtra_ticket_qr` (or the ticket link), each on their own number. With a *QR design* the picture in `xtra_ticket_qr` is the venue's own.
+
 The code that fills them is in `src/modules/guest-messages.ts` and `src/modules/daily-report.ts`. A changed text must match there.
 
 The declined, cancelled, pass, reminder and ticket texts were reworded when they were submitted, because Meta's category check read the first versions as marketing or as a login code. The parameters did not change.

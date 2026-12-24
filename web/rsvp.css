@@ -1,0 +1,36 @@
+/* Invites: Replies and QR design tabs (rsvp.js) */
+@font-face{font-family:XtraCairo;src:url(/web/brand/cairo-bold.ttf);font-weight:700;font-display:swap}
+.invbar{justify-content:space-between;flex-wrap:wrap}
+.rvgrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,300px);gap:28px;align-items:start}
+.rvrow{padding:16px 0;gap:18px}.rvrow:first-child{padding-top:0}.rvrow .mute{font-size:14px;margin-top:2px}.rvrow>div:first-child{min-width:0;flex:1 1 260px}
+.rvrow.wrap{flex-wrap:wrap}
+.rvby{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rvby input{border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 10px;min-height:44px}
+.rvwait{margin:12px 0;padding:12px 14px;border-radius:12px;background:light-dark(#fff3cf,#3a3014);font-size:14px}
+.rvwords{padding-top:18px;display:grid;gap:14px}.rvwords p{margin:-10px 0 0;font-size:14px}
+.rvflow{display:grid;gap:14px}
+.rvflow .wabtn+.wabtn{border-top:1px solid #e9edef}
+.rvpg{border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:8px;background:var(--bg);font-size:14px}
+.rvpg small{font-size:12px;font-weight:600;color:var(--mute)}.rvpg b{font-size:18px;line-height:1.2}
+.rvpg i{font-style:normal;color:var(--mute);border:1.5px solid var(--line);border-radius:9px;padding:9px 10px}
+.rvpg em{font-style:normal;font-weight:700;text-align:center;background:var(--ink);color:var(--bg);border-radius:9px;padding:10px}
+.rvtwo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.rvqr{background:#fff;padding:10px}.rvqr svg,.dz.qr svg{display:block;width:100%;height:auto}
+button.pill.rvp{border:0;cursor:pointer;min-height:30px;padding:4px 12px;font-size:13px}
+button.pill.rvp:hover{box-shadow:inset 0 0 0 1.5px currentColor}
+/* the design */
+.dzempty{display:grid;grid-template-columns:150px minmax(0,1fr);gap:24px;align-items:center}.dzempty .rvqr{border-radius:12px;border:1px solid var(--line)}.dzempty p{margin:6px 0 16px;max-width:520px}
+.dzgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px;align-items:start}
+.dzstage{background:var(--panel);border-radius:var(--r);padding:20px;display:grid;justify-items:center}
+.dzstage .dzart{width:min(100%,440px);touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 8px 30px #0003}
+.dzart{position:relative;container-type:inline-size;overflow:hidden;width:100%}
+.dzart img{display:block;width:100%;height:auto}
+.dz{position:absolute;transform:translate(-50%,-50%);font-family:XtraCairo,sans-serif;font-weight:700;line-height:1.1;white-space:nowrap}
+.dz.qr{background:#fff;padding:3.2cqw;border-radius:2.4cqw;aspect-ratio:1;box-sizing:border-box}
+.dzstage .dz{cursor:grab;outline:2px solid transparent;outline-offset:4px}.dzstage .dz.on{outline-color:#1a73e8;box-shadow:0 0 0 4px #fff6}.dzstage .dz:active{cursor:grabbing}
+.dzside{display:grid;gap:18px}.dzside p{margin:4px 0 0;font-size:14px}
+.dzside input[type=range]{padding:0;border:0;accent-color:var(--ink);min-height:32px}.dzside input[type=color]{width:72px;height:44px;padding:4px}
+.dzacts{display:flex;flex-wrap:wrap;gap:8px}.dzacts .btn:first-child{flex:1 0 100%}
+@media(max-width:1000px){.rvgrid,.dzgrid{grid-template-columns:minmax(0,1fr)}.rvflow{max-width:340px}}
+@media(max-width:700px){.dzempty{grid-template-columns:minmax(0,1fr)}.dzempty .rvqr{width:130px}.rvtabs{display:flex;width:100%}.rvtabs button{flex:1}.dzstage{padding:12px}}
+/* the guest's ticket page */
+.tkcard{display:block;color:inherit;text-align:center;font-weight:700;font-size:14px;text-underline-offset:3px}.tkcard img{display:block;width:100%;height:auto;border-radius:14px;margin-bottom:10px}

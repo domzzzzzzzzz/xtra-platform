@@ -379,17 +379,19 @@ export async function onTicketsPaid(orderId: string) {
  * Message every ticket of a paid order: WhatsApp and email. Invites get "you're
  * invited" wording and no receipt; `channels` limits where they go.
  */
-export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {}) {
+export async function sendTickets(o: Order, opts: { channels?: Channel[]; /** Only these tickets: a +1 added later. */ only?: string[] } = {}) {
   const invite = o.kind === 'invite';
   const useWa = !opts.channels || opts.channels.includes('whatsapp');
   const useEmail = !opts.channels || opts.channels.includes('email');
   const [event] = await db.select().from(schema.events).where(eq(schema.events.id, o.eventId));
   const [venue] = await db.select().from(schema.venues).where(eq(schema.venues.id, o.venueId));
   if (o.guestId && !invite) await recordSpend(db, o.venueId, o.guestId, o.subtotal - o.discount, o.id, 'tickets', false);
-  const list = await db.select({ t: schema.tickets, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label }).from(schema.tickets)
+  const rows = await db.select({ t: schema.tickets, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label }).from(schema.tickets)
     .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
     .leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
-    .where(eq(schema.tickets.orderId, o.id));
+    .where(eq(schema.tickets.orderId, o.id)).orderBy(asc(schema.tickets.plusOne));
+  const list = opts.only ? rows.filter((x) => opts.only!.includes(x.t.id)) : rows;
+  if (!list.length) return;
   const when = event.startsAt.toLocaleString('en-GB', { timeZone: venue.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
   const typeOf = (x: (typeof list)[number]) => placeOf(x.kind, x.zone, x.seat);
   const nameOf = (x: (typeof list)[number]) => `${x.t.firstName} ${x.t.lastName}`.trim() || 'Guest';
@@ -405,7 +407,7 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
   const sendQr = async (to: string, items: typeof list) => {
     if (!qrOn) return;
     for (const x of items.slice(0, 10)) {
-      const qrUrl = `${config.publicAppUrl}/api/public/qr/${x.t.linkToken}.png`;
+      const qrUrl = `${config.publicAppUrl}/api/public/qr/${x.t.linkToken}.${event.ticketDesign ? 'jpg' : 'png'}`;
       await send({ channel: 'whatsapp', to, kind: 'ticket_qr', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
         body: `QR code for ${nameOf(x)}, ${event.title}, ${when} (${typeOf(x)}): ${qrUrl}`,
         whatsappTemplate: qrWa({ firstName: nameOf(x), qrUrl, event: event.title, when, type: typeOf(x) }) });
@@ -416,13 +418,14 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
   for (const x of list) {
     const phone = x.t.phone ? normalizePhone(x.t.phone) : null;
     if (!phone || phone === buyerPhone || !useWa) { mine.push(x); continue; }
-    const body = `Hi ${x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`;
+    const body = `Hi ${x.t.plusOne ? nameOf(x) : x.t.firstName}, your ticket for ${event.title} at ${venue.name}, ${when} (${typeOf(x)}). Open it with this WhatsApp number: ${ticketUrl(x.t.linkToken)}`;
     if (linkToo) await send({ channel: 'whatsapp', to: phone, kind: 'ticket', body, venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
       whatsappTemplate: ticketWa(venue, { firstName: x.t.firstName, link: x.t.linkToken, type: typeOf(x) }, event.title, when) });
     await sendQr(phone, [x]);
   }
   // An invitation with a picture or video goes as its own template once Meta approved it.
-  const media = invite && o.inviteMedia && (o.inviteMediaKind === 'image' || o.inviteMediaKind === 'video') ? { kind: o.inviteMediaKind, url: o.inviteMedia } as const : null;
+  // Guests who replied already saw it on the invitation, so their ticket goes alone.
+  const media = invite && !o.rsvp && o.inviteMedia && (o.inviteMediaKind === 'image' || o.inviteMediaKind === 'video') ? { kind: o.inviteMediaKind, url: o.inviteMedia } as const : null;
   const mediaWa = media && waOn(`xtra_invite_${media.kind}`) ? media : null;
   if (buyerPhone && mine.length && mediaWa) {
     const link = mine.length === 1 ? `t/${mine[0].t.linkToken}` : `o/${o.code}`;
@@ -448,15 +451,17 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[] } = {})
   // Email: the buyer gets one email with every ticket and the receipt; a holder with
   // a different email gets an email with just their own ticket.
   const byEmail = new Map<string, typeof list>();
-  if (o.buyerEmail && useEmail) byEmail.set(o.buyerEmail.toLowerCase(), list);
+  // A +1 who came through a reply gets their own message; the guest's email has the guest's ticket only.
+  const forBuyer = o.rsvp ? list.filter((x) => !x.t.plusOne) : list;
+  if (o.buyerEmail && useEmail && forBuyer.length) byEmail.set(o.buyerEmail.toLowerCase(), forBuyer);
   for (const x of useEmail ? list : []) {
     const e = x.t.email?.toLowerCase();
     if (e && !byEmail.has(e)) byEmail.set(e, [x]);
   }
   for (const [email, items] of byEmail) {
-    const isBuyer = items === list && !!o.buyerEmail;
+    const isBuyer = items === forBuyer && !!o.buyerEmail;
     const m = ticketOrderEmail(venue, isBuyer ? o : { ...o, subtotal: 0, discount: 0, fee: 0, feeVat: 0, total: 0 }, event.title, when,
-      items.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })), isBuyer ? buyerName : items[0].t.firstName || 'there', invite ? { note: o.note, media } : undefined);
+      items.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })), isBuyer ? buyerName : items[0].t.firstName || 'there', invite ? { note: o.rsvp ? null : o.note, media, replied: Boolean(o.rsvp) } : undefined);
     if (!isBuyer || invite) m.mail.doc.receipt = undefined;
     await send({ channel: 'email', to: email, kind: m.kind, subject: m.subject, venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`, ...emailParts(venue, m.mail.doc) });
   }
