@@ -12,7 +12,7 @@ import { egp } from '../lib/http.js';
 import { emailParts, type VenueLike, type WaTemplate } from '../integrations/notify.js';
 import type { EmailDoc } from '../integrations/email-html.js';
 
-type Res = { code: string; date: string; slotLabel: string; partySize: number; depositAmount: number; depositPaidAt?: Date | null; minSpend?: number; sitting?: string; menus?: { name: string; qty: number }[] };
+type Res = { code: string; date: string; slotLabel: string; partySize: number; depositAmount: number; depositPaidAt?: Date | null; depositDueAt?: Date | null; minSpend?: number; sitting?: string; menus?: { name: string; qty: number }[] };
 type Person = { id?: string; firstName: string };
 type Doc = Omit<EmailDoc, 'venue'>;
 export type GuestMessage = { kind: string; subject: string; body: string; wa?: WaTemplate; mail: { venue: VenueLike; doc: Doc } };
@@ -55,17 +55,21 @@ export function bookingReceived(v: VenueLike, g: Person, r: Res): GuestMessage {
   };
 }
 
+/** "Fri 25 Dec, 9:30 PM" in the venue's time. */
+const prettyMoment = (d: Date, tz = 'Africa/Cairo') => `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz })}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz })}`;
+
 /** Accepted, with a deposit to pay before the table is confirmed. */
 export function depositDue(v: VenueLike, g: Person, r: Res): GuestMessage {
   const date = prettyDate(r.date), dep = egp(r.depositAmount);
+  const by = r.depositDueAt ? prettyMoment(r.depositDueAt) : null;
   return {
     kind: 'booking_accepted', subject: `Pay your deposit to confirm · ${v.name} · ${date}`,
-    body: `Hi ${g.firstName}, ${v.name} accepted your booking for ${date}. Pay the ${dep} deposit to confirm your table. It comes off your bill on the night: ${app()}/${statusPath(r.code)}`,
+    body: `Hi ${g.firstName}, ${v.name} accepted your booking for ${date}. Pay the ${dep} deposit${by ? ` by ${by}` : ''} to confirm your table. It comes off your bill on the night: ${app()}/${statusPath(r.code)}`,
     wa: { name: 'xtra_booking_deposit', header: v.name, params: [g.firstName, date, dep], button: statusPath(r.code) },
     mail: { venue: v, doc: {
-      preheader: `Pay ${dep} to confirm your table for ${date}.`, title: 'Your table is waiting.',
-      intro: `Good news, ${g.firstName}. ${v.name} accepted your booking. Pay the deposit to confirm it. The full amount comes off your bill on the night.`,
-      rows: bookingRows(r, [['Deposit', dep]]), button: { label: `Pay ${dep}`, url: `${app()}/${statusPath(r.code)}` },
+      preheader: `Pay ${dep}${by ? ` by ${by}` : ''} to confirm your table for ${date}.`, title: 'Your table is waiting.',
+      intro: `Good news, ${g.firstName}. ${v.name} accepted your booking. Pay the deposit to confirm it. The full amount comes off your bill on the night.${by ? ` We hold your table until ${by}. After that it goes to someone else.` : ''}`,
+      rows: bookingRows(r, [['Deposit', dep], ...(by ? [['Pay by', by] as [string, string]] : [])]), button: { label: `Pay ${dep}`, url: `${app()}/${statusPath(r.code)}` },
       note: 'Cancel at least 24 hours before your booking and you get the deposit back.',
     } },
   };
@@ -75,9 +79,9 @@ export function depositDue(v: VenueLike, g: Person, r: Res): GuestMessage {
  * The booking is off: the venue declined the request or cancelled it. One
  * message for both, with what happens to any deposit.
  */
-export function bookingCancelled(v: VenueLike & { slug: string }, g: Person, r: Res, x: { declined?: boolean; reason?: string | null } = {}): GuestMessage {
+export function bookingCancelled(v: VenueLike & { slug: string }, g: Person, r: Res, x: { declined?: boolean; reason?: string | null; unpaid?: boolean } = {}): GuestMessage {
   const date = prettyDate(r.date);
-  const why = x.declined ? `${v.name} cannot take your booking on this night.${x.reason ? ` ${x.reason}` : ''}` : '';
+  const why = x.declined ? `${v.name} cannot take your booking on this night.${x.reason ? ` ${x.reason}` : ''}` : x.unpaid ? 'The deposit was not paid in time, so your table was released.' : '';
   const money = r.depositPaidAt && r.depositAmount > 0
     ? `Your ${egp(r.depositAmount)} deposit will be refunded to your card within 7 days.`
     : 'No payment was taken.';
@@ -89,7 +93,7 @@ export function bookingCancelled(v: VenueLike & { slug: string }, g: Person, r: 
     mail: { venue: v, doc: {
       preheader: x.declined ? `We could not take your booking for ${date}.` : money,
       title: x.declined ? 'We could not take this booking.' : 'Your booking is cancelled.',
-      intro: `Hi ${g.firstName}, ${x.declined ? `sorry, ${why} We would love to host you another night.` : `your booking at ${v.name} for ${date} has been cancelled.`} ${money}`,
+      intro: `Hi ${g.firstName}, ${x.declined ? `sorry, ${why} We would love to host you another night.` : `your booking at ${v.name} for ${date} has been cancelled.${why ? ` ${why}` : ''}`} ${money}`,
       rows: bookingRows(r), button: { label: 'Book another night', url: `${app()}/${bookPath(v.slug)}` },
       note: 'Questions? Just reply to this email.',
     } },

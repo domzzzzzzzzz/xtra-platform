@@ -164,13 +164,18 @@ function guestFrom(g){const name=[g.firstName,g.lastName].filter(Boolean).join('
     last:g.lastVisitAt?shortDate(g.lastVisitAt):'—',lastAt:g.lastVisitAt,note:g.notes||'',tix:!!g.boughtTickets,bday:bd,pts:g.points||0,ref:g.referralCode||''}}
 
 function msgsFor(r){const at=r.decidedAt?t12(new Date(r.decidedAt).getHours()*60+new Date(r.decidedAt).getMinutes()):nowStr(),m=[{kind:'review',at:t12(new Date(r.createdAt).getHours()*60+new Date(r.createdAt).getMinutes())}];
+  if(['cancelled','no_show'].includes(r.status))return [];
   if(r.status==='declined')m.push({kind:'declined',at});else if(r.status!=='in_review')m.push({kind:r.depositAmount>0&&!r.depositPaidAt?'accepted':'confirmed',at});
   if(r.depositPaidAt)m.push({kind:'confirmed',at:t12(new Date(r.depositPaidAt).getHours()*60+new Date(r.depositPaidAt).getMinutes())});return m}
 
+/** "9:30 PM" today, "Fri 25 Dec, 9:30 PM" on another day. */
+const momentTxt=x=>{const d=new Date(x),t=d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:TZ}).replace(/\s/,NB);return ymd(d)===ymd(new Date())?t:`${dparts(ymd(d)).slice(0,3).join(' ')}, ${t}`};
+/** Closed, but the guest's deposit still has to go back. */
+const refundDue=b=>b.depPaid&&b.dep>0&&['cancelled','declined'].includes(b.status);
 function bookingFrom(r,tab,areas){const party=r.party||[];
   return {id:r.id,code:r.code,gid:r.guest.id,party:r.partySize,time:hm2min(r.slotLabel.split(' ')[0]||'21:00'),day:Math.max(0,dayIdx(r.date)),date:r.date,sit:r.sitting||'',sitId:r.sitting?r.slotId:null,menus:r.menus||[],
     area:r.zoneId||areas[0]?.id,table:r.tableId,status:r.status==='arrived'&&(tab||r.seatedAt)?'seated':STATUS_IN[r.status]||r.status,src:SRC[r.source]||r.source,
-    dep:P2E(r.depositAmount),depPaid:!!r.depositPaidAt&&!r.depositRefundedAt,depRefunded:!!r.depositRefundedAt,depVia:r.depositPaidAt?'Paid':null,msgs:msgsFor(r),
+    dep:P2E(r.depositAmount),depPaid:!!r.depositPaidAt&&!r.depositRefundedAt,depRefunded:!!r.depositRefundedAt,depVia:r.depositPaidAt?'Paid':null,depBy:r.status==='accepted'&&r.depositDueAt?momentTxt(r.depositDueAt):'',depLate:r.status==='cancelled'&&!!r.depositExpiredAt,msgs:msgsFor(r),
     arrivedN:party.filter(p=>p.checkedInAt).length,others:party.filter(p=>!p.isBooker).map(p=>({name:p.name,phone:p.phone?fmtPhone(p.phone):'',email:p.email||'',ig:p.instagram||'',gender:cap(p.gender||'')})),
     note:r.guestNote||'',tabId:tab?.id||null,seatedAt:tab?.createdAt||r.seatedAt||null,raw:r}}
 
@@ -429,9 +434,9 @@ function saveFloor(){const st=$('#savest');if(st)st.textContent='saving…';
 function bRow(b){const g=G(b.gid);
   const acts=b.status==='request'?`<button class="btn sm" data-a="approve" data-v="${b.id}">Accept</button><button class="btn sm ghost" data-a="decline" data-v="${b.id}">Decline</button>`:pillFor(b.status);
   const [hm,ap]=t12(b.time).split(NB);
-  return `<div class="row"><button style="all:unset;cursor:pointer" data-a="booking" data-v="${b.id}"><span class="t">${hm}<small>${ap}${b.day?' · '+(b.day>3?DAYS[b.day].slice(1,3).join(' '):DAYS[b.day][0]):''}</small></span></button><button style="all:unset;cursor:pointer;min-width:0" data-a="booking" data-v="${b.id}"><span class="n">${esc(g.name)} ${g.tags.includes('VIP')?'<span class="tag vip">VIP</span>':''}${sitTag(b)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}${b.table?' · '+esc(TN(b.table)):''} · ${esc(b.src)}</span><span class="s">${esc(g.ig)} · ${b.dep?(b.depPaid?`Deposit ${egp(b.dep)} paid`:`Deposit ${egp(b.dep)} due`):b.status==='request'?'Not accepted yet':'No deposit'}</span></button><div class="acts">${acts}</div></div>`}
+  return `<div class="row"><button style="all:unset;cursor:pointer" data-a="booking" data-v="${b.id}"><span class="t">${hm}<small>${ap}${b.day?' · '+(b.day>3?DAYS[b.day].slice(1,3).join(' '):DAYS[b.day][0]):''}</small></span></button><button style="all:unset;cursor:pointer;min-width:0" data-a="booking" data-v="${b.id}"><span class="n">${esc(g.name)} ${g.tags.includes('VIP')?'<span class="tag vip">VIP</span>':''}${sitTag(b)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}${b.table?' · '+esc(TN(b.table)):''} · ${esc(b.src)}</span><span class="s">${esc(g.ig)} · ${b.dep?(refundDue(b)?`Refund ${egp(b.dep)} to the guest`:b.depPaid?`Deposit ${egp(b.dep)} paid`:b.depRefunded?`Deposit ${egp(b.dep)} refunded`:b.depLate?'Deposit not paid in time':b.status==='accepted'?`Deposit ${egp(b.dep)} due${b.depBy?` by ${b.depBy}`:''}`:`Deposit ${egp(b.dep)} not paid`):b.status==='request'?'Not accepted yet':'No deposit'}</span></button><div class="acts">${acts}</div></div>`}
 function vBookings(){
-  const F={request:['In review',b=>b.status==='request'],accepted:['Awaiting payment',b=>b.status==='accepted'],confirmed:['Confirmed',b=>b.status==='confirmed'],in:['Arrived',b=>['arrived','seated'].includes(b.status)],all:['All',()=>true]};
+  const F={request:['In review',b=>b.status==='request'],accepted:['Awaiting payment',b=>b.status==='accepted'],confirmed:['Confirmed',b=>b.status==='confirmed'],in:['Arrived',b=>['arrived','seated'].includes(b.status)],...(S.bookings.some(refundDue)?{refund:['Refund due',refundDue]}:{}),all:['All',()=>true]};if(!F[S.bfilter])S.bfilter='all';
   const mine=S.bookings.filter(b=>!S.bnight||b.date===S.bnight),list=mine.filter(F[S.bfilter][1]);
   return head('Bookings',(S.bnight?dparts(S.bnight).slice(0,3).join(' '):DATE)+' · '+mine.length+(mine.length===1?' booking':' bookings'),`<button class="btn" data-a="newb">New booking</button>`)+
   nightBar()+menuCount()+`<div class="seg" role="tablist" style="margin-bottom:14px">${Object.entries(F).map(([k,[l,f]])=>`<button class="${S.bfilter===k?'on':''}" data-a="bf" data-v="${k}" role="tab">${l} <span class="num">${mine.filter(f).length}</span></button>`).join('')}</div>
@@ -527,7 +532,7 @@ function vPage(){
   const side=b?`<div class="vside"><div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><h3>Your side: ${esc(G(b.gid).name)}</h3>${pillFor(b.status)}</div><p class="mute" style="margin:6px 0 0;font-size:15px">${dayStr(b.day)} · ${t12(b.time)} · ${gN(b.party)} · ${esc(AR(b.area).name)} · ${esc(G(b.gid).ig)}</p>${b.status==='request'?`<div class="two" style="margin-top:12px"><button class="btn" data-a="approve" data-v="${b.id}">Accept</button><button class="btn warn" data-a="decline" data-v="${b.id}">Decline</button></div>`:''}${b.status==='accepted'?`<p class="mute" style="margin:10px 0 0;font-size:14px">Waiting for the guest to pay. Try paying on the phone.</p>`:''}</div>${msgsBlock(b)}</div>`
   :`<div class="notes">
   <div class="note"><i>1</i><div><h3>Guest books on one screen</h3><p>One screen for the night, time slot, table area and their details. Full slots can't be picked.</p></div></div>
-  <div class="note"><i>2</i><div><h3>Then their guests, then review</h3><p>Every +1 gives the same details: name, WhatsApp, email, Instagram and gender.</p></div></div>
+  <div class="note"><i>2</i><div><h3>Then their guests, then review</h3><p>Every +1 needs a name only. WhatsApp and the rest are optional; with a number they get their own pass.</p></div></div>
   <div class="note"><i>3</i><div><h3>The request is in review</h3><p>You accept or decline from Bookings. They hear back by ${{both:'email and WhatsApp',wa:'WhatsApp',email:'email'}[c.notify]}.</p></div></div>
   <div class="note"><i>4</i><div><h3>Accepted guests pay from their booking link</h3><p>Their page shows the status and the deposit. Once paid they get the QR pass.</p></div></div>
   ${shareCard(VV)}</div>`;
@@ -567,7 +572,7 @@ function vSetup(){
   <div class="bigbox"><h3>Location</h3><p class="mute" style="font-size:14px;margin:4px 0 10px">Shown on your booking and ticket pages, with a Directions button.</p><label class="f">Google Maps link<input data-vmap value="${esc(VENUES[S.vi].raw.mapUrl||'')}" placeholder="Paste the Share link from Google Maps" inputmode="url" autocomplete="off"></label><p class="mute" style="font-size:13px;margin:6px 0 0">${VENUES[S.vi].raw.mapLat!=null?'Pin found. Guests see the map below.':VENUES[S.vi].raw.mapUrl?'No pin in this link yet. Open your place in Google Maps, tap Share and paste that link.':'In Google Maps: find your venue, tap Share, copy the link and paste it here.'}</p><div class="logorow"><label class="btn ghost sm" style="cursor:pointer">${VENUES[S.vi].raw.photoUrl?'Change photo':'Upload venue photo'}<input type="file" id="vphoto" accept="image/jpeg,image/png,image/webp" hidden></label>${VENUES[S.vi].raw.photoUrl?'<button class="btn ghost sm" data-a="nophoto">Remove photo</button>':''}</div><div class="locprev">${locCard({...evVenue({}),name:VENUES[S.vi].name,where:VENUES[S.vi].where})}</div></div></div>
   ${HAS('ticketing')?`<div class="bigbox"><h3>Ticket fees</h3><p class="mute" style="font-size:14px;margin:4px 0 0">Added on top of the ticket price at checkout. VAT is charged on the fees only.</p>${ME.user.isSuperAdmin?`<div class="two" style="margin-top:12px"><label class="f">Booking fee %<input type="number" min="0" max="50" step="0.5" data-fee="feePct" value="${c.feePct??5}" inputmode="decimal"></label><label class="f">VAT on fees %<input type="number" min="0" max="30" step="0.5" data-fee="vatPct" value="${c.vatPct??14}" inputmode="decimal"></label></div><p class="mute" style="font-size:13px;margin:8px 0 0">You are an XTRA admin: this applies to every venue.</p>`:`<div class="conn"><div><b>Booking fee</b></div><b class="num">${c.feePct}%</b></div><div class="conn"><div><b>VAT on fees</b></div><b class="num">${c.vatPct}%</b></div><p class="mute" style="font-size:13px;margin:8px 0 0">Set by XTRA.</p>`}<p class="mute num" style="font-size:14px;margin:10px 0 0">Example: a ${egp(1000)} ticket pays ${egp(Math.round(1000*(c.feePct??5)/100))} fees + ${egp(Math.round(1000*(c.feePct??5)/100*(c.vatPct??14)/100))} VAT = ${egp(1000+Math.round(1000*(c.feePct??5)/100)+Math.round(1000*(c.feePct??5)/100*(c.vatPct??14)/100))}</p></div>`:''}
   ${CAN('reports')||CAN('setup')?drCard():''}
-  ${CAN('setup')&&HAS('reservations')?nsCard():''}
+  ${CAN('setup')&&HAS('reservations')?depCard()+nsCard():''}
   ${hostCards()}
   ${CAN('setup')&&HAS('ordering')?rcCard()+toCard():''}
   ${venueBill()}
@@ -592,7 +597,7 @@ function bookingBody(b){
   const g=G(b.gid),A=AR(b.area),st=b.status,bl=bill(b);
   let acts='';
   if(st==='request')acts=`<div class="two"><button class="btn" data-a="approve" data-v="${b.id}">Accept</button><button class="btn warn" data-a="decline" data-v="${b.id}">Decline</button></div>`;
-  if(st==='accepted')acts=`<button class="btn teal" data-a="markpaid" data-v="${b.id}">Deposit paid at venue</button><button class="btn ghost" data-a="resend" data-v="${b.id}">Resend payment link</button><button class="btn warn" data-a="decline" data-v="${b.id}">Cancel booking</button>`;
+  if(st==='accepted')acts=`<button class="btn teal" data-a="markpaid" data-v="${b.id}">Deposit paid at venue</button><button class="btn ghost" data-a="resend" data-v="${b.id}">Resend payment link${b.depBy?', with more time':''}</button><button class="btn warn" data-a="decline" data-v="${b.id}">Cancel booking</button>`;
   if(st==='confirmed')acts=`<button class="btn teal" data-a="checkin" data-v="b:${b.id}">Check in at door</button><button class="btn ghost" data-a="seattb" data-v="${b.id}">Seat now</button><button class="btn warn" data-a="noshow" data-v="${b.id}">Mark no-show</button>`;
   if(st==='arrived')acts=`<button class="btn teal" data-a="seattb" data-v="${b.id}">Seat at ${b.table?esc(TN(b.table)):'a table'}</button>`;
   if(st==='seated')acts=!HAS('ordering')?`<button class="btn teal" data-a="leftt" data-v="${b.id}">They left, free the table</button>`:`<button class="btn teal" data-a="toorder" data-v="${b.id}">Add to order</button><button class="btn" data-a="openbill" data-v="${b.id}">Bill · ${egp(bl.total)}</button>`;
@@ -600,7 +605,7 @@ function bookingBody(b){
   const mv=canMove?(S.mv===b.id?`<div class="mvbox"><div class="sum" style="font-size:14px;margin:0 0 8px"><b>${b.table?'Move to another table':'Pick a table'}</b><button class="linkbtn" data-a="mv" data-v="">Cancel</button></div>${tablePicker(b)}</div>`:`<button class="btn ghost" data-a="mv" data-v="${b.id}">${b.table?'Change table':'Pick a table'}</button>`):'';
   const lt=lateBy(b),pct=Math.min(100,bl.sub/Math.max(1,bl.min)*100);
   return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${pillFor(st)}${lt>=LATE?`<span class="pill p-late">Late ${minTxt(lt)}</span>`:''}<span class="mute">${b.code} · ${esc(b.src)}</span></div>
-  <div class="facts"><div><span>When</span><b class="num">${dayStr(b.day)}${b.sit?'<br>'+esc(b.sit)+' ':', '}${t12(b.time)}</b></div><div><span>Guests</span><b>${b.party}</b></div><div><span>Table</span><b>${b.table?esc(TN(b.table)):'Not set'}</b></div><div><span>Area</span><b>${esc(A.name)}</b></div><div><span>Phone</span><b class="num">${esc(g.phone)}</b></div><div><span>Deposit</span><b class="num">${b.dep?(b.depRefunded?egp(b.dep)+' refunded':b.depPaid?egp(b.dep)+' paid':egp(b.dep)+' due'):'None'}</b></div><div><span>Instagram</span><b>${esc(g.ig||'—')}</b></div><div><span>Gender</span><b>${esc(g.gender||'—')}</b></div></div>
+  <div class="facts"><div><span>When</span><b class="num">${dayStr(b.day)}${b.sit?'<br>'+esc(b.sit)+' ':', '}${t12(b.time)}</b></div><div><span>Guests</span><b>${b.party}</b></div><div><span>Table</span><b>${b.table?esc(TN(b.table)):'Not set'}</b></div><div><span>Area</span><b>${esc(A.name)}</b></div><div><span>Phone</span><b class="num">${esc(g.phone)}</b></div><div><span>Deposit</span><b class="num">${b.dep?(b.depRefunded?egp(b.dep)+' refunded':b.depPaid?egp(b.dep)+' paid':b.depLate?egp(b.dep)+' not paid in time':st==='accepted'?egp(b.dep)+' due'+(b.depBy?' by '+b.depBy:''):egp(b.dep)+' not paid'):'None'}</b></div><div><span>Instagram</span><b>${esc(g.ig||'—')}</b></div><div><span>Gender</span><b>${esc(g.gender||'—')}</b></div></div>
   ${b.menus.length?`<div class="card" style="padding:10px 14px;margin-bottom:12px"><b>Set menus</b> · ${menuTxt(b.menus)}</div>`:''}
   ${b.note?`<div class="card" style="padding:10px 14px;margin-bottom:12px"><b>Note</b> · ${esc(b.note)}</div>`:''}
   ${st==='seated'&&HAS('ordering')?`<div class="sum" style="font-size:14px"><span>Spent ${egp(bl.sub)} of ${egp(bl.min)} minimum</span></div><div class="meter ${bl.top?'':'ok'}"><i style="width:${pct}%"></i></div>`:''}
@@ -710,7 +715,7 @@ decline:v=>{const b=B(v);act(()=>POST(vurl(`/reservations/${v}/${b.status==='acc
 deprefund:v=>{if(S.depKill!==v){S.depKill=v;openSheet(S.sheet,true);setTimeout(()=>{if(S.depKill===v){S.depKill=null;if(S.sheet)openSheet(S.sheet,true)}},4000);return}
   S.depKill=null;act(()=>POST(vurl(`/reservations/${v}/refund-deposit`),{}),r=>r.method==='paymob'?`Deposit refunded to the guest's card`:`Marked refunded. Give the deposit back to the guest.`).then(()=>{if(S.sheet)openSheet(S.sheet,true)})},
 markpaid:v=>act(()=>POST(vurl(`/reservations/${v}/deposit-paid`)),'Deposit recorded. QR pass sent.'),
-resend:v=>act(()=>POST(vurl(`/reservations/${v}/resend`)),`Sent again by ${chWord()}`,{reload:false}),
+resend:v=>act(()=>POST(vurl(`/reservations/${v}/resend`)),`Sent again by ${chWord()}. They have the full time to pay again.`),
 noshow:v=>act(()=>POST(vurl(`/reservations/${v}/no-show`)),'Marked as no-show. Table is free again.'),
 seattb:v=>{const b=B(v),tableId=b.table||autoTable(b);if(!tableId){toast('No free table in this area. Pick one on the floor.');return}
   act(()=>POST(vurl(`/reservations/${v}/seat`),{tableId}),`${first(b)} seated at ${TN(tableId)}`)},
@@ -2214,6 +2219,10 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='pladd')return;e.p
 
 /* ---------- fewer no-shows: reminder, morning no-shows, blocking ---------- */
 const NS=()=>{const st=VENUES[S.vi].raw.settings||{};return {rem:{on:false,hours:3,...(st.reminder||{})},ns:{auto:false,blockAfter:0,...(st.noShows||{})}}};
+const depHours=()=>VENUES[S.vi].raw.settings?.depositHours??12;
+function depCard(){const h=depHours();
+  return `<div class="bigbox"><h3 style="margin-bottom:4px">Time to pay the deposit</h3><p class="mute" style="font-size:14px;margin:0 0 10px">${h?`After you accept, guests have ${h} hours to pay, and an hour before their booking at the latest. If they don't, the booking is cancelled, they get a message, and the table is free again.`:'No limit. A booking keeps its table until the guest pays or you cancel it.'}</p>
+  <div class="seg">${[[2,'2 hours'],[6,'6 hours'],[12,'12 hours'],[24,'24 hours'],[0,'No limit']].map(([n,l])=>`<button class="${h===n?'on':''}" aria-pressed="${h===n}" data-a="dephours" data-v="${n}">${l}</button>`).join('')}</div><p class="hint" style="margin:10px 0 0">Changes apply to bookings you accept from now on.</p></div>`}
 function nsCard(){const {rem,ns}=NS();
   return `<div class="bigbox"><h3 style="margin-bottom:4px">Fewer no-shows</h3><p class="mute" style="font-size:14px;margin:0 0 6px">All off until you switch them on.</p>
   <div class="conn"><div><b>Remind guests on the day</b><div class="mute" style="font-size:14px">${rem.on?`WhatsApp and email ${rem.hours} hours before their time, with their pass and a link to cancel.`:'Off. Guests only get their confirmation.'}</div></div><button class="toggle ${rem.on?'on':''}" data-a="nsrem" role="switch" aria-checked="${rem.on}" aria-label="Remind guests on the day"></button></div>
@@ -2223,6 +2232,7 @@ function nsCard(){const {rem,ns}=NS();
   <div class="seg">${[[0,'Never'],[2,'After 2'],[3,'After 3'],[5,'After 5']].map(([n,l])=>`<button class="${ns.blockAfter===n?'on':''}" data-a="nsblock" data-v="${n}">${l}</button>`).join('')}</div></div>`}
 const nsSave=(k,v)=>{saveSettings({[k]:v},'ns'+k);render()};
 Object.assign(ACT,{
+dephours:v=>nsSave('depositHours',+v),
 nsrem:()=>{const r=NS().rem;nsSave('reminder',{...r,on:!r.on})},
 nshours:v=>nsSave('reminder',{...NS().rem,hours:+v}),
 nsauto:()=>{const n=NS().ns;nsSave('noShows',{...n,auto:!n.auto})},

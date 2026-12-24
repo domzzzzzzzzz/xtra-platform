@@ -2,7 +2,7 @@ import { promoterByRef } from './promoters-service.js';
 import { blockRepeatNoShows } from './reminders.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, asc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, ne, or, sql, isNotNull, isNull } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { parse, venueAccess, MANAGERS, DOOR, FLOOR, egp } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
@@ -15,6 +15,7 @@ import { config } from '../config.js';
 import { cleanMenus, depositOf, openSlots, sittingNow, withMenus } from './sittings.js';
 import { upsertGuest, ensureVenueGuest, recordSpend } from './guests-service.js';
 import { placeOf } from './ticketing-service.js';
+import { depositDeadline, lateDeposit } from './deposits.js';
 import { passTokens, walletChanged } from './passes.js';
 import { freedLater, markTableWaitlistBooked } from './table-waitlist.js';
 
@@ -22,7 +23,7 @@ type Venue = typeof schema.venues.$inferSelect;
 type Reservation = typeof schema.reservations.$inferSelect;
 
 /** Statuses that hold a place in a slot. */
-const LIVE = ['in_review', 'accepted', 'confirmed', 'arrived'] as const;
+export const LIVE = ['in_review', 'accepted', 'confirmed', 'arrived'] as const;
 
 export const person = z.object({
   name: z.string().min(2).max(80),
@@ -190,7 +191,7 @@ export async function acceptReservation(venue: Venue, r: Reservation, o: { table
   const deposit = o.depositAmount ?? (await depositFor(venue, r));
   const [u] = await db.update(schema.reservations).set({
     status: deposit > 0 ? 'accepted' : 'confirmed', depositAmount: deposit, tableId: o.tableId ?? r.tableId,
-    decidedBy: o.decidedBy ?? null, decidedAt: new Date(),
+    decidedBy: o.decidedBy ?? null, decidedAt: new Date(), depositDueAt: deposit > 0 ? depositDeadline(venue, r) : null,
   }).where(and(eq(schema.reservations.id, r.id), eq(schema.reservations.status, 'in_review'))).returning();
   if (!u) throw conflict('This booking was already handled', 'already_decided');
   await sendBookingUpdate(venue, u);
@@ -208,7 +209,7 @@ export async function sendBookingUpdate(venue: Venue, u: Reservation) {
 export async function onDepositPaid(reservationId: string) {
   const [r] = await db.update(schema.reservations).set({ status: 'confirmed', depositPaidAt: new Date() })
     .where(and(eq(schema.reservations.id, reservationId), eq(schema.reservations.status, 'accepted'))).returning();
-  if (!r) return;
+  if (!r) return lateDeposit(reservationId);
   await sendConfirmed(r, await venueOf(r.venueId));
 }
 
@@ -216,13 +217,15 @@ export default async function reservations(app: FastifyInstance) {
   type P = { venueId: string };
   type PR = P & { id: string };
 
-  app.get<{ Params: P; Querystring: { date?: string; to?: string; status?: string } }>('/venues/:venueId/reservations', async (req) => {
+  app.get<{ Params: P; Querystring: { date?: string; to?: string; status?: string; refund?: string } }>('/venues/:venueId/reservations', async (req) => {
     await venueAccess(req, req.params.venueId, FLOOR);
     const venue = await venueOf(req.params.venueId);
     const date = req.query.date ?? nightOf(new Date(), venue.timezone);
     const conds = [eq(schema.reservations.venueId, venue.id),
       req.query.to ? and(gte(schema.reservations.date, date), lte(schema.reservations.date, req.query.to))! : eq(schema.reservations.date, date)];
     if (req.query.status) conds.push(eq(schema.reservations.status, req.query.status as Reservation['status']));
+    // refund=due: closed bookings whose deposit still has to go back.
+    if (req.query.refund === 'due') conds.push(inArray(schema.reservations.status, ['cancelled', 'declined']), isNotNull(schema.reservations.depositPaidAt), isNull(schema.reservations.depositRefundedAt));
     const rows = await db.select({ r: schema.reservations, g: schema.guests }).from(schema.reservations)
       .innerJoin(schema.guests, eq(schema.guests.id, schema.reservations.guestId))
       .where(and(...conds)).orderBy(asc(schema.reservations.slotLabel), asc(schema.reservations.createdAt));
@@ -252,7 +255,7 @@ export default async function reservations(app: FastifyInstance) {
     const paid = input.depositMode === 'paid' && deposit > 0;
     const [u] = await db.update(schema.reservations).set({
       status: deposit > 0 && !paid ? 'accepted' : 'confirmed', depositAmount: deposit, depositPaidAt: paid ? new Date() : null,
-      decidedBy: user.sub, decidedAt: new Date(),
+      decidedBy: user.sub, decidedAt: new Date(), depositDueAt: deposit > 0 && !paid ? depositDeadline(venue, r) : null,
     }).where(eq(schema.reservations.id, r.id)).returning();
     await sendBookingUpdate(venue, u);
     reply.code(201);
@@ -271,7 +274,13 @@ export default async function reservations(app: FastifyInstance) {
   app.post<{ Params: PR }>('/venues/:venueId/reservations/:id/resend', async (req) => {
     await venueAccess(req, req.params.venueId, MANAGERS);
     const venue = await venueOf(req.params.venueId);
-    const r = await loadRes(venue.id, req.params.id);
+    let r = await loadRes(venue.id, req.params.id);
+    // A new link comes with the full time to pay again.
+    if (r.status === 'accepted') {
+      [r] = await db.update(schema.reservations).set({ depositDueAt: depositDeadline(venue, r) })
+        .where(and(eq(schema.reservations.id, r.id), eq(schema.reservations.status, 'accepted'))).returning();
+      if (!r) throw conflict('This booking just changed. Open it again.', 'already_decided');
+    }
     if (['accepted', 'confirmed', 'arrived'].includes(r.status)) await sendBookingUpdate(venue, r);
     else throw conflict('Nothing to resend for this booking');
     return { ok: true };
@@ -454,7 +463,7 @@ export default async function reservations(app: FastifyInstance) {
   });
 }
 
-async function checkTable(venueId: string, tableId: string, r: Reservation) {
+export async function checkTable(venueId: string, tableId: string, r: Reservation) {
   const [t] = await db.select().from(schema.floorItems)
     .where(and(eq(schema.floorItems.id, tableId), eq(schema.floorItems.venueId, venueId), inArray(schema.floorItems.kind, ['table', 'sofa'])));
   if (!t || !t.enabled) throw badRequest('That table is not available', 'table_unavailable');

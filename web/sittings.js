@@ -24,7 +24,7 @@ function sitSwitch(){const L=sitsOn(DAYS[0][3]);if(L.length<2)return '';const c=
 /** Nights loaded for the staff: the next four, every night with a request waiting, and the one picked. */
 async function farNights(u,today){const seen=[...S?.far||[]].filter(d=>d>addDays(today,3));
   const get=q=>GET(u('/reservations?'+q)).catch(()=>[]);
-  const parts=await Promise.all([get(`date=${addDays(today,4)}&to=${addDays(today,180)}&status=in_review`),...seen.map(d=>get('date='+d))]);
+  const parts=await Promise.all([get(`date=${addDays(today,-30)}&to=${addDays(today,180)}&refund=due`),get(`date=${addDays(today,4)}&to=${addDays(today,180)}&status=in_review`),...seen.map(d=>get('date='+d))]);
   const by={};parts.flat().forEach(r=>{by[r.id]=r});return Object.values(by)}
 async function loadNight(d){if(d<=DAYS[3][3])return;S.far=[...new Set([...(S.far||[]),d])].slice(-6);await refresh()}
 function nightBar(){const d=S.bnight,far=d&&!DAYS.slice(0,4).some(x=>x[3]===d);
