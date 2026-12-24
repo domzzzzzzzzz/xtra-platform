@@ -211,6 +211,67 @@ describe('paying online', () => {
   });
 });
 
+describe('a free event', () => {
+  let free = '', fslug = '', adam: ReturnType<typeof client>;
+  const it2: Record<string, string> = {};
+  const ask = (who: ReturnType<typeof client>, items: object[], more: object = {}) => who.post(`/api/public/food/${fslug}/orders`, { name: 'Adam Ali', pay: 'stand', items, ...more });
+
+  it('hides prices and asks for no money', async () => {
+    const e = (await staff.post(ef(), { name: 'Staff party', startsAt: new Date().toISOString(), free: true, limits: { food: 1, drink: 2 }, feeBps: 1000 })).body;
+    free = e.id; fslug = e.slug;
+    const v = (await staff.post(ef(`/${free}/vendors`), { name: 'Kitchen' })).body;
+    link.Kitchen = tokenOf(v.url);
+    const add = async (k: string, b: object) => { it2[k] = (await open.post(vd('Kitchen', '/items'), { category: 'Menu', name: k, price: 9000, ...b })).body.id; };
+    await add('wrap', { kind: 'food', options: [{ name: 'Extras', multi: true, choices: [{ name: 'Cheese', price: 2000 }] }] });
+    await add('cola', { kind: 'drink' }); await add('cake', { kind: 'dessert' });
+    expect((await staff.patch(ef(`/${free}`), { limits: { snack: 1 } })).status).toBe(400);
+    expect((await staff.patch(ef(`/${free}`), { open: true })).status).toBe(200);
+    const p = (await open.get(`/api/public/food/${fslug}`)).body;
+    expect(p.event).toMatchObject({ free: true, limits: { food: 1, drink: 2 }, feeBps: 0 });
+    expect(p.menu.every((m: any) => m.price === 0 && m.options.every((g: any) => g.choices.every((c: any) => c.price === 0)))).toBe(true);
+    adam = client(app); adam.setToken(await guestToken(app, '+201098765432'));
+    const r = await ask(adam, [line(it2.wrap, 1, { options: [{ group: 'Extras', name: 'Cheese' }] }), line(it2.cola)], { pay: 'online' });
+    expect(r.status).toBe(201);
+    expect(r.body.checkoutUrl).toBeNull();
+    expect((await view(r.body.token)).orders[0]).toMatchObject({ status: 'new', total: 0, paid: true });
+  });
+
+  it('stops at each guest\'s limit, over all their orders', async () => {
+    expect((await ask(adam, [line(it2.wrap)])).body).toMatchObject({ error: 'over_limit', message: 'You already had your food item' });
+    expect((await ask(adam, [line(it2.cola, 2)])).body.message).toBe('You can have 1 more drink');
+    // Dessert has no limit, and another guest has their own.
+    expect((await ask(adam, [line(it2.cake, 3)])).status).toBe(201);
+    const other = client(app); other.setToken(await guestToken(app, '+201055555555'));
+    expect((await ask(other, [line(it2.wrap)])).status).toBe(201);
+  });
+
+  it('can\'t be beaten by ordering twice at the same moment', async () => {
+    const r = await Promise.all([1, 2, 3].map(() => ask(adam, [line(it2.cola)])));
+    expect(r.map((x) => x.status).sort()).toEqual([201, 409, 409]);
+  });
+
+  it('gives a cancelled order back to the guest', async () => {
+    const o = (await open.get(vd('Kitchen'))).body.orders.find((x: any) => x.guest === 'Adam Ali' && x.items.some((i: any) => i.kind === 'food'));
+    await open.post(vd('Kitchen', `/orders/${o.id}/cancel`), { reason: 'Something ran out' });
+    expect((await ask(adam, [line(it2.wrap)])).status).toBe(201);
+  });
+
+  it('caps everything together, and counts what was served', async () => {
+    await staff.patch(ef(`/${free}`), { limits: { total: 5 } });
+    expect((await ask(adam, [line(it2.cake)])).body.message).toBe('You already had your 5 items');
+    const d = (await staff.get(ef(`/${free}`))).body;
+    expect(d.totals).toMatchObject({ guests: 2, items: 6, sales: 0 });
+    expect(d.vendors[0].served).toBe(6);
+    expect((await open.get(vd('Kitchen'))).body.sales.items).toBe(6);
+  });
+
+  it('goes back to normal prices when guests pay', async () => {
+    await staff.patch(ef(`/${free}`), { free: false });
+    const r = await ask(adam, [line(it2.cola)]);
+    expect((await view(r.body.token)).total).toBe(9900);
+  });
+});
+
 describe('running it', () => {
   it('adds up what each vendor sold', async () => {
     const d = (await staff.get(ef(`/${eventId}`))).body;

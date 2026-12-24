@@ -458,7 +458,7 @@ export function foodReceived(v: VenueLike, g: Person, x: FoodRef & { orders: { c
     mail: { venue: v, doc: {
       preheader: 'We message you when it is ready.', title: 'We got your order.',
       intro: `Hi ${g.firstName}, your order at ${x.event} is in. We message you as soon as it is ready.`,
-      rows: [...x.orders.map((o) => [o.vendor, `Order ${o.code}`] as [string, string]), ['Total', egp(x.total)]],
+      rows: [...x.orders.map((o) => [o.vendor, `Order ${o.code}`] as [string, string]), ...(x.total ? [['Total', egp(x.total)] as [string, string]] : [])],
       button: { label: 'Follow my order', url },
     } },
   };
@@ -479,9 +479,9 @@ export function foodReady(v: VenueLike, g: Person, x: FoodRef & { code: string; 
 }
 
 /** The vendor could not make it. Money paid online goes back by itself. */
-export function foodCancelled(v: VenueLike, g: Person, x: FoodRef & { code: string; vendor: string; reason: string; refund: number }): GuestMessage {
+export function foodCancelled(v: VenueLike, g: Person, x: FoodRef & { code: string; vendor: string; reason: string; refund: number; free: boolean }): GuestMessage {
   const url = `${app()}/${foodPath(x)}`, reason = x.reason && !/[.!?]$/.test(x.reason) ? `${x.reason}.` : x.reason;
-  const line = [reason, x.refund ? `Your ${egp(x.refund)} goes back to the card or wallet you paid with, usually within 14 days.` : 'You have not been charged.'].filter(Boolean).join(' ');
+  const line = [reason, x.refund ? `Your ${egp(x.refund)} goes back to the card or wallet you paid with, usually within 14 days.` : x.free ? 'You can pick something else instead.' : 'You have not been charged.'].filter(Boolean).join(' ');
   return {
     kind: 'food_cancelled', subject: `Order ${x.code} was cancelled · ${x.vendor}`,
     body: `Hi ${g.firstName}, ${x.vendor} had to cancel your order ${x.code}. ${line} ${url}`,

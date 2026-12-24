@@ -46,4 +46,5 @@
 .og .ck{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}.og .ck input{width:20px;height:20px;accent-color:var(--act)}
 .og .lk{min-height:44px;font-weight:700;font-size:15px}.og .rowx{display:flex;justify-content:space-between}
 .dgr{color:var(--bad)}
+.fld .seg button{color:inherit}
 @media(min-width:900px){.cols{grid-template-columns:repeat(3,minmax(0,1fr))}}

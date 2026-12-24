@@ -19,3 +19,7 @@
 .efform{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px}.efform .f{flex:1;min-width:140px}.efform p{flex:1 1 100%;margin:0;font-size:14px}
 .efitems{margin:16px 0;border-top:1px solid var(--line)}.efitems>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.efitems small{display:block;font-size:14px}.efitems .t{border:0}
 @media(max-width:600px){.efe{grid-template-columns:52px minmax(0,1fr) auto;gap:4px 12px}.efp{width:52px;height:52px;grid-row:1/3}.efx{grid-area:1/2}.efe .efn{grid-area:1/3}.efe .pill{grid-area:2/2;justify-self:start}.fbo.efo{grid-template-columns:56px minmax(0,1fr) auto}.efva .seg{flex:1 1 100%;margin:0}.efva .seg button{flex:1}.efva .btn{flex:1}}
+.efpay span{display:block;font-size:14px;font-weight:600;margin-bottom:6px}.efpay .seg{display:flex}.efpay .seg button{flex:1}
+.eflim p{margin:0;font-size:14px}.eflim p:first-child{font-size:15px;font-weight:600}
+.eflim>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 8px}
+@media(max-width:600px){.eflim>div{grid-template-columns:1fr 1fr}}
