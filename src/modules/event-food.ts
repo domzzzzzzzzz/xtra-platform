@@ -5,14 +5,15 @@
  * - Guests open /f/<event>, sign in with their WhatsApp number, order from any
  *   vendor in one go and pay at the stand or online. They get a WhatsApp when
  *   the order is in, when it is ready, and if it is cancelled.
+ * - On a free event nobody pays, and each guest can have only so much of each kind.
  * - Each vendor runs its stand from /v/<token> on a phone: orders, menu, sold out.
  * - The organiser sets the event up and sees every order and what each vendor sold.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
 import { db, schema, type Conn, type Tx } from '../db/index.js';
-import type { FoodLine, FoodStatus } from '../db/schema.js';
+import type { FoodKind, FoodLimits, FoodLine, FoodStatus } from '../db/schema.js';
 import { config } from '../config.js';
 import { guestUser, parse, venueAccess } from '../lib/http.js';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
@@ -72,7 +73,7 @@ export async function foodMeta(slug: string) {
 
 /* ---------------------------------------------------------------- what each side sees of an order */
 
-const lineView = (i: FoodLine) => ({ name: i.name, extras: i.options.map((o) => o.name).join(', '), note: i.note, qty: i.qty, total: i.qty * i.unitPrice });
+const lineView = (i: FoodLine) => ({ name: i.name, kind: i.kind ?? 'food', extras: i.options.map((o) => o.name).join(', '), note: i.note, qty: i.qty, total: i.qty * i.unitPrice });
 const orderView = (o: Order, c: Checkout, vendorName: string) => ({
   id: o.id, code: o.code, status: o.status, vendor: vendorName, vendorId: o.vendorId, items: o.items.map(lineView),
   subtotal: o.subtotal, fee: o.fee, total: o.total, pay: c.pay, paid: !!o.paidAt, table: c.tableNo, at: o.createdAt, readyAt: o.readyAt, doneAt: o.doneAt,
@@ -115,6 +116,23 @@ async function tellReceived(c: Checkout) {
   const L = await db.select({ code: schema.foodOrders.code, vendor: schema.foodVendors.name }).from(schema.foodOrders)
     .innerJoin(schema.foodVendors, eq(schema.foodVendors.id, schema.foodOrders.vendorId)).where(eq(schema.foodOrders.checkoutId, c.id)).orderBy(asc(schema.foodOrders.createdAt));
   await tell(c, (v, e) => foodReceived(v, { firstName: firstName(c) }, { event: e.name, slug: e.slug, token: c.token, orders: L, total: c.total }));
+}
+
+/* ---------------------------------------------------------------- what each guest can have on a free event */
+
+const KIND_WORD: Record<FoodKind | 'total', [string, string]> = { food: ['food item', 'food items'], drink: ['drink', 'drinks'], dessert: ['dessert', 'desserts'], total: ['item', 'items'] };
+
+/** Counts what this guest already has, cancelled orders aside. The lock makes two orders sent at once count each other. */
+async function withinLimits(tx: Tx, e: FoodEvent, guestId: string, lines: FoodLine[]) {
+  if (!Object.keys(e.limits).length) return;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${e.id}:${guestId}`}, 0))`);
+  const had = await tx.select({ items: schema.foodOrders.items }).from(schema.foodOrders).innerJoin(schema.foodCheckouts, eq(schema.foodCheckouts.id, schema.foodOrders.checkoutId))
+    .where(and(eq(schema.foodOrders.foodEventId, e.id), eq(schema.foodCheckouts.guestId, guestId), eq(schema.foodCheckouts.total, 0), ne(schema.foodOrders.status, 'cancelled')));
+  const count = (L: FoodLine[], k: string) => L.reduce((s, l) => s + (k === 'total' || (l.kind ?? 'food') === k ? l.qty : 0), 0);
+  for (const [k, max] of Object.entries(e.limits) as [FoodKind | 'total', number][]) {
+    const now = count(lines, k), before = count(had.flatMap((h) => h.items), k), left = Math.max(0, max - before), w = KIND_WORD[k];
+    if (now && now > left) throw conflict(!max ? `There are no ${w[1]} at this event` : left ? `You can have ${left} more ${w[left === 1 ? 0 : 1]}` : `You already had your ${max === 1 ? w[0] : `${max} ${w[1]}`}`, 'over_limit');
+  }
 }
 
 /* ---------------------------------------------------------------- placing an order */
@@ -171,7 +189,8 @@ async function place(req: FastifyRequest, e: FoodEvent, guestId: string, b: z.in
   if (had) return { checkout: had, fresh: false };
 
   if (!e.open) throw conflict('Orders are closed right now', 'closed');
-  if (b.pay === 'online' ? !e.payOnline : !e.payStand) throw conflict('Choose another way to pay', 'pay_off');
+  if (e.free) b = { ...b, pay: 'stand' };
+  else if (b.pay === 'online' ? !e.payOnline : !e.payStand) throw conflict('Choose another way to pay', 'pay_off');
   if (b.items.reduce((s, i) => s + i.qty, 0) > 60) throw badRequest('That is a big order. Please split it.');
   // Tries that were refused (sold out, closed) count too, so leave room for them.
   limit(`food:${guestId}`, 20, 10 * 60_000, 'Too many orders in a few minutes. Please wait a little.');
@@ -184,9 +203,9 @@ async function place(req: FastifyRequest, e: FoodEvent, guestId: string, b: z.in
     if (!m || !v) throw conflict('Something in your order left the menu', 'not_on_menu');
     if (v.status === 'closed') throw conflict(`${v.name} is not taking orders right now`, 'vendor_closed');
     if (soldOut(m)) throw conflict(`${m.name} is sold out`, 'sold_out');
-    const options = pickOptions(m, i.options);
+    const options = pickOptions(m, i.options).map((o) => (e.free ? { ...o, price: 0 } : o));
     if (!by.has(v.id)) by.set(v.id, []);
-    by.get(v.id)!.push({ itemId: m.id, name: m.name, unitPrice: m.price + options.reduce((s, o) => s + o.price, 0), qty: i.qty, note: i.note, options, stockTaken: m.stock != null });
+    by.get(v.id)!.push({ itemId: m.id, name: m.name, unitPrice: (e.free ? 0 : m.price) + options.reduce((s, o) => s + o.price, 0), qty: i.qty, note: i.note, options, stockTaken: m.stock != null, kind: m.kind });
   }
   const parts = vendors.filter((v) => by.has(v.id)).map((v) => {
     const items = by.get(v.id)!, subtotal = items.reduce((s, i) => s + i.qty * i.unitPrice, 0), fee = pct(subtotal, e.feeBps);
@@ -202,6 +221,7 @@ async function place(req: FastifyRequest, e: FoodEvent, guestId: string, b: z.in
   }
   try {
     const checkout = await db.transaction(async (tx) => {
+      if (e.free) await withinLimits(tx, e, guestId, parts.flatMap((p) => p.items));
       await takeStock(tx, parts.flatMap((p) => p.items));
       const [c] = await tx.insert(schema.foodCheckouts).values({
         venueId: e.venueId, foodEventId: e.id, guestId, guestName: b.name, token: qrToken(), requestKey, pay: b.pay,
@@ -333,7 +353,7 @@ async function cancelOrder(o: Order, c: Checkout, vendorName: string, reason: st
   if (!u) throw conflict(o.status === 'done' ? 'This order was handed over already' : 'This order can\'t be cancelled now', 'not_open');
   const online = c.pay === 'online' && !!u.paidAt && u.total > 0;
   const refunded = online ? await refundOrder(u.id, by) : false;
-  void tell(c, (v, e) => foodCancelled(v, { firstName: firstName(c) }, { event: e.name, slug: e.slug, token: c.token, code: o.code, vendor: vendorName, reason, refund: online ? u.total : 0 }));
+  void tell(c, (v, e) => foodCancelled(v, { firstName: firstName(c) }, { event: e.name, slug: e.slug, token: c.token, code: o.code, vendor: vendorName, reason, refund: online ? u.total : 0, free: c.total === 0 }));
   return { cancelled: true, refunded, refundFailed: online && !refunded };
 }
 
@@ -364,7 +384,7 @@ const optionGroup = z.object({
 const itemBody = z.object({
   category: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(80), description: z.string().trim().max(300),
   price: z.number().int().min(0).max(10_000_000), photoUrl: imageRef.nullable(), options: z.array(optionGroup).max(8),
-  stock: z.number().int().min(0).max(100_000).nullable(), active: z.boolean(), sort: z.number().int(),
+  kind: z.enum(schema.FOOD_KINDS), stock: z.number().int().min(0).max(100_000).nullable(), active: z.boolean(), sort: z.number().int(),
 }).partial();
 
 type E = { venueId: string; id: string };
@@ -376,10 +396,10 @@ export default async function eventFood(app: FastifyInstance) {
     const { e, v } = await publicEvent(req.params.slug);
     const vendors = await vendorsOf(e.id), items = await itemsOf(vendors.map((x) => x.id));
     return {
-      event: { slug: e.slug, name: e.name, startsAt: e.startsAt, photoUrl: e.photoUrl, open: e.open, payStand: e.payStand, payOnline: e.payOnline, toTable: e.toTable, feeBps: e.feeBps },
+      event: { slug: e.slug, name: e.name, startsAt: e.startsAt, photoUrl: e.photoUrl, open: e.open, payStand: e.payStand, payOnline: e.payOnline, toTable: e.toTable, feeBps: e.free ? 0 : e.feeBps, free: e.free, limits: e.free ? e.limits : {} },
       venue: { name: v.name, logoUrl: v.logoUrl, color: v.settings.color ?? null },
       vendors: vendors.map((x) => ({ id: x.id, name: x.name, about: x.about, photoUrl: x.photoUrl, status: x.status })),
-      menu: items.map((i) => ({ id: i.id, vendorId: i.vendorId, category: i.category, name: i.name, description: i.description, price: i.price, photoUrl: i.photoUrl, options: i.options, soldOut: soldOut(i), left: i.stock })),
+      menu: items.map((i) => ({ id: i.id, vendorId: i.vendorId, category: i.category, kind: i.kind, name: i.name, description: i.description, price: e.free ? 0 : i.price, photoUrl: i.photoUrl, options: e.free ? i.options.map((g) => ({ ...g, choices: g.choices.map((c) => ({ ...c, price: 0 })) })) : i.options, soldOut: soldOut(i), left: i.stock })),
       whatsapp: waOn('xtra_food_ready'),
     };
   });
@@ -444,10 +464,10 @@ export default async function eventFood(app: FastifyInstance) {
     const s = sums.find((x) => x.vendorId === vendor.id);
     return {
       vendor: { id: vendor.id, name: vendor.name, about: vendor.about, photoUrl: vendor.photoUrl, status: vendor.status },
-      event: { name: e.name, startsAt: e.startsAt, open: e.open, venue: v.name },
+      event: { name: e.name, startsAt: e.startsAt, open: e.open, free: e.free, venue: v.name },
       orders: [...live, ...past].map(({ o, c, phone }) => staffView(o, c, vendor.name, phone)),
-      items: items.map((i) => ({ id: i.id, category: i.category, name: i.name, description: i.description, price: i.price, photoUrl: i.photoUrl, options: i.options, stock: i.stock, active: i.active, sort: i.sort })),
-      sales: { orders: s?.orders ?? 0, total: s?.total ?? 0, online: s?.online ?? 0, stand: s?.stand ?? 0 },
+      items: items.map((i) => ({ id: i.id, category: i.category, kind: i.kind, name: i.name, description: i.description, price: i.price, photoUrl: i.photoUrl, options: i.options, stock: i.stock, active: i.active, sort: i.sort })),
+      sales: { orders: s?.orders ?? 0, items: s?.items ?? 0, total: s?.total ?? 0, online: s?.online ?? 0, stand: s?.stand ?? 0 },
     };
   };
 
@@ -510,12 +530,13 @@ export default async function eventFood(app: FastifyInstance) {
 
   /** What each vendor sold: everything that went in and was not cancelled. */
   async function sales(eventId: string) {
-    const r = await db.execute(sql`select o.vendor_id as "vendorId", count(*)::int as orders, coalesce(sum(o.subtotal),0)::int as total, coalesce(sum(o.fee),0)::int as fees,
+    const r = await db.execute(sql`select o.vendor_id as "vendorId", count(*)::int as orders, coalesce(sum(o.subtotal),0)::int as total,
+        coalesce(sum((select sum((l->>'qty')::int) from jsonb_array_elements(o.items) l)),0)::int as items, coalesce(sum(o.fee),0)::int as fees,
         coalesce(sum(o.subtotal) filter (where c.pay = 'online'),0)::int as online, coalesce(sum(o.subtotal) filter (where c.pay = 'stand' and o.paid_at is not null),0)::int as stand,
         avg(extract(epoch from o.ready_at - coalesce(c.paid_at, o.created_at)))::float as secs
       from food_orders o join food_checkouts c on c.id = o.checkout_id
       where o.food_event_id = ${eventId} and o.status not in ('unpaid','cancelled') group by 1`);
-    return r.rows as unknown as { vendorId: string; orders: number; total: number; fees: number; online: number; stand: number; secs: number | null }[];
+    return r.rows as unknown as { vendorId: string; orders: number; items: number; total: number; fees: number; online: number; stand: number; secs: number | null }[];
   }
 
   const own = async (p: E) => {
@@ -524,14 +545,16 @@ export default async function eventFood(app: FastifyInstance) {
     return e;
   };
 
+  const cap = z.number().int().min(0).max(100);
   const eventBody = z.object({
     name: z.string().trim().min(2).max(80), startsAt: z.coerce.date(), photoUrl: imageRef.nullable(), open: z.boolean(),
     payStand: z.boolean(), payOnline: z.boolean(), toTable: z.boolean(), feeBps: z.number().int().min(0).max(3000),
+    free: z.boolean(), limits: z.object({ food: cap, drink: cap, dessert: cap, total: cap }).partial().strict(),
   }).partial();
 
   app.get<{ Params: { venueId: string } }>('/venues/:venueId/food-events', async (req) => {
     await venueAccess(req, req.params.venueId);
-    const r = await db.execute(sql`select e.id, e.name, e.slug, e.starts_at as "startsAt", e.photo_url as "photoUrl", e.open, e.event_id as "eventId",
+    const r = await db.execute(sql`select e.id, e.name, e.slug, e.starts_at as "startsAt", e.photo_url as "photoUrl", e.open, e.free, e.event_id as "eventId",
         (select count(*)::int from food_vendors v where v.food_event_id = e.id) as vendors,
         (select count(*)::int from food_orders o where o.food_event_id = e.id and o.status not in ('unpaid','cancelled')) as orders,
         (select coalesce(sum(o.subtotal),0)::int from food_orders o where o.food_event_id = e.id and o.status not in ('unpaid','cancelled')) as sales
@@ -559,7 +582,7 @@ export default async function eventFood(app: FastifyInstance) {
   app.get<{ Params: E }>('/venues/:venueId/food-events/:id', async (req) => {
     await venueAccess(req, req.params.venueId);
     const e = await own(req.params);
-    const [vendors, sums, rows, counts, extra] = await Promise.all([
+    const [vendors, sums, rows, counts, extra, [{ guests }]] = await Promise.all([
       vendorsOf(e.id), sales(e.id),
       db.select({ o: schema.foodOrders, c: schema.foodCheckouts, vendor: schema.foodVendors.name, phone: schema.guests.phone }).from(schema.foodOrders)
         .innerJoin(schema.foodCheckouts, eq(schema.foodCheckouts.id, schema.foodOrders.checkoutId)).innerJoin(schema.foodVendors, eq(schema.foodVendors.id, schema.foodOrders.vendorId))
@@ -568,6 +591,8 @@ export default async function eventFood(app: FastifyInstance) {
       db.execute(sql`select v.id, count(i.id)::int as items from food_vendors v left join food_items i on i.vendor_id = v.id where v.food_event_id = ${e.id} group by v.id`),
       db.select({ id: schema.foodCheckouts.id, extra: schema.foodCheckouts.extraPaid, guest: schema.foodCheckouts.guestName, phone: schema.guests.phone }).from(schema.foodCheckouts)
         .innerJoin(schema.guests, eq(schema.guests.id, schema.foodCheckouts.guestId)).where(and(eq(schema.foodCheckouts.foodEventId, e.id), sql`${schema.foodCheckouts.extraPaid} > 0`)),
+      db.select({ guests: sql<number>`count(distinct ${schema.foodCheckouts.guestId})::int` }).from(schema.foodCheckouts).innerJoin(schema.foodOrders, eq(schema.foodOrders.checkoutId, schema.foodCheckouts.id))
+        .where(and(eq(schema.foodCheckouts.foodEventId, e.id), notInArray(schema.foodOrders.status, ['unpaid', 'cancelled']))),
     ]);
     const timed = sums.filter((s) => s.secs != null);
     return {
@@ -576,12 +601,12 @@ export default async function eventFood(app: FastifyInstance) {
       vendors: vendors.map((v) => {
         const s = sums.find((x) => x.vendorId === v.id);
         return { id: v.id, name: v.name, about: v.about, photoUrl: v.photoUrl, status: v.status, url: foodVendorUrl(v.token), items: Number((counts.rows as any[]).find((x) => x.id === v.id)?.items ?? 0),
-          orders: s?.orders ?? 0, sales: s?.total ?? 0, online: s?.online ?? 0, stand: s?.stand ?? 0, minutes: s?.secs != null ? Math.round(s.secs / 60) : null };
+          orders: s?.orders ?? 0, served: s?.items ?? 0, sales: s?.total ?? 0, online: s?.online ?? 0, stand: s?.stand ?? 0, minutes: s?.secs != null ? Math.round(s.secs / 60) : null };
       }),
       orders: rows.map(({ o, c, vendor, phone }) => staffView(o, c, vendor, phone)),
       paidTwice: extra,
       totals: {
-        orders: sums.reduce((s, x) => s + x.orders, 0), sales: sums.reduce((s, x) => s + x.total, 0), fees: sums.reduce((s, x) => s + x.fees, 0), online: sums.reduce((s, x) => s + x.online, 0),
+        guests, items: sums.reduce((s, x) => s + x.items, 0), orders: sums.reduce((s, x) => s + x.orders, 0), sales: sums.reduce((s, x) => s + x.total, 0), fees: sums.reduce((s, x) => s + x.fees, 0), online: sums.reduce((s, x) => s + x.online, 0),
         minutes: timed.length ? Math.round(timed.reduce((s, x) => s + x.secs! * x.orders, 0) / timed.reduce((s, x) => s + x.orders, 0) / 60) : null,
       },
     };

@@ -1067,6 +1067,12 @@ export const doorLog = pgTable('door_log', {
  * many vendors, each with its own menu. Guests sign in with their WhatsApp
  * number, order from any of them, and get a message when it is ready.
  */
+/** What an item counts as on a free event. */
+export const FOOD_KINDS = ['food', 'drink', 'dessert'] as const;
+export type FoodKind = (typeof FOOD_KINDS)[number];
+/** How many each guest can have on a free event, over the whole event. Left out = no limit. `total` counts everything together. */
+export type FoodLimits = Partial<Record<FoodKind | 'total', number>>;
+
 export const foodEvents = pgTable('food_events', {
   id: id(),
   venueId: venueRef(),
@@ -1084,6 +1090,9 @@ export const foodEvents = pgTable('food_events', {
   toTable: boolean('to_table').notNull().default(false),
   /** Added to every order. The organiser keeps it. */
   feeBps: integer('fee_bps').notNull().default(0),
+  /** The organiser pays: guests see no prices and pay nothing, up to the limits. */
+  free: boolean('free').notNull().default(false),
+  limits: jsonb('limits').$type<FoodLimits>().notNull().default({}),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('food_events_slug_uq').on(t.slug), index('food_events_venue_idx').on(t.venueId, t.startsAt)]);
 
@@ -1104,6 +1113,7 @@ export const foodItems = pgTable('food_items', {
   id: id(),
   vendorId: uuid('vendor_id').notNull().references(() => foodVendors.id, { onDelete: 'cascade' }),
   category: text('category').notNull(),
+  kind: text('kind').$type<FoodKind>().notNull().default('food'),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   price: integer('price').notNull(),
@@ -1141,7 +1151,7 @@ export const foodCheckouts = pgTable('food_checkouts', {
 /** unpaid = waiting for the online payment (the vendor does not see it yet), done = handed over. */
 export const FOOD_STATUS = ['unpaid', 'new', 'preparing', 'ready', 'done', 'cancelled'] as const;
 export type FoodStatus = (typeof FOOD_STATUS)[number];
-export type FoodLine = { itemId: string; name: string; unitPrice: number; qty: number; note: string; options: PickedOption[]; stockTaken: boolean };
+export type FoodLine = { itemId: string; name: string; unitPrice: number; qty: number; note: string; options: PickedOption[]; stockTaken: boolean; kind?: FoodKind };
 
 export const foodOrders = pgTable('food_orders', {
   id: id(),
