@@ -33,6 +33,7 @@ import receipts from './modules/receipts.js';
 import service from './modules/service.js';
 import tableMenu, { tableMeta } from './modules/table-menu.js';
 import fnb from './modules/fnb.js';
+import eventFood, { foodMeta } from './modules/event-food.js';
 import billing from './modules/billing.js';
 import door from './modules/door.js';
 import tableWaitlist from './modules/table-waitlist.js';
@@ -65,7 +66,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, ticketRequests]) await api.register(m);
+    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, eventFood, ticketRequests]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);
@@ -84,12 +85,15 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   for (const route of ['/', '/b/:code', '/p/:token', '/t/:token', '/w/:token', '/o/:code', '/me', '/paid', '/pl/:token', '/r/:token']) app.get(route, page);
   // The QR on a table opens its own light page, so the menu is quick on a phone.
   const tableHtml = await load('table.html');
-  app.get('/q/:token', async (req: any, reply) => {
-    const m = await tableMeta(req.params.token).catch(() => null);
-    const safe = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-    return reply.header('Cache-Control', 'no-cache').type('text/html')
-      .send(m ? tableHtml.replace('<title>Menu</title>', () => `<title>${safe(m.title)}</title>`).replace('content="#12153f"', () => `content="${safe(m.color)}"`) : tableHtml);
-  });
+  const safe = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const titled = (file: string, m: { title: string; color: string } | null) =>
+    m ? file.replace(/<title>[^<]*<\/title>/, () => `<title>${safe(m.title)}</title>`).replace('content="#12153f"', () => `content="${safe(m.color)}"`) : file;
+  const light = (reply: any, body: string) => reply.header('Cache-Control', 'no-cache').type('text/html').send(body);
+  app.get('/q/:token', async (req: any, reply) => light(reply, titled(tableHtml, await tableMeta(req.params.token).catch(() => null))));
+  // Event F&B: the guest's page of one event, and each vendor's own screen.
+  const foodHtml = await load('food.html'), vendorHtml = await load('vendor.html');
+  app.get('/f/:slug', async (req: any, reply) => light(reply, titled(foodHtml, await foodMeta(req.params.slug).catch(() => null))));
+  app.get('/v/:token', async (_req, reply) => light(reply.header('Referrer-Policy', 'no-referrer'), vendorHtml));
   // Offline mode: the service worker keeps the staff app working when the connection drops.
   app.get('/sw.js', async (_req, reply) => reply.header('Cache-Control', 'no-cache').header('Service-Worker-Allowed', '/').type('application/javascript')
     .send((await readFile(path.join(webRoot, 'sw.js'), 'utf8')).replace('__VERSION__', version)));

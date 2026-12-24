@@ -27,7 +27,7 @@ const n = (v: unknown) => Number(v ?? 0);
 export async function settlement(venueId: string, from: string, to: string) {
   const [pay, tix, ref] = await Promise.all([
     db.execute(sql`select purpose, coalesce(sum(amount),0) as total, count(*) as n from payments
-      where venue_id = ${venueId} and status in ('paid','refunded') and purpose in ('deposit','tab') and ${night(sql`paid_at`)} between ${from} and ${to} group by purpose`),
+      where venue_id = ${venueId} and status in ('paid','refunded') and purpose in ('deposit','tab','food') and ${night(sql`paid_at`)} between ${from} and ${to} group by purpose`),
     db.execute(sql`select coalesce(sum(o.subtotal - o.discount),0) as venue, coalesce(sum(o.fee + o.fee_vat),0) as fees, count(*) as n
       from payments p join ticket_orders o on o.id = p.ref_id
       where p.venue_id = ${venueId} and p.status in ('paid','refunded') and p.purpose = 'tickets' and ${night(sql`p.paid_at`)} between ${from} and ${to}`),
@@ -36,10 +36,10 @@ export async function settlement(venueId: string, from: string, to: string) {
   ]);
   const by = Object.fromEntries((pay.rows as any[]).map((r) => [r.purpose, n(r.total)]));
   const t = tix.rows[0] as any, r = ref.rows[0] as any;
-  const deposits = by.deposit ?? 0, bills = by.tab ?? 0, tickets = n(t.venue);
-  const gross = deposits + bills + tickets, refunds = n(r.venue);
+  const deposits = by.deposit ?? 0, bills = by.tab ?? 0, food = by.food ?? 0, tickets = n(t.venue);
+  const gross = deposits + bills + food + tickets, refunds = n(r.venue);
   return {
-    from, to, deposits, bills, tickets, refunds, owed: gross - refunds,
+    from, to, deposits, bills, food, tickets, refunds, owed: gross - refunds,
     bookingFees: n(t.fees) - n(r.fees),
   };
 }

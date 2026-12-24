@@ -739,7 +739,7 @@ export const tickets = pgTable('tickets', {
 
 /* ---------------------------------------------------------------- payments */
 
-export const paymentPurpose = pgEnum('payment_purpose', ['deposit', 'tickets', 'tab', 'saas']);
+export const paymentPurpose = pgEnum('payment_purpose', ['deposit', 'tickets', 'tab', 'saas', 'food']);
 export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded']);
 
 export const payments = pgTable('payments', {
@@ -908,7 +908,7 @@ export const walletPassUpdates = pgTable('wallet_pass_updates', {
 export const refunds = pgTable('refunds', {
   id: id(),
   venueId: venueRef(),
-  purpose: text('purpose').notNull(), // tickets | deposit
+  purpose: text('purpose').notNull(), // tickets | deposit | food
   refId: uuid('ref_id').notNull(),
   paymentId: uuid('payment_id').references(() => payments.id),
   /** What the guest gets back. */
@@ -1059,3 +1059,111 @@ export const doorLog = pgTable('door_log', {
   by: uuid('by'),
   createdAt: createdAt(),
 }, (t) => [index('door_log_night_idx').on(t.venueId, t.night)]);
+
+/* ---------------------------------------------------------------- event F&B */
+
+/**
+ * Food and drinks at an event, apart from the venue's own menu and tables:
+ * many vendors, each with its own menu. Guests sign in with their WhatsApp
+ * number, order from any of them, and get a message when it is ready.
+ */
+export const foodEvents = pgTable('food_events', {
+  id: id(),
+  venueId: venueRef(),
+  /** Set when it goes with an event that sells tickets. */
+  eventId: uuid('event_id').references(() => events.id, { onDelete: 'set null' }),
+  slug: text('slug').notNull(),
+  name: text('name').notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  photoUrl: text('photo_url'),
+  /** Taking orders now. */
+  open: boolean('open').notNull().default(false),
+  payStand: boolean('pay_stand').notNull().default(true),
+  payOnline: boolean('pay_online').notNull().default(false),
+  /** Guests may type a table number and get the order there. */
+  toTable: boolean('to_table').notNull().default(false),
+  /** Added to every order. The organiser keeps it. */
+  feeBps: integer('fee_bps').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('food_events_slug_uq').on(t.slug), index('food_events_venue_idx').on(t.venueId, t.startsAt)]);
+
+export const foodVendors = pgTable('food_vendors', {
+  id: id(),
+  foodEventId: uuid('food_event_id').notNull().references(() => foodEvents.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  about: text('about').notNull().default(''),
+  photoUrl: text('photo_url'),
+  status: text('status').$type<(typeof VENDOR_STATUS)[number]>().notNull().default('open'),
+  /** The vendor's own screen is /v/<token>: no account, whoever has the link runs the stand. */
+  token: text('token').notNull(),
+  sort: integer('sort').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('food_vendors_token_uq').on(t.token), index('food_vendors_event_idx').on(t.foodEventId)]);
+
+export const foodItems = pgTable('food_items', {
+  id: id(),
+  vendorId: uuid('vendor_id').notNull().references(() => foodVendors.id, { onDelete: 'cascade' }),
+  category: text('category').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  price: integer('price').notNull(),
+  photoUrl: text('photo_url'),
+  options: jsonb('options').$type<MenuOptionGroup[]>().notNull().default([]),
+  /** How many are left. null = not counted. */
+  stock: integer('stock'),
+  /** Off = shown as sold out. */
+  active: boolean('active').notNull().default(true),
+  sort: integer('sort').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [index('food_items_vendor_idx').on(t.vendorId)]);
+
+/** One tap on "Send order": paid once, split into one order for each vendor. */
+export const foodCheckouts = pgTable('food_checkouts', {
+  id: id(),
+  venueId: venueRef(),
+  foodEventId: uuid('food_event_id').notNull().references(() => foodEvents.id),
+  guestId: uuid('guest_id').notNull().references(() => guests.id),
+  guestName: text('guest_name').notNull(),
+  /** Opens this order without signing in, from the WhatsApp message. */
+  token: text('token').notNull(),
+  /** Sent again after a lost connection: same key, same order. */
+  requestKey: text('request_key'),
+  pay: text('pay').$type<'stand' | 'online'>().notNull(),
+  /** null = the guest picks it up. */
+  tableNo: text('table_no'),
+  total: integer('total').notNull(),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  /** Paid online a second time by mistake: to give back by hand. */
+  extraPaid: integer('extra_paid').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('food_checkouts_token_uq').on(t.token), uniqueIndex('food_checkouts_key_uq').on(t.guestId, t.requestKey), index('food_checkouts_event_idx').on(t.foodEventId, t.createdAt)]);
+
+/** unpaid = waiting for the online payment (the vendor does not see it yet), done = handed over. */
+export const FOOD_STATUS = ['unpaid', 'new', 'preparing', 'ready', 'done', 'cancelled'] as const;
+export type FoodStatus = (typeof FOOD_STATUS)[number];
+export type FoodLine = { itemId: string; name: string; unitPrice: number; qty: number; note: string; options: PickedOption[]; stockTaken: boolean };
+
+export const foodOrders = pgTable('food_orders', {
+  id: id(),
+  checkoutId: uuid('checkout_id').notNull().references(() => foodCheckouts.id, { onDelete: 'cascade' }),
+  foodEventId: uuid('food_event_id').notNull().references(() => foodEvents.id),
+  vendorId: uuid('vendor_id').notNull().references(() => foodVendors.id),
+  /** The one number the guest, the vendor and the WhatsApp message all use. Random, so nobody can claim the next one. */
+  code: text('code').notNull(),
+  status: text('status').$type<FoodStatus>().notNull(),
+  items: jsonb('items').$type<FoodLine[]>().notNull(),
+  subtotal: integer('subtotal').notNull(),
+  fee: integer('fee').notNull().default(0),
+  total: integer('total').notNull(),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  readyAt: timestamp('ready_at', { withTimezone: true }),
+  /** The "ready" message went out, so an undo never sends it twice. */
+  readyToldAt: timestamp('ready_told_at', { withTimezone: true }),
+  doneAt: timestamp('done_at', { withTimezone: true }),
+  reason: text('reason'),
+  /** Cancelled because the online payment never came. */
+  expired: boolean('expired').notNull().default(false),
+  refundedAt: timestamp('refunded_at', { withTimezone: true }),
+  refundError: text('refund_error'),
+  createdAt: createdAt(),
+}, (t) => [index('food_orders_vendor_idx').on(t.vendorId, t.status), index('food_orders_event_idx').on(t.foodEventId, t.createdAt), index('food_orders_checkout_idx').on(t.checkoutId)]);

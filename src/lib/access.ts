@@ -8,7 +8,7 @@
  * Every /venues/:venueId/... route is checked here from its method and path,
  * so a new route only needs a line in RULES.
  */
-export const FEATURES = ['reservations', 'ordering', 'ticketing', 'marketing', 'guests', 'community'] as const;
+export const FEATURES = ['reservations', 'ordering', 'ticketing', 'marketing', 'guests', 'community', 'event_food'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 export const PERMS = ['floor', 'bookings', 'door', 'orders', 'events', 'marketing', 'guests', 'community', 'editor', 'setup', 'staff', 'reports', 'messages', 'kitchen', 'promoters', 'alltables'] as const;
@@ -59,6 +59,7 @@ const RULES: [method: string, test: RegExp, rule: Rule][] = [
   ['POST', /^\/vendors\/:vendorId\/status$/, { any: ['kitchen', 'orders', 'setup'], feature: 'ordering' }],
   ['*', /^\/vendors(\/|$)/, { any: ['setup'], feature: 'ordering' }],
   ['GET', /^\/fnb$/, { any: ['setup'], feature: 'ordering' }],
+  ['*', /^\/food-events(\/|$)/, { any: ['setup', 'events'], feature: 'event_food' }],
   ['GET', /^\/table-qr$/, { any: ['setup', 'editor'], feature: 'ordering' }],
   ['GET', /^\/team$/, ANY],
   ['*', /^\/menu(\/|$)/, { any: ['orders', 'setup'], feature: 'ordering' }],
