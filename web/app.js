@@ -1679,9 +1679,11 @@ async function afterLoad(){const VD=VDATA[S.vi],mgr=CAN('setup');
 const _loadVenue=loadVenue;
 loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep){readerSetup();await afterLoad()}};
 
-/* ---------- start ---------- */
+/* ---------- start ----------
+   Guest pages need booking.js and the files after it, so start.js, the last script, starts them.
+   Not DOMContentLoaded: script optimizers such as Cloudflare's Rocket Loader run scripts after it has fired. */
 (()=>{const p=location.pathname;
-  if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return addEventListener('DOMContentLoaded',()=>bootGuest(p));
+  if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid'){window.startGuest=()=>bootGuest(p);return}
   if(TOKEN)bootStaff();else loginScreen()})();
 
 /* Pinch the event seat map to zoom: the SVG resizes live, the zoom is saved when the fingers lift. */
