@@ -73,6 +73,47 @@ Submitted to Meta on 2026-12-24 with the texts below. Header is the venue name, 
 
 Meta refuses a text with too many variables for its length, so the ready message has a few more words than the first draft. The parameters did not change.
 
+### Event F&B, with the whole order
+
+These replace the three above once approved and listed in `WHATSAPP_NEW_TEMPLATES`; until then the ones above keep going out. All are Utility, header `{{1}}` = the venue, button *See order* to `{{1}}` like above. An order from two vendors sends one message for each, because each vendor has its own order numbers.
+
+`xtra_food_order_received` (Nour · 12 · The Grill · 2 x Classic burger, 1 x Fries · EGP 320, pay when you pick it up)
+
+```
+Hi {{1}}, your order is confirmed.
+
+*Order number: {{2}}*
+Vendor: {{3}}
+Items: {{4}}
+Total: {{5}}
+
+We will message you here as soon as it is ready.
+```
+
+`xtra_food_order_ready` (Nour · 12 · The Grill · 2 x Classic burger, 1 x Fries · Please show this number at the stand to pick it up.)
+
+```
+Hi {{1}}, your order is ready.
+
+*Order number: {{2}}*
+Vendor: {{3}}
+Items: {{4}}
+
+{{5}} Thank you for ordering with us.
+```
+
+`xtra_food_order_cancelled` (Nour · 12 · The Grill · 2 x Classic burger, 1 x Fries · Something ran out. You have not been charged.)
+
+```
+Hi {{1}}, we are sorry, your order was cancelled.
+
+*Order number: {{2}}*
+Vendor: {{3}}
+Items: {{4}}
+
+{{5}} Thank you for understanding.
+```
+
 Add the names to `WHATSAPP_NEW_TEMPLATES` once approved. Until then guests follow the order on the page (and by email when we have one), and the sign-in code still comes by WhatsApp with `xtra_login_code`.
 
 ## Webhook (replies and read receipts)

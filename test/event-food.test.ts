@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, pool, schema } from '../src/db/index.js';
 import { config } from '../src/config.js';
 import { expireFood } from '../src/modules/event-food.js';
@@ -83,7 +83,6 @@ describe('ordering', () => {
     first = r.body.token;
     const c = await view(first);
     expect(c.orders).toHaveLength(2);
-    expect(new Set(c.orders.map((o: any) => o.code)).size).toBe(2);
     expect(c.orders.find((o: any) => o.vendor === 'Grill')).toMatchObject({ status: 'new', subtotal: 50000, fee: 5000, total: 55000, table: '12', paid: false });
     expect(c.total).toBe(55000 + 6600);
     const grill = (await open.get(vd('Grill'))).body;
@@ -131,13 +130,47 @@ describe('ordering', () => {
     await db.update(schema.guests).set({ email: 'nour@example.com' });
     for (const to of ['preparing', 'ready', 'preparing', 'ready']) expect((await move(to)).status).toBe(200);
     await vi.waitFor(async () => {
-      const m = await db.select().from(schema.messages).where(sql`${schema.messages.body} like ${`%${o.code}%`} and ${schema.messages.body} ilike '%ready%'`);
+      const m = await db.select().from(schema.messages).where(sql`${schema.messages.body} ilike '%is ready%' and ${schema.messages.body} like '%2 x Burger (Double)%'`);
       expect(m.length).toBe(1);
     });
     await move('done');
     expect((await view(first)).orders.find((x: any) => x.id === o.id)).toMatchObject({ status: 'done', paid: true });
     expect((await open.get(vd('Grill'))).body.sales.stand).toBe(50000);
     expect((await open.post(vd('Grill', `/orders/${o.id}/cancel`), {})).status).toBe(409);
+  });
+});
+
+describe('order numbers', () => {
+  it('counts each vendor on its own, also when orders arrive together', async () => {
+    const last = async (v: string) => Math.max(0, ...(await db.select({ code: schema.foodOrders.code }).from(schema.foodOrders).innerJoin(schema.foodVendors, eq(schema.foodVendors.id, schema.foodOrders.vendorId)).where(and(eq(schema.foodVendors.name, v), eq(schema.foodOrders.foodEventId, eventId)))).map((x) => +x.code));
+    const extra = (await view((await order([line(ids.mango)])).body.token)).orders[0];
+    const grill = await last('Grill'), juice = await last('Juice');
+    expect(grill).not.toBe(juice);
+    const r = await Promise.all([1, 2, 3].map(() => order([line(ids.fries), line(ids.mango)])));
+    expect(r.map((x) => x.status)).toEqual([201, 201, 201]);
+    const got = (await Promise.all(r.map((x) => view(x.body.token)))).flatMap((c: any) => c.orders);
+    const of = (v: string) => got.filter((o: any) => o.vendor === v).map((o: any) => +o.code).sort((a: number, b: number) => a - b);
+    expect(of('Grill')).toEqual([1, 2, 3].map((n) => grill + n));
+    expect(of('Juice')).toEqual([1, 2, 3].map((n) => juice + n));
+    // The vendor's screen shows the number the guest has.
+    const one = got.find((o: any) => o.vendor === 'Grill');
+    expect((await open.get(vd('Grill'))).body.orders.find((o: any) => o.id === one.id).code).toBe(one.code);
+    for (const o of [extra, ...got]) await open.post(vd(o.vendor, `/orders/${o.id}/cancel`), { reason: 'Test' });
+  });
+
+  it('writes the whole order in the message, on one line for each value', async () => {
+    const { config } = await import('../src/config.js'), { foodReceived } = await import('../src/modules/guest-messages.js');
+    const x = { event: 'Fest', slug: 'fest', token: 't', code: '12', vendor: 'Grill', table: null, items: [{ qty: 2, name: 'Burger', extras: 'Double' }, { qty: 1, name: 'Fries', extras: '' }], total: 32000, paid: false };
+    const v = { name: 'Sawa' } as any, was = config.whatsapp.newTemplates;
+    try {
+      config.whatsapp.newTemplates = ['xtra_food_received'];
+      expect(foodReceived(v, { firstName: 'Nour' }, x).wa).toMatchObject({ name: 'xtra_food_received', params: ['Nour', '12 (Grill)', 'Fest'] });
+      config.whatsapp.newTemplates = ['xtra_food_received', 'xtra_food_order_received'];
+      expect(foodReceived(v, { firstName: 'Nour' }, x).wa).toMatchObject({ name: 'xtra_food_order_received', params: ['Nour', '12', 'Grill', '2 x Burger (Double), 1 x Fries', 'EGP 320, pay when you pick it up'] });
+      const long = foodReceived(v, { firstName: 'Nour' }, { ...x, items: Array.from({ length: 40 }, (_, i) => ({ qty: 1, name: `A long dish name ${i}`, extras: '' })) }).wa!;
+      expect(long.params[3].length).toBeLessThan(430);
+      expect(long.params[3]).toMatch(/ and \d+ more$/);
+    } finally { config.whatsapp.newTemplates = was; }
   });
 });
 
@@ -263,6 +296,37 @@ describe('a free event', () => {
     expect(d.totals).toMatchObject({ guests: 2, items: 6, sales: 0 });
     expect(d.vendors[0].served).toBe(6);
     expect((await open.get(vd('Kitchen'))).body.sales.items).toBe(6);
+  });
+
+  it('limits each vendor, and each section of its menu', async () => {
+    const v2 = (await staff.post(ef(`/${free}/vendors`), { name: 'Bar' })).body;
+    link.Bar = tokenOf(v2.url);
+    const add = async (n: string, category: string) => (await open.post(vd('Bar', '/items'), { category, kind: 'drink', name: n, price: 100 })).body.id;
+    const tea = await add('Tea', 'Hot'), coffee = await add('Coffee', 'Hot'), cola = await add('Cola', 'Cold');
+    const put = (b: object) => staff.put(ef(`/${free}/limits`), b);
+    expect((await put({ event: {}, vendors: { [eventId]: { total: 1 } } })).status).toBe(404);
+    expect((await put({ event: { total: -1 } })).status).toBe(400);
+    expect((await put({ event: {}, vendors: { [v2.id]: { total: 3, categories: { Hot: 1 } } } })).status).toBe(200);
+    expect((await open.get(`/api/public/food/${fslug}`)).body.vendors.find((v: any) => v.name === 'Bar').limits).toEqual({ total: 3, categories: { Hot: 1 } });
+    expect((await staff.get(ef(`/${free}`))).body.vendors.find((v: any) => v.name === 'Bar')).toMatchObject({ categories: ['Hot', 'Cold'], limits: { total: 3 } });
+
+    const sara = client(app); sara.setToken(await guestToken(app, '+201066666666'));
+    expect((await ask(sara, [line(tea), line(coffee)])).body.message).toBe('You can have 1 more from Hot at Bar');
+    expect((await ask(sara, [line(tea)])).status).toBe(201);
+    expect((await ask(sara, [line(coffee)])).body.message).toBe('You already had your 1 from Hot at Bar');
+    expect((await ask(sara, [line(cola, 3)])).body.message).toBe('You can have 2 more items from Bar');
+    expect((await ask(sara, [line(cola, 2)])).status).toBe(201);
+    expect((await ask(sara, [line(cola)])).body.message).toBe('You already had your 3 items from Bar');
+    // Another vendor is not touched by it.
+    expect((await ask(sara, [line(it2.cake)])).status).toBe(201);
+
+    // The vendor renames the section: the limit and what was taken both stay.
+    await open.patch(vd('Bar', `/items/${tea}`), { category: 'Hot drinks' });
+    await open.patch(vd('Bar', `/items/${coffee}`), { category: 'Hot drinks' });
+    expect((await staff.get(ef(`/${free}`))).body.vendors.find((v: any) => v.name === 'Bar').limits).toEqual({ total: 3, categories: { 'Hot drinks': 1 } });
+    await put({ event: {}, vendors: { [v2.id]: { categories: { 'Hot drinks': 1 } } } });
+    expect((await ask(sara, [line(coffee)])).body.error).toBe('over_limit');
+    expect((await ask(sara, [line(cola)])).status).toBe(201);
   });
 
   it('goes back to normal prices when guests pay', async () => {

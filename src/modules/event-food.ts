@@ -37,7 +37,8 @@ type Order = typeof schema.foodOrders.$inferSelect;
 
 /** An online order not paid by then is dropped and its stock goes back on sale. */
 const PAY_MINUTES = 20;
-const WA_NAMES = ['xtra_food_received', 'xtra_food_ready', 'xtra_food_cancelled'];
+const WA_NAMES = ['received', 'ready', 'cancelled'];
+const waFood = (n: string) => waOn(`xtra_food_order_${n}`) || waOn(`xtra_food_${n}`);
 
 export const foodUrl = (slug: string, token?: string) => `${config.publicAppUrl}/f/${slug}${token ? `?o=${token}` : ''}`;
 export const foodVendorUrl = (token: string) => `${config.publicAppUrl}/v/${token}`;
@@ -73,7 +74,7 @@ export async function foodMeta(slug: string) {
 
 /* ---------------------------------------------------------------- what each side sees of an order */
 
-const lineView = (i: FoodLine) => ({ name: i.name, kind: i.kind ?? 'food', extras: i.options.map((o) => o.name).join(', '), note: i.note, qty: i.qty, total: i.qty * i.unitPrice });
+const lineView = (i: FoodLine) => ({ itemId: i.itemId, name: i.name, kind: i.kind ?? 'food', category: i.category, extras: i.options.map((o) => o.name).join(', '), note: i.note, qty: i.qty, total: i.qty * i.unitPrice });
 const orderView = (o: Order, c: Checkout, vendorName: string) => ({
   id: o.id, code: o.code, status: o.status, vendor: vendorName, vendorId: o.vendorId, items: o.items.map(lineView),
   subtotal: o.subtotal, fee: o.fee, total: o.total, pay: c.pay, paid: !!o.paidAt, table: c.tableNo, at: o.createdAt, readyAt: o.readyAt, doneAt: o.doneAt,
@@ -111,27 +112,49 @@ async function tell(c: Checkout, make: (v: typeof schema.venues.$inferSelect, e:
   }
 }
 const firstName = (c: Checkout) => c.guestName.split(' ')[0];
+const orderRef = (e: FoodEvent, c: Checkout, o: Order, vendor: string) => ({
+  event: e.name, slug: e.slug, token: c.token, code: o.code, vendor, table: c.tableNo,
+  items: o.items.map((i) => ({ qty: i.qty, name: i.name, extras: i.options.map((x) => x.name).join(', ') })),
+});
 
 async function tellReceived(c: Checkout) {
-  const L = await db.select({ code: schema.foodOrders.code, vendor: schema.foodVendors.name }).from(schema.foodOrders)
+  const L = await db.select({ o: schema.foodOrders, vendor: schema.foodVendors.name }).from(schema.foodOrders)
     .innerJoin(schema.foodVendors, eq(schema.foodVendors.id, schema.foodOrders.vendorId)).where(eq(schema.foodOrders.checkoutId, c.id)).orderBy(asc(schema.foodOrders.createdAt));
-  await tell(c, (v, e) => foodReceived(v, { firstName: firstName(c) }, { event: e.name, slug: e.slug, token: c.token, orders: L, total: c.total }));
+  // One message for each vendor: each has its own number, and is ready at its own time.
+  for (const { o, vendor } of L) await tell(c, (v, e) => foodReceived(v, { firstName: firstName(c) }, { ...orderRef(e, c, o, vendor), total: o.total, paid: !!o.paidAt }));
 }
 
 /* ---------------------------------------------------------------- what each guest can have on a free event */
 
 const KIND_WORD: Record<FoodKind | 'total', [string, string]> = { food: ['food item', 'food items'], drink: ['drink', 'drinks'], dessert: ['dessert', 'desserts'], total: ['item', 'items'] };
 
+/** Every limit that holds at this event: its own, each vendor's, and each section of a vendor's menu. */
+type Cap = { max: number; kind?: FoodKind; vendor?: Vendor; category?: string; one: string; many: string };
+function capsOf(e: FoodEvent, vendors: Vendor[]): Cap[] {
+  return [
+    ...(Object.entries(e.limits) as [FoodKind | 'total', number][]).map(([k, max]) => ({ max, kind: k === 'total' ? undefined : k, one: KIND_WORD[k][0], many: KIND_WORD[k][1] })),
+    ...vendors.flatMap((v) => [
+      ...(v.limits.total != null ? [{ max: v.limits.total, vendor: v, one: `item from ${v.name}`, many: `items from ${v.name}` }] : []),
+      ...Object.entries(v.limits.categories ?? {}).map(([category, max]) => ({ max, vendor: v, category, one: `from ${category} at ${v.name}`, many: `from ${category} at ${v.name}` })),
+    ]),
+  ];
+}
+
+type Taken = { vendorId: string; category?: string; kind?: FoodKind; qty: number };
 /** Counts what this guest already has, cancelled orders aside. The lock makes two orders sent at once count each other. */
-async function withinLimits(tx: Tx, e: FoodEvent, guestId: string, lines: FoodLine[]) {
-  if (!Object.keys(e.limits).length) return;
+async function withinLimits(tx: Tx, e: FoodEvent, guestId: string, vendors: Vendor[], menu: Item[], parts: { vendorId: string; items: FoodLine[] }[]) {
+  const caps = capsOf(e, vendors);
+  if (!caps.length) return;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${e.id}:${guestId}`}, 0))`);
-  const had = await tx.select({ items: schema.foodOrders.items }).from(schema.foodOrders).innerJoin(schema.foodCheckouts, eq(schema.foodCheckouts.id, schema.foodOrders.checkoutId))
+  const had = await tx.select({ vendorId: schema.foodOrders.vendorId, items: schema.foodOrders.items }).from(schema.foodOrders).innerJoin(schema.foodCheckouts, eq(schema.foodCheckouts.id, schema.foodOrders.checkoutId))
     .where(and(eq(schema.foodOrders.foodEventId, e.id), eq(schema.foodCheckouts.guestId, guestId), eq(schema.foodCheckouts.total, 0), ne(schema.foodOrders.status, 'cancelled')));
-  const count = (L: FoodLine[], k: string) => L.reduce((s, l) => s + (k === 'total' || (l.kind ?? 'food') === k ? l.qty : 0), 0);
-  for (const [k, max] of Object.entries(e.limits) as [FoodKind | 'total', number][]) {
-    const now = count(lines, k), before = count(had.flatMap((h) => h.items), k), left = Math.max(0, max - before), w = KIND_WORD[k];
-    if (now && now > left) throw conflict(!max ? `There are no ${w[1]} at this event` : left ? `You can have ${left} more ${w[left === 1 ? 0 : 1]}` : `You already had your ${max === 1 ? w[0] : `${max} ${w[1]}`}`, 'over_limit');
+  // The section an item is in now, so renaming one does not start its count again.
+  const flat = (P: { vendorId: string; items: FoodLine[] }[]): Taken[] => P.flatMap((p) => p.items.map((l) => ({ vendorId: p.vendorId, category: menu.find((m) => m.id === l.itemId)?.category ?? l.category, kind: l.kind ?? 'food', qty: l.qty })));
+  const was = flat(had), now = flat(parts);
+  const count = (L: Taken[], c: Cap) => L.reduce((s, l) => s + ((!c.kind || c.kind === l.kind) && (!c.vendor || c.vendor.id === l.vendorId) && (c.category == null || c.category === l.category) ? l.qty : 0), 0);
+  for (const c of caps) {
+    const want = count(now, c), left = Math.max(0, c.max - count(was, c));
+    if (want && want > left) throw conflict(!c.max ? `You can't order ${c.many} at this event` : left ? `You can have ${left} more ${left === 1 ? c.one : c.many}` : c.category != null ? `You already had your ${c.max} ${c.many}` : `You already had your ${c.max === 1 ? c.one : `${c.max} ${c.many}`}`, 'over_limit');
   }
 }
 
@@ -166,15 +189,15 @@ const giveStock = async (tx: Conn, lines: FoodLine[]) => {
   }
 };
 
-async function newCode(tx: Tx, eventId: string, used: Set<string>) {
-  for (let i = 0; i < 60; i++) {
-    const code = String(Math.floor(i < 40 ? 1000 + Math.random() * 9000 : 10000 + Math.random() * 90000));
-    if (used.has(code)) continue;
-    const [had] = await tx.select({ id: schema.foodOrders.id }).from(schema.foodOrders)
-      .where(and(eq(schema.foodOrders.foodEventId, eventId), eq(schema.foodOrders.code, code))).limit(1);
-    if (!had) { used.add(code); return code; }
+/** Each vendor's next order number. Always in the same order of vendors, so two orders at once never wait on each other. */
+async function nextNumbers(tx: Tx, vendorIds: string[]) {
+  const out = new Map<string, string>();
+  for (const id of [...vendorIds].sort()) {
+    const [v] = await tx.update(schema.foodVendors).set({ lastNumber: sql`${schema.foodVendors.lastNumber} + 1` }).where(eq(schema.foodVendors.id, id)).returning({ n: schema.foodVendors.lastNumber });
+    if (!v) throw conflict('Something in your order left the menu', 'not_on_menu');
+    out.set(id, String(v.n));
   }
-  throw new AppError(503, 'busy', 'Please try again');
+  return out;
 }
 
 async function place(req: FastifyRequest, e: FoodEvent, guestId: string, b: z.infer<typeof orderBody>) {
@@ -205,7 +228,7 @@ async function place(req: FastifyRequest, e: FoodEvent, guestId: string, b: z.in
     if (soldOut(m)) throw conflict(`${m.name} is sold out`, 'sold_out');
     const options = pickOptions(m, i.options).map((o) => (e.free ? { ...o, price: 0 } : o));
     if (!by.has(v.id)) by.set(v.id, []);
-    by.get(v.id)!.push({ itemId: m.id, name: m.name, unitPrice: (e.free ? 0 : m.price) + options.reduce((s, o) => s + o.price, 0), qty: i.qty, note: i.note, options, stockTaken: m.stock != null, kind: m.kind });
+    by.get(v.id)!.push({ itemId: m.id, name: m.name, unitPrice: (e.free ? 0 : m.price) + options.reduce((s, o) => s + o.price, 0), qty: i.qty, note: i.note, options, stockTaken: m.stock != null, kind: m.kind, category: m.category });
   }
   const parts = vendors.filter((v) => by.has(v.id)).map((v) => {
     const items = by.get(v.id)!, subtotal = items.reduce((s, i) => s + i.qty * i.unitPrice, 0), fee = pct(subtotal, e.feeBps);
@@ -221,15 +244,15 @@ async function place(req: FastifyRequest, e: FoodEvent, guestId: string, b: z.in
   }
   try {
     const checkout = await db.transaction(async (tx) => {
-      if (e.free) await withinLimits(tx, e, guestId, parts.flatMap((p) => p.items));
+      if (e.free) await withinLimits(tx, e, guestId, vendors, menu, parts);
       await takeStock(tx, parts.flatMap((p) => p.items));
       const [c] = await tx.insert(schema.foodCheckouts).values({
         venueId: e.venueId, foodEventId: e.id, guestId, guestName: b.name, token: qrToken(), requestKey, pay: b.pay,
         tableNo: (e.toTable && b.table) || null, total, paidAt: total === 0 ? now : null,
       }).returning();
-      const used = new Set<string>();
+      const numbers = await nextNumbers(tx, parts.map((p) => p.vendorId));
       for (const p of parts) await tx.insert(schema.foodOrders).values({
-        ...p, checkoutId: c.id, foodEventId: e.id, code: await newCode(tx, e.id, used), status: wait ? 'unpaid' : 'new', paidAt: total === 0 ? now : null,
+        ...p, checkoutId: c.id, foodEventId: e.id, code: numbers.get(p.vendorId)!, status: wait ? 'unpaid' : 'new', paidAt: total === 0 ? now : null,
       });
       return c;
     });
@@ -318,7 +341,7 @@ async function moveOrder(o: Order, c: Checkout, vendorName: string, to: 'new' | 
   if (to === 'ready') {
     // Once only, also when it was tapped back and forth.
     const [first] = await db.update(schema.foodOrders).set({ readyToldAt: now }).where(and(eq(schema.foodOrders.id, o.id), isNull(schema.foodOrders.readyToldAt))).returning();
-    if (first) void tell(c, (v, e) => foodReady(v, { firstName: firstName(c) }, { event: e.name, slug: e.slug, token: c.token, code: o.code, vendor: vendorName, table: c.tableNo }));
+    if (first) void tell(c, (v, e) => foodReady(v, { firstName: firstName(c) }, orderRef(e, c, o, vendorName)));
   }
   return u;
 }
@@ -353,7 +376,7 @@ async function cancelOrder(o: Order, c: Checkout, vendorName: string, reason: st
   if (!u) throw conflict(o.status === 'done' ? 'This order was handed over already' : 'This order can\'t be cancelled now', 'not_open');
   const online = c.pay === 'online' && !!u.paidAt && u.total > 0;
   const refunded = online ? await refundOrder(u.id, by) : false;
-  void tell(c, (v, e) => foodCancelled(v, { firstName: firstName(c) }, { event: e.name, slug: e.slug, token: c.token, code: o.code, vendor: vendorName, reason, refund: online ? u.total : 0, free: c.total === 0 }));
+  void tell(c, (v, e) => foodCancelled(v, { firstName: firstName(c) }, { ...orderRef(e, c, o, vendorName), reason, refund: online ? u.total : 0, free: c.total === 0 }));
   return { cancelled: true, refunded, refundFailed: online && !refunded };
 }
 
@@ -370,7 +393,7 @@ const withCheckout = async (where: ReturnType<typeof and>) => {
 async function copyVendors(tx: Tx, fromEventId: string, toEventId: string) {
   const from = await tx.select().from(schema.foodVendors).where(eq(schema.foodVendors.foodEventId, fromEventId));
   for (const v of from) {
-    const [n] = await tx.insert(schema.foodVendors).values({ foodEventId: toEventId, name: v.name, about: v.about, photoUrl: v.photoUrl, sort: v.sort, token: qrToken() }).returning();
+    const [n] = await tx.insert(schema.foodVendors).values({ foodEventId: toEventId, name: v.name, about: v.about, photoUrl: v.photoUrl, limits: v.limits, sort: v.sort, token: qrToken() }).returning();
     const items = await tx.select().from(schema.foodItems).where(eq(schema.foodItems.vendorId, v.id)).orderBy(asc(schema.foodItems.sort), asc(schema.foodItems.createdAt));
     // Sold out last time is not sold out next time; counts start again.
     if (items.length) await tx.insert(schema.foodItems).values(items.map(({ id: _id, createdAt: _c, ...i }, k) => ({ ...i, vendorId: n.id, active: true, stock: null, sort: i.sort || k })));
@@ -398,9 +421,9 @@ export default async function eventFood(app: FastifyInstance) {
     return {
       event: { slug: e.slug, name: e.name, startsAt: e.startsAt, photoUrl: e.photoUrl, open: e.open, payStand: e.payStand, payOnline: e.payOnline, toTable: e.toTable, feeBps: e.free ? 0 : e.feeBps, free: e.free, limits: e.free ? e.limits : {} },
       venue: { name: v.name, logoUrl: v.logoUrl, color: v.settings.color ?? null },
-      vendors: vendors.map((x) => ({ id: x.id, name: x.name, about: x.about, photoUrl: x.photoUrl, status: x.status })),
+      vendors: vendors.map((x) => ({ id: x.id, name: x.name, about: x.about, photoUrl: x.photoUrl, status: x.status, limits: e.free ? x.limits : {} })),
       menu: items.map((i) => ({ id: i.id, vendorId: i.vendorId, category: i.category, kind: i.kind, name: i.name, description: i.description, price: e.free ? 0 : i.price, photoUrl: i.photoUrl, options: e.free ? i.options.map((g) => ({ ...g, choices: g.choices.map((c) => ({ ...c, price: 0 })) })) : i.options, soldOut: soldOut(i), left: i.stock })),
-      whatsapp: waOn('xtra_food_ready'),
+      whatsapp: waFood('ready'),
     };
   });
 
@@ -509,8 +532,18 @@ export default async function eventFood(app: FastifyInstance) {
     const { vendor } = await vendorByToken(req.params.token);
     const b = parse(itemBody, req.body);
     if (!Object.keys(b).length) throw badRequest('Nothing to change');
-    const [i] = await db.update(schema.foodItems).set(b).where(myItem(vendor, req.params.id)).returning();
-    if (!i) throw notFound('Item not found');
+    const [was] = await db.select().from(schema.foodItems).where(myItem(vendor, req.params.id));
+    if (!was) throw notFound('Item not found');
+    const [i] = await db.update(schema.foodItems).set(b).where(eq(schema.foodItems.id, was.id)).returning();
+    // The section got a new name, item by item: once the last one moved, its limit moves along.
+    const caps = vendor.limits.categories ?? {};
+    if (i && i.category !== was.category && caps[was.category] != null && caps[i.category] == null) {
+      const [stays] = await db.select({ id: schema.foodItems.id }).from(schema.foodItems).where(and(eq(schema.foodItems.vendorId, vendor.id), eq(schema.foodItems.category, was.category))).limit(1);
+      if (!stays) {
+        const { [was.category]: max, ...rest } = caps;
+        await db.update(schema.foodVendors).set({ limits: { ...vendor.limits, categories: { ...rest, [i.category]: max } } }).where(eq(schema.foodVendors.id, vendor.id));
+      }
+    }
     return i;
   });
   app.delete<{ Params: { token: string; id: string } }>('/vendor/:token/items/:id', async (req) => {
@@ -546,10 +579,11 @@ export default async function eventFood(app: FastifyInstance) {
   };
 
   const cap = z.number().int().min(0).max(100);
+  const limitsBody = z.object({ food: cap, drink: cap, dessert: cap, total: cap }).partial().strict();
   const eventBody = z.object({
     name: z.string().trim().min(2).max(80), startsAt: z.coerce.date(), photoUrl: imageRef.nullable(), open: z.boolean(),
     payStand: z.boolean(), payOnline: z.boolean(), toTable: z.boolean(), feeBps: z.number().int().min(0).max(3000),
-    free: z.boolean(), limits: z.object({ food: cap, drink: cap, dessert: cap, total: cap }).partial().strict(),
+    free: z.boolean(), limits: limitsBody,
   }).partial();
 
   app.get<{ Params: { venueId: string } }>('/venues/:venueId/food-events', async (req) => {
@@ -588,7 +622,8 @@ export default async function eventFood(app: FastifyInstance) {
         .innerJoin(schema.foodCheckouts, eq(schema.foodCheckouts.id, schema.foodOrders.checkoutId)).innerJoin(schema.foodVendors, eq(schema.foodVendors.id, schema.foodOrders.vendorId))
         .innerJoin(schema.guests, eq(schema.guests.id, schema.foodCheckouts.guestId))
         .where(and(eq(schema.foodOrders.foodEventId, e.id), eq(schema.foodOrders.expired, false))).orderBy(desc(schema.foodOrders.createdAt)).limit(300),
-      db.execute(sql`select v.id, count(i.id)::int as items from food_vendors v left join food_items i on i.vendor_id = v.id where v.food_event_id = ${e.id} group by v.id`),
+      db.select({ vendorId: schema.foodItems.vendorId, category: schema.foodItems.category }).from(schema.foodItems).innerJoin(schema.foodVendors, eq(schema.foodVendors.id, schema.foodItems.vendorId))
+        .where(eq(schema.foodVendors.foodEventId, e.id)).orderBy(asc(schema.foodItems.sort), asc(schema.foodItems.createdAt)),
       db.select({ id: schema.foodCheckouts.id, extra: schema.foodCheckouts.extraPaid, guest: schema.foodCheckouts.guestName, phone: schema.guests.phone }).from(schema.foodCheckouts)
         .innerJoin(schema.guests, eq(schema.guests.id, schema.foodCheckouts.guestId)).where(and(eq(schema.foodCheckouts.foodEventId, e.id), sql`${schema.foodCheckouts.extraPaid} > 0`)),
       db.select({ guests: sql<number>`count(distinct ${schema.foodCheckouts.guestId})::int` }).from(schema.foodCheckouts).innerJoin(schema.foodOrders, eq(schema.foodOrders.checkoutId, schema.foodCheckouts.id))
@@ -597,10 +632,10 @@ export default async function eventFood(app: FastifyInstance) {
     const timed = sums.filter((s) => s.secs != null);
     return {
       event: { ...e, url: foodUrl(e.slug) },
-      paymob: paymobEnabled(), whatsapp: { connected: whatsappReady(), waiting: WA_NAMES.filter((n) => !waOn(n)) },
+      paymob: paymobEnabled(), whatsapp: { connected: whatsappReady(), waiting: WA_NAMES.filter((n) => !waFood(n)).map((n) => `xtra_food_order_${n}`) },
       vendors: vendors.map((v) => {
-        const s = sums.find((x) => x.vendorId === v.id);
-        return { id: v.id, name: v.name, about: v.about, photoUrl: v.photoUrl, status: v.status, url: foodVendorUrl(v.token), items: Number((counts.rows as any[]).find((x) => x.id === v.id)?.items ?? 0),
+        const s = sums.find((x) => x.vendorId === v.id), its = counts.filter((x) => x.vendorId === v.id);
+        return { id: v.id, name: v.name, about: v.about, photoUrl: v.photoUrl, status: v.status, url: foodVendorUrl(v.token), items: its.length, categories: [...new Set(its.map((x) => x.category))], limits: v.limits,
           orders: s?.orders ?? 0, served: s?.items ?? 0, sales: s?.total ?? 0, online: s?.online ?? 0, stand: s?.stand ?? 0, minutes: s?.secs != null ? Math.round(s.secs / 60) : null };
       }),
       orders: rows.map(({ o, c, vendor, phone }) => staffView(o, c, vendor, phone)),
@@ -623,6 +658,20 @@ export default async function eventFood(app: FastifyInstance) {
     if (!Object.keys(b).length) return e;
     const [u] = await db.update(schema.foodEvents).set(b).where(eq(schema.foodEvents.id, e.id)).returning();
     return u;
+  });
+
+  /* What each guest can have, all of it in one save: the event, each vendor, each section of a menu. */
+  app.put<{ Params: E }>('/venues/:venueId/food-events/:id/limits', async (req) => {
+    await venueAccess(req, req.params.venueId);
+    const e = await own(req.params);
+    const b = parse(z.object({ event: limitsBody, vendors: z.record(z.string().uuid(), z.object({ total: cap.optional(), categories: z.record(z.string().min(1).max(40), cap).default({}) }).strict()).default({}) }), req.body);
+    const mineIds = new Set((await vendorsOf(e.id)).map((v) => v.id));
+    if (Object.keys(b.vendors).some((id) => !mineIds.has(id))) throw notFound('Vendor not found');
+    await db.transaction(async (tx) => {
+      await tx.update(schema.foodEvents).set({ limits: b.event }).where(eq(schema.foodEvents.id, e.id));
+      for (const [id, limits] of Object.entries(b.vendors)) await tx.update(schema.foodVendors).set({ limits }).where(eq(schema.foodVendors.id, id));
+    });
+    return { ok: true };
   });
 
   const hasOrders = async (where: ReturnType<typeof eq>) => (await db.select({ id: schema.foodOrders.id }).from(schema.foodOrders).where(where).limit(1)).length > 0;

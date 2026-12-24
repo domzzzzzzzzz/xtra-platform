@@ -1072,6 +1072,8 @@ export const FOOD_KINDS = ['food', 'drink', 'dessert'] as const;
 export type FoodKind = (typeof FOOD_KINDS)[number];
 /** How many each guest can have on a free event, over the whole event. Left out = no limit. `total` counts everything together. */
 export type FoodLimits = Partial<Record<FoodKind | 'total', number>>;
+/** The same for one vendor: everything it makes, and each section of its menu by name. */
+export type VendorLimits = { total?: number; categories?: Record<string, number> };
 
 export const foodEvents = pgTable('food_events', {
   id: id(),
@@ -1105,6 +1107,10 @@ export const foodVendors = pgTable('food_vendors', {
   status: text('status').$type<(typeof VENDOR_STATUS)[number]>().notNull().default('open'),
   /** The vendor's own screen is /v/<token>: no account, whoever has the link runs the stand. */
   token: text('token').notNull(),
+  /** What one guest can have from this vendor on a free event, on top of the event's own limits. */
+  limits: jsonb('limits').$type<VendorLimits>().notNull().default({}),
+  /** The last order number given out. Each vendor counts its own orders: 1, 2, 3. */
+  lastNumber: integer('last_number').notNull().default(0),
   sort: integer('sort').notNull().default(0),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('food_vendors_token_uq').on(t.token), index('food_vendors_event_idx').on(t.foodEventId)]);
@@ -1151,14 +1157,14 @@ export const foodCheckouts = pgTable('food_checkouts', {
 /** unpaid = waiting for the online payment (the vendor does not see it yet), done = handed over. */
 export const FOOD_STATUS = ['unpaid', 'new', 'preparing', 'ready', 'done', 'cancelled'] as const;
 export type FoodStatus = (typeof FOOD_STATUS)[number];
-export type FoodLine = { itemId: string; name: string; unitPrice: number; qty: number; note: string; options: PickedOption[]; stockTaken: boolean; kind?: FoodKind };
+export type FoodLine = { itemId: string; name: string; unitPrice: number; qty: number; note: string; options: PickedOption[]; stockTaken: boolean; kind?: FoodKind; category?: string };
 
 export const foodOrders = pgTable('food_orders', {
   id: id(),
   checkoutId: uuid('checkout_id').notNull().references(() => foodCheckouts.id, { onDelete: 'cascade' }),
   foodEventId: uuid('food_event_id').notNull().references(() => foodEvents.id),
   vendorId: uuid('vendor_id').notNull().references(() => foodVendors.id),
-  /** The one number the guest, the vendor and the WhatsApp message all use. Random, so nobody can claim the next one. */
+  /** The vendor's own number for this order. The guest, the vendor and the WhatsApp message all show the same one. */
   code: text('code').notNull(),
   status: text('status').$type<FoodStatus>().notNull(),
   items: jsonb('items').$type<FoodLine[]>().notNull(),

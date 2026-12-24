@@ -12,7 +12,7 @@ const NEXT={new:['preparing','Start'],preparing:['ready','Ready'],ready:['done',
 const COL=[['new','New','New orders show here with a sound.'],['preparing','Preparing','Nothing on the go.'],['ready','Ready','Nothing waiting to be picked up.']];
 const owes=o=>o.pay==='stand'&&!o.paid&&o.total>0;
 function card(o){const [to,l]=NEXT[o.status],b=U.busy.has(o.id),m=mins(o.at);
-  return `<article class="o ${o.status}"><header><b class="num" aria-label="Order ${esc(o.code)}">${esc(o.code)}</b><div><b dir="auto">${esc(o.guest)}</b><span class="${o.status!=='ready'&&m>=15?'late':''}">${ago(o.at)}</span></div></header>
+  return `<article class="o ${o.status}"><header><b class="num" aria-label="Order ${esc(o.code)}">#${esc(o.code)}</b><div><b dir="auto">${esc(o.guest)}</b><span class="${o.status!=='ready'&&m>=15?'late':''}">${ago(o.at)}</span></div></header>
   <ul>${o.items.map(i=>`<li><span class="num">${i.qty}×</span><div dir="auto">${esc(i.name)}${i.extras?`<small>${esc(i.extras)}</small>`:''}${i.note?`<small class="nt">${esc(i.note)}</small>`:''}</div></li>`).join('')}</ul>
   ${o.table?`<p class="where">Take it to table ${esc(o.table)}</p>`:''}
   ${owes(o)?`<p class="take">Not paid. Take ${egp(o.total)}</p>`:D.event.free?'':`<p class="paid">${o.total?'Paid online':'Free'}</p>`}
@@ -21,11 +21,11 @@ function ordersView(){const past=D.orders.filter(o=>['done','cancelled'].include
   return `${D.event.open?'':'<div class="note" role="status"><div><b>Orders are closed for the whole event</b><p>The organiser opens them. You can set up your menu now.</p></div></div>'}
   ${D.items.length?'':`<div class="note"><div><b>Your menu is empty</b><p>Add what you sell, so guests can order.</p></div><button class="btn sm" data-a="tab" data-v="menu">Add items</button></div>`}
   <main class="cols">${COL.map(([k,l,none])=>{const L=D.orders.filter(o=>o.status===k);return `<section aria-label="${l}"><h2>${l}<span class="num">${L.length||''}</span></h2>${L.map(card).join('')||`<p class="mt">${none}</p>`}</section>`}).join('')}</main>
-  ${past.length?`<section class="past"><h2>Finished</h2>${past.map(o=>`<div class="pr2"><b class="num">${esc(o.code)}</b><div dir="auto">${esc(o.items.map(i=>`${i.qty}× ${i.name}`).join(', '))}<small class="${o.status==='cancelled'?'bad':''}">${o.status==='cancelled'?`Cancelled${o.reason?`, ${esc(o.reason)}`:''}${o.refundDue?'. The organiser is sorting the refund.':''}`:`Handed over ${time(o.doneAt||o.at)}`}</small></div>${o.status==='done'?`<button class="sw" data-a="move" data-v="${o.id}:ready">Undo</button>`:''}</div>`).join('')}</section>`:''}`}
+  ${past.length?`<section class="past"><h2>Finished</h2>${past.map(o=>`<div class="pr2"><b class="num">#${esc(o.code)}</b><div dir="auto">${esc(o.items.map(i=>`${i.qty}× ${i.name}`).join(', '))}<small class="${o.status==='cancelled'?'bad':''}">${o.status==='cancelled'?`Cancelled${o.reason?`, ${esc(o.reason)}`:''}${o.refundDue?'. The organiser is sorting the refund.':''}`:`Handed over ${time(o.doneAt||o.at)}`}</small></div>${o.status==='done'?`<button class="sw" data-a="move" data-v="${o.id}:ready">Undo</button>`:''}</div>`).join('')}</section>`:''}`}
 
 const REASONS=['Something ran out','Too busy right now','The guest asked','Nobody came for it'];
 function moreSheet(){const o=D.orders.find(x=>x.id===U.cancel.id);if(!o)return null;const back={preparing:'new',ready:'preparing'}[o.status],R=U.cancel.reason;
-  return sheetHead(`Order ${esc(o.code)}`)+`<div class="sc"><p dir="auto">${esc(o.guest)}, <a href="tel:${esc(o.phone)}" class="num">${esc(nicePhone(o.phone))}</a></p>
+  return sheetHead(`Order #${esc(o.code)}`)+`<div class="sc"><p dir="auto">${esc(o.guest)}, <a href="tel:${esc(o.phone)}" class="num">${esc(nicePhone(o.phone))}</a></p>
   ${back?`<div class="stack"><button class="btn line" data-a="move" data-v="${o.id}:${back}">Move back to ${back==='new'?'New':'Preparing'}</button></div>`:''}
   <p class="payq">Can't make it? Tell the guest why</p><div class="ask" style="margin-top:10px">${REASONS.map(r=>`<label class="opt"><input type="radio" name="why" data-why="${esc(r)}" ${R===r?'checked':''}><span>${r}</span></label>`).join('')}</div>
   ${o.pay==='online'&&o.paid&&o.total?`<p class="mute small">${egp(o.total)} goes back to their card.</p>`:''}</div>
@@ -82,7 +82,7 @@ const ACT={
   tab:v=>{hush();tab=v;history.replaceState(null,'',v==='orders'?location.pathname:'#'+v);paint(true);scrollTo(0,0)},
   status:async v=>{const was=D.vendor.status;if(v===was)return;D.vendor.status=v;paint();try{await call('POST',U0+'/status',{status:v});toast({open:'You are open',busy:'Guests see that you are busy',closed:"Closed. Guests can't order from you."}[v])}catch(e){D.vendor.status=was;paint();toast(e.message)}},
   move:async v=>{const [id,to]=v.split(':'),o=D.orders.find(x=>x.id===id);if(!o||U.busy.has(id))return;U.busy.add(id);closeSheet();paint();
-    try{await call('POST',`${U0}/orders/${id}/move`,{to});if(to==='done')toast(`${o.code} is done`)}catch(e){toast(e.message)}U.busy.delete(id);await load().catch(()=>{});paint()},
+    try{await call('POST',`${U0}/orders/${id}/move`,{to});if(to==='done')toast(`Order #${o.code} is done`)}catch(e){toast(e.message)}U.busy.delete(id);await load().catch(()=>{});paint()},
   more:v=>{U.cancel={id:v,reason:null};openSheet(moreSheet(),'Order')},
   cancel:async()=>{const C=U.cancel;if(!C?.reason||C.busy)return;C.busy=true;reSheet(moreSheet());try{const r=await call('POST',`${U0}/orders/${C.id}/cancel`,{reason:C.reason});closeSheet();toast(r.refundFailed?'Cancelled. The organiser will sort the refund.':r.refunded?'Cancelled, and the money is on its way back':'Cancelled')}catch(e){C.busy=false;toast(e.message);if(sheet.open)reSheet(moreSheet())}await load().catch(()=>{})},
   sold:async v=>{const i=D.items.find(x=>x.id===v),b=gone(i)?{active:true,...(i.stock===0?{stock:null}:{})}:{active:false};Object.assign(i,b);paint();try{await call('PATCH',`${U0}/items/${v}`,b);toast(b.active?`${i.name} is back`:`${i.name} is sold out`)}catch(e){toast(e.message)}load().catch(()=>{})},

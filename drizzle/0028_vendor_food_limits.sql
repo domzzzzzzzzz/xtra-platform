@@ -1,0 +1,1 @@
+ALTER TABLE "food_vendors" ADD COLUMN "limits" jsonb DEFAULT '{}'::jsonb NOT NULL;
