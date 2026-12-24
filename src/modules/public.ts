@@ -1,6 +1,7 @@
 /** Guest-facing endpoints: venue booking page, booking status, passes, guest account. */
 import { sourceOf } from './share.js';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { ticketCard } from './ticket-design.js';
 import { z } from 'zod';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { placeOf } from './ticketing-service.js';
@@ -33,14 +34,26 @@ export default async function publicRoutes(app: FastifyInstance) {
    * A ticket's QR as a picture, for events that send the QR in WhatsApp (qr or both).
    * Asked by the ticket's link token, never the door token; locked events answer 404.
    */
-  app.get<{ Params: { token: string } }>('/public/qr/:token.png', async (req, reply) => {
+  const qrPicture = async (req: { params: { token: string } }, reply: FastifyReply) => {
     const token = parse(z.string().min(8).max(64), req.params.token);
-    const [t] = await db.select({ qr: schema.tickets.qrToken }).from(schema.tickets)
+    const [t] = await db.select({ qr: schema.tickets.qrToken, id: schema.tickets.id }).from(schema.tickets)
       .innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
       .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId))
       .where(and(eq(schema.tickets.linkToken, token), eq(schema.ticketOrders.status, 'paid'), ne(schema.events.qrDelivery, 'link'), ne(schema.events.entry, 'nfc')));
     if (!t) throw notFound('QR not found');
-    return reply.header('Cache-Control', 'private, max-age=3600').type('image/png').send(await qrPng(t.qr));
+    const card = await ticketCard(t.id);
+    return reply.header('Cache-Control', 'private, max-age=3600').type(card ? 'image/jpeg' : 'image/png').send(card ?? await qrPng(t.qr));
+  };
+  app.get<{ Params: { token: string } }>('/public/qr/:token.png', qrPicture);
+  app.get<{ Params: { token: string } }>('/public/qr/:token.jpg', qrPicture);
+
+  /** The same picture for the ticket page, with the key that page hands out once the guest is signed in. */
+  app.get<{ Params: { token: string }; Querystring: { k?: string } }>('/public/pass/:token/card.jpg', async (req, reply) => {
+    const ref = await findPass(req.params.token);
+    const p = ref?.kind === 'ticket' && walletKeyOk(req.params.token, req.query.k) ? await loadPass(ref.qrToken) : null;
+    const card = p && !p.info.voided && p.info.entry !== 'nfc' ? await ticketCard(ref!.id) : null;
+    if (!card) throw notFound('Picture not found');
+    return reply.header('Cache-Control', 'private, max-age=600').type('image/jpeg').send(card);
   });
 
   /* The venue's white-label booking page. */
@@ -190,6 +203,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       ...p.view, locked: false,
       // NFC only: the page never gets a QR to show.
       qr: p.info.entry === 'nfc' ? null : ref.qrToken, nfc: { apple: appleNfcReady(), google: googleNfcReady() }, link, mine: Boolean(ref.owner),
+      card: p.view.hasCard && p.info.entry !== 'nfc' ? `/api/public/pass/${link}/card.jpg?k=${walletKey(link)}` : null,
       googleWalletUrl: googleWalletReady() ? `${googleWalletLink(link)}?k=${walletKey(link)}` : null,
       appleWallet: appleWalletReady() ? { configured: true, url: `${appleWalletLink(link)}?k=${walletKey(link)}` } : { configured: false },
     };
@@ -226,6 +240,8 @@ export default async function publicRoutes(app: FastifyInstance) {
       .innerJoin(schema.events, eq(schema.events.id, schema.tickets.eventId)).innerJoin(schema.venues, eq(schema.venues.id, schema.events.venueId))
       .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
       .where(and(eq(schema.ticketOrders.status, 'paid'), ne(schema.events.status, 'cancelled'), gt(schema.events.startsAt, new Date(Date.now() - 12 * 3600_000)),
+        // An invitation waiting for a reply is not a ticket yet.
+        sql`${schema.ticketOrders.rsvp} is distinct from 'pending'`,
         or(eq(schema.tickets.phone, phone), and(isNull(schema.tickets.phone), eq(schema.ticketOrders.buyerPhone, phone)))))
       .orderBy(asc(schema.events.startsAt)).limit(100))
       .map((t) => ({ url: `${config.publicAppUrl}/t/${t.link}`, event: t.event, venue: t.venue, startsAt: t.startsAt, place: placeOf(t.kind, t.zone, t.seat) || t.zone, used: Boolean(t.used) }));

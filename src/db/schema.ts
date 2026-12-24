@@ -600,8 +600,27 @@ export const events = pgTable('events', {
   approval: boolean('approval').notNull().default(false),
   /** Extra things the organiser asks every buyer, like age or Instagram. */
   questions: jsonb('questions').$type<EventQuestion[]>().notNull().default([]),
+  /** Invited guests answer Attending or Not attending first; the QR goes out after a yes. Null = never set up. */
+  rsvp: jsonb('rsvp').$type<RsvpSettings>(),
+  /** The venue's own picture with the QR placed on it. Null = a plain QR. */
+  ticketDesign: jsonb('ticket_design').$type<TicketDesign>(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('events_venue_slug_uq').on(t.venueId, t.slug)]);
+
+export type RsvpSettings = {
+  on: boolean;
+  /** How many people a guest may bring (0 = no +1 question). An invitation can have its own number. */
+  plusMax: number;
+  /** Ask for the +1's name too, not only their number. */
+  askName: boolean;
+  /** Last moment to answer. Null = until the event starts. */
+  closesAt: string | null;
+  /** The venue's own words on the reply page. Empty = the standard ones. */
+  texts: { ask?: string; plus?: string; yes?: string; no?: string };
+};
+/** Where a line of text sits on the design: its centre, as a share of the picture's width and height. `size` is a share of the width. */
+export type DesignText = { on: boolean; x: number; y: number; size: number; color: string };
+export type TicketDesign = { image: string; qr: { x: number; y: number; size: number }; name: DesignText; type: DesignText };
 
 export type EventQuestion = { id: string; label: string; type: 'text' | 'number' | 'instagram' | 'date' | 'choice'; required: boolean; options?: string[] };
 
@@ -701,12 +720,21 @@ export const ticketOrders = pgTable('ticket_orders', {
   inviteMediaKind: text('invite_media_kind'),
   refundedAt: timestamp('refunded_at', { withTimezone: true }),
   refundedAmount: integer('refunded_amount').notNull().default(0),
+  /** Invitations that ask for a reply: the secret in the guest's /i/ link. */
+  inviteToken: text('invite_token'),
+  /** Null = no reply asked (the ticket went out straight away). A "no" also cancels the order, so its place is free again. */
+  rsvp: text('rsvp').$type<'pending' | 'yes' | 'no'>(),
+  rsvpAt: timestamp('rsvp_at', { withTimezone: true }),
+  /** When the guest finished (the +1 question too) and the QR codes went out. */
+  rsvpDoneAt: timestamp('rsvp_done_at', { withTimezone: true }),
+  /** How many people this guest may bring. Null = what the event says. */
+  plusMax: integer('plus_max'),
   /** The buyer's answers to the event's questions, by question id. */
   answers: jsonb('answers').$type<Record<string, string>>(),
   /** Approval events: the approved request this order pays for. */
   requestId: uuid('request_id'),
   createdAt: createdAt(),
-}, (t) => [uniqueIndex('ticket_orders_code_uq').on(t.code), index('ticket_orders_event_idx').on(t.eventId, t.status)]);
+}, (t) => [uniqueIndex('ticket_orders_code_uq').on(t.code), uniqueIndex('ticket_orders_invite_uq').on(t.inviteToken), index('ticket_orders_event_idx').on(t.eventId, t.status)]);
 
 export const ticketOrderLines = pgTable('ticket_order_lines', {
   id: id(),
@@ -735,6 +763,8 @@ export const tickets = pgTable('tickets', {
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
   /** How many times the ticket was sent to someone else. */
   transfers: integer('transfers').notNull().default(0),
+  /** Added by an invited guest as their +1. */
+  plusOne: boolean('plus_one').notNull().default(false),
 }, (t) => [uniqueIndex('tickets_qr_uq').on(t.qrToken), uniqueIndex('tickets_link_uq').on(t.linkToken), index('tickets_event_idx').on(t.eventId)]);
 
 /* ---------------------------------------------------------------- payments */

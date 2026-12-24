@@ -869,7 +869,7 @@ function vEvents(){
 function invitesBox(e){const L=S.invites?.[e.id],act=(L||[]).filter(x=>x.status==='active'),n=act.reduce((s,x)=>s+x.tickets,0),inN=act.reduce((s,x)=>s+x.checkedIn,0);
   return `<div class="bigbox" style="margin-top:16px"><div class="conn" style="border:0;padding:0;align-items:flex-start"><div><h3>Invitations</h3><p class="mute" style="font-size:14px;margin:4px 0 0">Send someone free tickets by WhatsApp or email. Each guest gets their own QR, like a bought ticket.</p></div><div class="topacts"><button class="btn ghost sm" data-a="invimport" data-v="${e.id}" ${e.status==='ended'?'disabled':''}>Import a sheet</button><button class="btn sm" data-a="invnew" data-v="${e.id}" ${e.status==='ended'?'disabled':''}>Invite guests</button></div></div>
   ${L?(L.length?`<div class="invsum mute">${n} invited guest${n===1?'':'s'}${inN?` · ${inN} came`:''}</div><div class="invlist">${L.map(x=>`<div class="inv ${x.status}"><div class="who"><span><b>${esc(x.name||'Guest')}</b>${x.tickets>1?` <span class="mute">+${x.tickets-1}</span>`:''}</span><small>${esc(x.type)} · ${esc([x.phone?fmtPhone(x.phone):'',x.email||''].filter(Boolean).join(' · '))}</small>${x.note?`<small class="inote">“${esc(x.note)}”</small>`:''}</div>
-    <div class="st">${x.status==='cancelled'?'<span class="pill p-declined">Cancelled</span>':x.checkedIn?`<span class="pill p-arrived">${x.checkedIn} of ${x.tickets} came</span>`:'<span class="pill p-booked">Sent</span>'}<small class="mute">${esc(when(x.createdAt))}${x.invitedBy?' · '+esc(x.invitedBy):''}</small></div>
+    <div class="st">${x.status==='cancelled'?`<span class="pill p-declined">${declined(x)?'Not attending':'Cancelled'}</span>`:x.rsvp==='pending'?'<span class="pill">No reply yet</span>':x.rsvp==='yes'&&!x.checkedIn?'<span class="pill p-booked">Attending</span>':x.checkedIn?`<span class="pill p-arrived">${x.checkedIn} of ${x.tickets} came</span>`:'<span class="pill p-booked">Sent</span>'}<small class="mute">${esc(when(x.createdAt))}${x.invitedBy?' · '+esc(x.invitedBy):''}</small></div>
     ${x.status==='active'?`<div class="acts"><button class="chip" data-a="invresend" data-v="${e.id}:${x.id}">Send again</button><button class="chip ${S.invKill===x.id?'danger':''}" data-a="invcancel" data-v="${e.id}:${x.id}">${S.invKill===x.id?'Tap again to cancel':'Cancel'}</button></div>`:'<div></div>'}</div>`).join('')}</div>`:'<div class="empty" style="padding:18px 8px 6px">No invitations yet.</div>'):'<div class="empty">Loading…</div>'}</div>`}
 const newInv=e=>{const t=e.types[0],b=e.layout.find(x=>x.kind==='block'&&/^[0-9a-f]{8}-/.test(x.id));return {ev:e.id,zone:b?b.id:t?t.zid:(e.tz[0]?.id||''),seat:'',qty:1,first:'',last:'',phone:'',email:'',via:'both',note:'',busy:false,list:'',bulk:false}};
 /** Every place an invitation can go: sections, standing zones, table zones. */
@@ -902,7 +902,9 @@ function inviteSheet(){const I=S.inv,e=I&&EVL(I.ev);if(!e)return ['Invite someon
   else if(X?.kind==='seat'){const x=I.seat&&seatOf(e,I.seat),mine=new Set(I.seat?[I.seat]:[]);
     const only={...e,layout:e.layout};place=`<div class="f" style="font-size:14px;font-weight:600">Seat <span class="mute" style="font-weight:400">· tap a free seat on the map</span><div style="margin-top:6px">${SM.frame('inv:'+e.id+':'+X.id,only,{mode:'pick',mine,seatAction:'invseat',seatState:id=>e.seatSt?.[id]||(e.soldT.includes(id)?'sold':'free'),tableState:t=>e.soldT.includes(t.id)?'sold':'free',zoneOf:t=>evArea(e,t),label:'Pick a seat'})}</div>
       <div class="invseat">${x?`<b>${esc(x.b.name)} · Row ${esc(x.row)}, Seat ${esc(x.num)}</b>`:'<b>No free seats left</b>'}<span class="mute">${freeS.length} free</span></div></div>`}
-  else place=`<div class="f" style="font-size:14px;font-weight:600">How many people<div class="stepper" style="margin-top:6px"><button type="button" data-a="invqty" data-v="-1" aria-label="Fewer" ${I.qty<=1?'disabled':''}>−</button><b class="num">${I.qty}</b><button type="button" data-a="invqty" data-v="1" aria-label="More" ${I.qty>=Math.min(20,left)?'disabled':''}>+</button></div><span class="mute" style="font-weight:400;font-size:13px">${left} left in ${esc(X?.name||'')}${X?.kind==='free'?', free seating':''}. Extra people show at the door as "Guest of ${esc(I.first||'name')}".</span></div>`;
+  else if(!asks(e))place=`<div class="f" style="font-size:14px;font-weight:600">How many people<div class="stepper" style="margin-top:6px"><button type="button" data-a="invqty" data-v="-1" aria-label="Fewer" ${I.qty<=1?'disabled':''}>−</button><b class="num">${I.qty}</b><button type="button" data-a="invqty" data-v="1" aria-label="More" ${I.qty>=Math.min(20,left)?'disabled':''}>+</button></div><span class="mute" style="font-weight:400;font-size:13px">${left} left in ${esc(X?.name||'')}${X?.kind==='free'?', free seating':''}. Extra people show at the door as "Guest of ${esc(I.first||'name')}".</span></div>`;
+  if(asks(e)){const def=X?.kind==='table'?(rsvpOf(e).plusMax?Math.max(0,(freeT.find(t=>t.id===I.seat)?.seats||1)-1):0):rsvpOf(e).plusMax,n=I.plus??def,top=X?.kind==='table'?Math.max(0,(freeT.find(t=>t.id===I.seat)?.seats||1)-1):20;
+    place+=`<div class="f" style="font-size:14px;font-weight:600">+1s they can bring<div class="stepper" style="margin-top:6px"><button type="button" data-a="invplus" data-v="${n-1}" aria-label="Fewer" ${n<=0?'disabled':''}>−</button><b class="num">${n}</b><button type="button" data-a="invplus" data-v="${n+1}" aria-label="More" ${n>=top?'disabled':''}>+</button></div><span class="mute" style="font-weight:400;font-size:13px">We ask them after they tap Attending. A +1 takes a place when they are added.</span></div>`}
   const blocked=!X||(X.kind==='table'&&!freeT.length)||(X.kind==='seat'&&!I.seat)||((X.kind==='count'||X.kind==='free')&&!left);
   return ['Invite someone',`<form id="invform" class="stack" style="margin-top:0">${head}<p class="mute" style="margin:0;font-size:14px">${esc(e.name)} · ${esc(e.night)}. The ticket is free and no fees are charged.</p>
    ${zoneSel}${place}
@@ -912,7 +914,7 @@ function inviteSheet(){const I=S.inv,e=I&&EVL(I.ev);if(!e)return ['Invite someon
    ${I.via!=='whatsapp'?`<label class="f">Email<input data-inv="email" type="email" value="${esc(I.email)}" required autocomplete="off" placeholder="name@example.com"></label>`:''}
    ${invMsg(I,e,'inv')}
    <button class="btn" type="submit" ${I.busy||blocked?'disabled':''}>${I.busy?'Sending…':'Send invitation'}</button>
-   <p class="sent" style="margin:0">The QR shows their zone${X?.kind==='seat'?', row and seat':''} and a map from the entrance.</p></form>`]}
+   <p class="sent" style="margin:0">${asks(e)?'They reply first. The QR goes out after they say yes. ':''}The QR shows their zone${X?.kind==='seat'?', row and seat':''} and a map from the entrance.</p></form>`]}
 /* Orders of an event, with refunds. */
 function ordersBox(e){const L=S.evOrders?.[e.id];if(!L)return '';const q=(S.oq||'').trim().toLowerCase();
   const shown=L.filter(o=>!q||[o.code,o.name,o.phone,o.email].some(x=>(x||'').toLowerCase().includes(q))).slice(0,S.oall?500:8);
@@ -1378,6 +1380,7 @@ invseat:v=>{const e=EVL(S.inv.ev);if(!e)return;const box=document.querySelector(
   if(box&&el&&v!==S.inv.seat&&SM.scaleOf(box)*SM.R<5){const c=el.tagName==='circle'?el:el.querySelector('circle');SM.zoomTo(box,+c.getAttribute('cx'),+c.getAttribute('cy'),Math.max(2.2,7/(SM.scaleOf(box)*SM.R)));return}
   const x=seatOf(e,v);if(x)S.inv.zone=x.b.id;S.inv.seat=v;openSheet({k:'invite'},true)},
 invqty:v=>{S.inv.qty=Math.max(1,Math.min(20,S.inv.qty+ +v));openSheet({k:'invite'},true)},
+invplus:v=>{S.inv.plus=Math.max(0,Math.min(20,+v));openSheet({k:'invite'},true)},
 invvia:v=>{S.inv.via=v;openSheet({k:'invite'},true)},
 invresend:v=>{const [id,oid]=v.split(':');act(()=>POST(vurl(`/events/${id}/invites/${oid}/resend`),{}),'Invitation sent again',{reload:false})},
 orefund:v=>{const [ev,id]=v.split(':');S.refund={ev,id,fees:true,busy:false};openSheet({k:'refund'})},
@@ -1424,6 +1427,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target;if(f.id!=='evdet
 function growthSheet(d){
   if(d.k==='camp')return campSheet();
   if(d.k==='invite')return inviteSheet();
+  if(d.k==='reply')return replySheet();
   if(d.k==='refund')return refundSheet();
   if(d.k==='evdet')return evDetSheet(d.id);
   if(d.k==='newev'){const nights=Array.from({length:21},(_,i)=>addDays(nightYmd(),i));
@@ -1446,7 +1450,7 @@ document.addEventListener('change',e=>{const el=e.target;if(!S)return;
   if(el.dataset.bk==='free'){const x=EL(S.sel);if(x){if(Object.values(x.seatIds||{}).some(id=>V().ev.soldT.includes(id))||x.left!=null&&x.left<SM.blockSeats(x).length&&!x.free){el.checked=!!x.free;toast('This section already has guests. Change it before inviting or selling.');return}x.free=el.checked;render();saveFloor()}}
   if(el.dataset.evh&&el.tagName==='SELECT'){const [i,k]=el.dataset.evh.split(':');S.evp.holders[+i][k]=fv(el)}
   if(el.dataset.wl&&S.evp?.wl)S.evp.wl[el.dataset.wl]=fv(el);
-  if(el.dataset.inv&&S.inv){const k=el.dataset.inv;S.inv[k]=fv(el);if(k==='zone'){S.inv.seat='';S.inv.qty=1;openSheet({k:'invite'},true)}}
+  if(el.dataset.inv&&S.inv){const k=el.dataset.inv;S.inv[k]=fv(el);if(k==='zone'||(k==='seat'&&S.inv.plus!=null)){if(k==='zone')S.inv.seat='';S.inv.qty=1;delete S.inv.plus;openSheet({k:'invite'},true)}}
   if(el.dataset.acc&&ACCT.user)ACCT.user[el.dataset.acc]=el.value;
   if(el.dataset.pro){const off=Math.max(1,Math.min(100,Math.round(+el.value||1)));act(()=>PATCH(vurl(`/promos/${el.dataset.pro}`),{percentOff:off}),`Now ${off>=100?'a free ticket':off+'% off'}`)}
   if(el.dataset.tzp){const [id,z]=el.dataset.tzp.split(':'),ev=EVL(id);tz(ev,z).price=Math.max(0,+el.value||0);saveEvMap(ev)}
@@ -1462,7 +1466,7 @@ document.addEventListener('submit',async e=>{const f=e.target;if(!S)return;
     if(I.via!=='email'&&!telOk(I.phone)){toast('Add a valid WhatsApp number');return}
     const ch=I.via==='both'?['whatsapp','email']:[I.via],X=invPlaces(ev).find(x=>x.id===I.zone),Z=X&&(X.kind==='table'||X.kind==='seat');
     I.busy=true;openSheet({k:'invite'},true);
-    const r=await act(()=>POST(vurl(`/events/${ev.id}/invites`),{zoneId:I.zone,...(Z?{seatId:I.seat}:{qty:I.qty}),firstName:I.first.trim(),lastName:I.last.trim(),
+    const r=await act(()=>POST(vurl(`/events/${ev.id}/invites`),{zoneId:I.zone,...(Z?{seatId:I.seat}:asks(ev)?{}:{qty:I.qty}),...(asks(ev)&&I.plus!=null?{plusMax:I.plus}:{}),firstName:I.first.trim(),lastName:I.last.trim(),
       ...(I.via!=='email'?{phone:I.phone}:{}),...(I.via!=='whatsapp'?{email:I.email.trim()}:{}),channels:ch,...(I.note.trim()?{note:I.note.trim()}:{}),...(invMedia(I,ev)?{media:invMedia(I,ev)}:{})}),
       r=>`Invitation sent to ${I.first.trim()}${r.tickets>1?` for ${r.tickets} people`:''}${r.place?' · '+r.place:''}`);
     I.busy=false;if(r){closeSheet();S.inv=null;loadSales(ev.id)}else openSheet({k:'invite'},true);return}
@@ -1490,6 +1494,7 @@ let GUEST=null;
 function passScreen(p){if(p.transferred)return movedScreen(p);if(p.locked)return lockedScreen(p);const night=p.type==='ticket'?new Date(p.startsAt).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:TZ}):dparts(p.date).slice(0,3).join(' ');
   const qr=location.origin+(p.type==='ticket'?'/t/':'/p/')+p.qr;
   return `<div class="gbody">${walletFirst(p)}<div class="wpass" style="--pc:#2e3192"><div class="pass-h"><b>${esc(p.venue)}</b><span>${esc(p.type==='ticket'?p.ticketType:'Table booking')}</span></div><div class="pt"><small>${p.type==='ticket'?'Event':'Booking'}</small><b>${esc(p.type==='ticket'?p.event:p.venue)}</b></div><div class="pr"><div><small>Date</small>${esc(night)}</div><div><small>${p.type==='ticket'?'Doors':p.sitting?esc(p.sitting):'Time'}</small>${esc(p.type==='ticket'?t12((()=>{const [h,m]=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(p.startsAt)).split(':').map(Number);return h*60+m})()):t12(hm2min(p.time.split(' ')[0])))}</div></div><div class="pr"><div><small>Guest</small>${esc(p.name)}</div><div><small>Status</small>${p.used?'Checked in':'Valid'}</div></div>${placeBoxes(p)}${passEntry(p,qr)}</div>
+  ${p.card?`<a class="tkcard" href="${esc(p.card)}" download="ticket.jpg"><img src="${esc(p.card)}" alt="Your ticket as a picture"><span>Save this picture</span></a>`:''}
   ${p.googleWalletUrl||p.appleWallet?.configured?`<div class="wallets">${p.appleWallet?.configured?`<a class="wbtn" href="${esc(p.appleWallet.url)}"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="5" width="18" height="14" rx="3" fill="#fff"/><rect x="3" y="8" width="18" height="3" fill="#ff5f57"/><rect x="3" y="11" width="18" height="3" fill="#febc2e"/><rect x="3" y="14" width="18" height="3" fill="#28c840"/></svg><span><small>Add to</small>Apple Wallet</span></a>`:''}${p.googleWalletUrl?`<a class="wbtn" href="${esc(p.googleWalletUrl)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="5" width="18" height="14" rx="3" fill="#4285f4"/><rect x="3" y="9" width="18" height="3" fill="#34a853"/><rect x="3" y="12" width="18" height="3" fill="#fbbc04"/><rect x="3" y="15" width="18" height="4" rx="1" fill="#ea4335"/></svg><span><small>Add to</small>Google Wallet</span></a>`:''}</div>`:''}
   ${findSeat(p)}
   ${txBlock(p)}
