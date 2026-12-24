@@ -35,14 +35,21 @@ admin:'<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 1
 const ic=(k,cls='')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
 /* ---------- furniture drawing ---------- */
-const TK=['round','square','long','sofa','couch'];
-const KLABEL={round:'Round table',square:'Square table',long:'Long table',sofa:'U-shaped sofa',couch:'Sofa and armchairs',bar:'Bar',dj:'DJ booth',stage:'Stage',entrance:'Entrance',zone:'Area'};
+const TK=['round','square','long','sofa','couch','majlis','cabaret'];
+const KLABEL={round:'Round table',square:'Square table',long:'Long table',sofa:'U-shaped sofa',couch:'Sofa and armchairs',majlis:'Majlis floor seating',cabaret:'Show table',bar:'Bar',dj:'DJ booth',stage:'Stage',entrance:'Entrance',zone:'Area'};
 const chair=(x,y,a,on)=>`<rect class="ch${on?' on':''}" x="-9" y="-6.5" width="18" height="13" rx="4.5" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(1)})"/>`;
 /* occ: how many chairs are taken (filled in), for seated tables. */
 function furn(el,fill,tint,occ=0){
   const n=el.seats;let o='',top='',bw,bh;
   const topAttr=`class="tt" fill="${fill}" stroke="${tint?'none':'var(--chairline)'}" stroke-width="1.5"`;
   if(el.kind==='round'){const R=20+n*3;for(let i=0;i<n;i++){const a=(i/n)*Math.PI*2-Math.PI/2;o+=chair(Math.cos(a)*(R+12),Math.sin(a)*(R+12),a*180/Math.PI+90,i<occ)}top=`<circle r="${R}" ${topAttr}/>`;bw=bh=2*(R+19)}
+  // Chairs only on the far side, so nobody sits with their back to the stage (the top).
+  else if(el.kind==='cabaret'){const R=20+(n+2)*3,arc=Math.PI*1.25;for(let i=0;i<n;i++){const a=Math.PI/2-arc/2+(n>1?i/(n-1):.5)*arc;o+=chair(Math.cos(a)*(R+12),Math.sin(a)*(R+12),a*180/Math.PI+90,i<occ)}top=`<circle r="${R}" ${topAttr}/>`;bw=bh=2*(R+19)}
+  // A low table between two long floor mattresses.
+  else if(el.kind==='majlis'){const per=Math.max(2,Math.ceil(n/2)),w=per*36+8,th=40,m=26,y=th/2+7;
+    [-1,1].forEach(sd=>{const sh=`<rect x="${-w/2}" y="${sd<0?-y-m:y}" width="${w}" height="${m}" rx="7"`;o+=`${sh} class="sofa"/>`+(tint?`${sh} fill="${fill}" opacity=".45"/>`:'');
+      for(let i=1;i<per;i++){const x=-w/2+w*i/per;o+=`<path class="seam" d="M${x} ${sd*(y+4)}V${sd*(y+m-4)}"/>`}o+=`<path class="seam" d="M${-w/2+6} ${sd*(y+m-7)}H${w/2-6}"/>`});
+    top=`<rect x="${-w/2+12}" y="${-th/2}" width="${w-24}" height="${th}" rx="12" ${topAttr}/>`;bw=w+6;bh=2*(y+m)+6}
   else if(el.kind==='square'){const s=n<=2?50:62,d=s/2+11;const pos=n<=2?[[0,-d,0],[0,d,180]]:[[0,-d,0],[d,0,90],[0,d,180],[-d,0,270]];pos.slice(0,n).forEach(([x,y,a],i)=>o+=chair(x,y,a,i<occ));top=`<rect x="${-s/2}" y="${-s/2}" width="${s}" height="${s}" rx="8" ${topAttr}/>`;bw=bh=s+36}
   else if(el.kind==='long'){const per=Math.ceil(n/2),w=per*36+16,h=54;for(let i=0;i<n;i++){const side=i<per?-1:1,k=i<per?i:i-per;o+=chair(-w/2+26+k*36,side*(h/2+11),side<0?0:180,(side<0?k*2:k*2+1)<occ)}top=`<rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="8" ${topAttr}/>`;bw=w+8;bh=h+38}
   else if(el.kind==='sofa'){const tw=76+Math.max(0,n-6)*14,th=44,g=9,t=24,W=tw+2*(g+t),y0=-th/2-g-t,y1=th/2+8;
@@ -60,8 +67,9 @@ function furn(el,fill,tint,occ=0){
   return {svg:o+top,bw,bh,cy:el.kind==='sofa'?-11.5:el.kind==='couch'?-18:0};
 }
 const isT=el=>TK.includes(el.kind);
-const ebox=el=>{if(!isT(el))return {x:el.x,y:el.y,w:el.w,h:el.h};const f=furn(el,'',0),r=el.rot%180!==0,w=r?f.bh:f.bw,h=r?f.bw:f.bh;
-  let ox=0,oy=f.cy;const a=el.rot*Math.PI/180,dx=-oy*Math.sin(a),dy=oy*Math.cos(a);ox=dx;oy=dy;return {x:el.x+ox-w/2,y:el.y+oy-h/2,w,h}};
+/* The box around a table with its chairs, at any angle. */
+const ebox=el=>{if(!isT(el))return {x:el.x,y:el.y,w:el.w,h:el.h};const f=furn(el,'',0),a=(el.rot||0)*Math.PI/180,c=Math.abs(Math.cos(a)),n=Math.abs(Math.sin(a)),w=f.bw*c+f.bh*n,h=f.bw*n+f.bh*c;
+  return {x:el.x-f.cy*Math.sin(a)-w/2,y:el.y+f.cy*Math.cos(a)-h/2,w,h}};
 
 /* ---------- venue data (from the XTRA API) ---------- */
 const mk=(kind,name,x,y,seats,rot=0)=>({id:'e'+(++mk.n),kind,name,x,y,seats,rot});mk.n=0;
@@ -125,21 +133,21 @@ const SRC={online:'Booking page',staff:'Staff'};
 const NOTIFY_IN={both:'both',whatsapp:'wa',email:'email'},NOTIFY_OUT={both:'both',wa:'whatsapp',email:'email'};
 const TIERCOL=['var(--sky)','#d7dde3','var(--yellow)','var(--teal)','#c9b6ff'];
 const STATUS_IN={in_review:'request',accepted:'accepted',confirmed:'confirmed',arrived:'arrived',completed:'done',declined:'declined',cancelled:'cancelled',no_show:'noshow'};
-const SHAPES=['round','square','long','sofa','couch'];
+const SHAPES=TK;
 
 function floorToLayout(items){
   const layout=[],areas=[];
   items.forEach(i=>{
-    if(i.kind==='zone'){layout.push({id:i.id,kind:'zone',area:i.id,x:i.x,y:i.y,w:i.w,h:i.h,rot:0});areas.push({id:i.id,name:i.label||'Area',min:P2E(i.minSpend),dep:P2E(i.deposit)})}
+    if(i.kind==='zone'){layout.push({id:i.id,kind:'zone',area:i.id,x:i.x,y:i.y,w:i.w,h:i.h,rot:0});areas.push({id:i.id,name:i.label||'Area',min:P2E(i.minSpend),dep:P2E(i.deposit),color:i.color||null})}
     else if(i.kind==='table'||i.kind==='sofa')layout.push({id:i.id,kind:SHAPES.includes(i.shape)?i.shape:(i.kind==='sofa'?'sofa':'round'),name:i.label,x:i.x,y:i.y,seats:i.seats||2,rot:i.rotation||0});
-    else if(i.kind!=='chair')layout.push({id:i.id,kind:i.kind,name:i.label||KLABEL[i.kind]||'',x:i.x,y:i.y,w:i.w,h:i.h,rot:i.rotation||0});
+    else if(i.kind!=='chair')layout.push({id:i.id,kind:FIX[i.shape]?i.shape:i.kind,name:i.label||KLABEL[i.kind]||'',x:i.x,y:i.y,w:i.w,h:i.h,rot:i.rotation||0});
   });
   return {layout,areas}}
 function layoutToFloor(layout,areas){
   return layout.map((e,i)=>{const id=/^e\d+$/.test(e.id)?undefined:e.id,ref=e.id;
-    if(e.kind==='zone'){const a=areas.find(a=>a.id===e.area)||{};return {id,ref,kind:'zone',label:a.name||'Area',x:e.x,y:e.y,w:Math.max(1,e.w),h:Math.max(1,e.h),minSpend:E2P(a.min),deposit:E2P(a.dep),sort:i}}
+    if(e.kind==='zone'){const a=areas.find(a=>a.id===e.area)||{};return {id,ref,kind:'zone',label:a.name||'Area',x:e.x,y:e.y,w:Math.max(1,e.w),h:Math.max(1,e.h),minSpend:E2P(a.min),deposit:E2P(a.dep),color:a.color||undefined,sort:i}}
     if(isT(e))return {id,ref,kind:e.kind==='sofa'||e.kind==='couch'?'sofa':'table',shape:e.kind,label:e.name||'T',x:e.x,y:e.y,w:1,h:1,rotation:e.rot||0,seats:e.seats,zoneRef:areaOf2(e,layout,areas),sort:i};
-    return {id,ref,kind:e.kind,label:e.name||'',x:e.x,y:e.y,w:Math.max(1,e.w),h:Math.max(1,e.h),rotation:e.rot||0,sort:i}})}
+    return {id,ref,kind:FIX[e.kind]?.as||e.kind,shape:FIX[e.kind]?.as?e.kind:undefined,label:e.name||'',x:e.x,y:e.y,w:Math.max(1,e.w),h:Math.max(1,e.h),rotation:e.rot||0,sort:i}})}
 const STARTER=()=>[zn('main',30,120,740,480),fx('bar','Bar',30,20,500,72),fx('dj','DJ',560,20,210,72),fx('entrance','Entrance',30,606,140,10),...[0,1,2,3,4,5].map(i=>mk('round','M'+(i+1),130+(i%3)*220,i<3?250:460,4))];
 
 function cfgFrom(v){const s=v.settings||{};return {
@@ -222,6 +230,7 @@ function campFrom(c){const k=c.segment?.key||'all';const when=c.sentAt||c.schedu
 
 /** Loads (or reloads) everything the staff screens need for the current venue. */
 async function loadVenue(vi,keepUI){
+  await FP.flush();
   const v0=ME.venues[vi],id=v0.id,u=p=>`/venues/${id}${p}`,today=nightYmd();
   DAYS=[0,1,2,3].map(i=>dparts(addDays(today,i)));DATE=new Date(today+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
   const role=ME.user.isSuperAdmin?'owner':v0.role,P=v0.perms||[],F=v0.features||[],can=(...k)=>k.some(x=>P.includes(x));
@@ -345,47 +354,9 @@ function tableTag(st,b){if(!b)return null;
 function tableHit(t){const q=(S.fq||'').trim().toLowerCase(),f=S.fst||'';if(!q&&!f)return true;const st=tstate(t),b=atTable(t.id);
   if(f&&st!==f)return false;if(!q)return true;
   return t.name.toLowerCase()===q||!!b&&[G(b.gid)?.name,G(b.gid)?.phone,b.code].join(' ').toLowerCase().replace(/\s/g,'').includes(q.replace(/\s/g,''))}
-const MAPDEFS=`<defs><pattern id="mhatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V9" stroke="var(--fixline)" stroke-width="2.4"/></pattern><pattern id="mdots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="var(--grid)"/></pattern><filter id="tsh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0c1033" flood-opacity=".14"/></filter></defs>`;
-function drawLayout({portrait=false,edit=false}={}){
-  const W0=1000,H0=620;
-  const P=(x,y)=>portrait?[H0-y,x]:[x,y];
-  const PR=r=>portrait?{x:H0-(r.y+r.h),y:r.x,w:r.h,h:r.w}:r;
-  const L=V().layout;let o=MAPDEFS;
-  if(edit)o+=`<defs><pattern id="gd" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.2" fill="var(--grid)"/></pattern></defs><rect width="${W0}" height="${H0+20}" fill="url(#gd)"/>`;
-  else o+=`<rect x="-200" y="-200" width="${W0+400}" height="${H0+600}" fill="url(#mdots)"/>`;
-  if(edit&&V().ev){const ev=V().ev;o+=SM.draw(ev,{mode:'edit',zoneOf:t=>evArea(ev,t)}).svg;return o+selBox()}
-  const TT=L.filter(isT),filt=!edit&&(S.fq||S.fst);
-  L.filter(e=>e.kind==='zone').forEach(z=>{const r=PR(z),A=AR(z.area),fs=portrait?20:15;
-    const inZ=edit?[]:TT.filter(t=>areaOf(t)===z.area),busy=inZ.filter(t=>tstate(t)!=='free').length;
-    const sub=edit?(A.min!=null&&!portrait?'min '+A.min.toLocaleString('en-US'):'')+(A.price!=null&&!portrait?' · '+egp(A.price)+' a seat':''):(inZ.length?`${busy} of ${inZ.length} taken`:'')+(A.min&&!portrait?` · min ${A.min.toLocaleString('en-US')}`:'');
-    o+=`<g class="el zn" data-id="${z.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="16" fill="var(--zone)" stroke="var(--zoneline)" stroke-width="1.2"/>${portrait&&r.w<200?'':`<text x="${r.x+16}" y="${r.y+26}" font-size="${fs}" font-weight="800" fill="var(--ink)" letter-spacing=".08em">${esc(A.name.toUpperCase())}<tspan dx="8" font-weight="600" letter-spacing="0" fill="var(--mute)">${esc(sub)}</tspan></text>`}</g>`});
-  L.filter(e=>!isT(e)&&e.kind!=='zone').forEach(f=>{const r=PR(f);
-    if(f.kind==='standing'){const t=V().ev?.types[f.type];o+=`<g class="el" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="14" fill="${ZCOL[f.type%3]}" stroke="var(--chairline)" stroke-width="1.5"/><text x="${r.x+r.w/2}" y="${r.y+r.h/2-2}" text-anchor="middle" font-size="18" font-weight="800" fill="#12153f">${esc(t?t.name:'Standing')}</text><text x="${r.x+r.w/2}" y="${r.y+r.h/2+20}" text-anchor="middle" font-size="13" font-weight="600" fill="#5b6280">Standing${t?' · '+egp(t.price):''}</text></g>`;return}
-    if(f.kind==='entrance'){const vert=r.h>r.w,mx=r.x+r.w/2,my=r.y+r.h/2;
-      o+=`<g class="el" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${Math.min(r.w,r.h)/2}" fill="var(--teal)"/>${vert?`<text x="${mx}" y="${my+r.w/2+18}" text-anchor="middle" font-size="16" font-weight="800" letter-spacing=".12em" fill="var(--ink)" transform="rotate(-90 ${mx} ${my})">${esc(f.name.toUpperCase())}</text>`:`<path d="M${mx-5} ${r.y-20}l5 6 5-6" fill="none" stroke="var(--teal)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="${mx}" y="${r.y-28}" text-anchor="middle" font-size="12" font-weight="800" letter-spacing=".12em" fill="var(--ink)">${esc(f.name.toUpperCase())}</text>`}</g>`;return}
-    const big=Math.min(r.w,r.h)>=50,fsz=portrait?20:big?15:13;
-    o+=`<g class="el fx" data-id="${f.id}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="var(--fix)"/><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="url(#mhatch)" stroke="var(--fixline)" stroke-width="1.5"/><rect x="${r.x+r.w/2-(f.name.length*fsz*.42+18)}" y="${r.y+r.h/2-fsz*.95}" width="${f.name.length*fsz*.84+36}" height="${fsz*1.9}" rx="${fsz*.95}" fill="var(--fix)"/><text x="${r.x+r.w/2}" y="${r.y+r.h/2+fsz*.36}" text-anchor="middle" font-size="${fsz}" font-weight="800" letter-spacing=".14em" fill="var(--ink)">${esc(f.name.toUpperCase())}</text></g>`});
-  const selT=!edit&&S.sheet&&(S.sheet.k==='table'?S.sheet.id:S.sheet.k==='booking'||S.sheet.k==='bill'?B(S.sheet.id)?.table:null);
-  TT.forEach(t=>{const st=edit?'free':tstate(t),b=edit?null:atTable(t.id),[cx,cy]=P(t.x,t.y),rot=(t.rot+(portrait?90:0))%360;
-    const occ=['seated','bill','arrived'].includes(st)&&b?Math.min(t.seats,st==='arrived'?b.arrivedN||b.party:Math.max(b.arrivedN,b.party)):0;
-    const EZ=edit&&V().ev?tz(V().ev,areaOf(t)):null,f=furn(t,EZ?EZ.color:SFILL[st],!!EZ||st!=='free',occ);
-    const tc=EZ?EZ.ink:st==='free'?'var(--ink)':st==='bill'?'var(--billink)':st==='seated'?'var(--seatink)':'var(--chipink)';
-    const nm=edit?t.seats+' seats':b?first(b):t.seats+' seats';
-    const fs1=portrait?21:18,fs2=portrait?14:12.5;
-    const half=(rot%180?f.bw:f.bh)/2,off=f.cy*(rot===0?1:rot===180?-1:0),tag=edit?null:tableTag(st,b),dim=filt&&!tableHit(t);
-    let extra='';
-    if(tag){const ts=portrait?14:13,w=tag.t.length*ts*.6+18,h=ts+10,ty=cy+off+half+1;
-      const fill={late:'var(--red)',bill:'var(--yellow)',door:'var(--green)'}[tag.c]||'var(--bg)',ink={late:'#fff',bill:'var(--chipink)',door:'var(--chipink)'}[tag.c]||'var(--ink)',plain=fill==='var(--bg)';
-      extra+=`<g class="ttag"><rect x="${cx-w/2}" y="${ty}" width="${w}" height="${h}" rx="${h/2}" fill="${fill}" ${plain?'stroke="var(--line)"':''}/><text x="${cx}" y="${ty+h/2+ts*.36}" text-anchor="middle" font-size="${ts}" font-weight="700" fill="${ink}" class="num">${esc(tag.t)}</text></g>`}
-    if(b&&(isVip(b)||b.note)){const hw=(rot%180?f.bh:f.bw)/2,bx=cx+(t.kind==='round'?(hw-19)*.72:Math.min(hw-14,40)),by=cy+off-(t.kind==='round'?(hw-19)*.72:Math.min(half-14,22)),br=portrait?11:9;
-      extra+=isVip(b)?`<g><circle cx="${bx}" cy="${by}" r="${br}" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/><path transform="translate(${bx} ${by}) scale(${br/9})" d="M0-5.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4L0 2.6-3 4.2l.6-3.4-2.5-2.4 3.4-.5z" fill="var(--yellow)"/></g>`
-        :`<g><circle cx="${bx}" cy="${by}" r="${br-2}" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.6"/><path d="M${bx-3} ${by-1.5}h6M${bx-3} ${by+1.5}h4" stroke="var(--ink)" stroke-width="1.4" stroke-linecap="round"/></g>`}
-    o+=`<g class="${edit?'el':'tb'}${selT===t.id?' sel':''}${dim?' dim':''}" data-id="${t.id}" ${edit?'':`tabindex="0" role="button" aria-label="Table ${esc(t.name)}, ${STL[st]}${b?', '+esc(G(b.gid).name):''}" data-a="table" data-v="${t.id}"`}><g transform="translate(${cx} ${cy}) rotate(${rot})" filter="url(#tsh)">${f.svg}</g><text x="${cx}" y="${cy-1}" text-anchor="middle" font-size="${fs1}" font-weight="800" fill="${tc}" style="font-stretch:112%">${esc(t.name)}</text><text x="${cx}" y="${cy+(portrait?17:13)}" text-anchor="middle" font-size="${fs2}" font-weight="600" fill="${tc}" opacity=".8">${esc(nm.length>9?nm.slice(0,8)+'…':nm)}</text>${extra}</g>`});
-  if(edit)o+=selBox();
-  return o;
-}
+/* The venue's floor map is drawn in floorplan.js; an event's own map in seatmap.js. */
+function drawLayout(){const ev=V().ev;return `<defs><pattern id="gd" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.2" fill="var(--grid)"/></pattern></defs><rect width="1000" height="640" fill="url(#gd)"/>`+SM.draw(ev,{mode:'edit',zoneOf:t=>evArea(ev,t)}).svg+selBox()}
 function selBox(){const e=S.sel&&EL(S.sel);if(!e)return '';const r=SM.elBox(e);return `<rect class="selbox" x="${r.x-4}" y="${r.y-4}" width="${r.w+8}" height="${r.h+8}" rx="10" pointer-events="none"/>`+(!isT(e)&&e.kind!=='block'?`<circle class="handle" data-h="${e.id}" cx="${e.x+e.w}" cy="${e.y+e.h}" r="9"/>`:'')}
-function mapSVG(portrait){return `<svg viewBox="${portrait?'0 0 620 1000':'20 10 970 620'}" role="img" aria-label="Seat map">${drawLayout({portrait})}</svg>`}
 
 /* ---------- floor ---------- */
 const FST=[['free','Free'],['held','Unpaid'],['booked','Booked'],['arrived','At the door'],['seated','Seated'],['bill','Bill asked']];
@@ -406,12 +377,13 @@ function vFloor(){
   <div class="floorwrap"><div class="mapcard"><div class="ftools"><label class="fsearch">${ic('search')}<input id="fq" type="search" placeholder="Find a guest or table" value="${esc(S.fq||'')}" autocomplete="off" aria-label="Find a guest or table"></label><div class="fchips" role="group" aria-label="Show tables">${chip('','All',T.length,false)}${FST.map(([k,l])=>chip(k,l,counts[k]||0,true)).join('')}</div></div><div class="map" id="map"></div></div>
   <div class="side bigbox">${sec('Running late',late,b=>`<span class="pill p-late">${minTxt(lateBy(b))}</span>`)}${sec('Needs a table',noTable.filter(b=>!late.includes(b)),()=>`<span class="pill p-free">Pick</span>`)}${sec('Next up',next,b=>pillFor(b.status),'Nobody else expected tonight.')}</div></div>`;
 }
-function drawMap(){const m=$('#map');if(m)m.innerHTML=mapSVG(m.clientWidth<560);const c=$('#canvas');if(c)c.innerHTML=drawLayout({edit:true})}
+function drawMap(){const m=$('#map');if(m)m.innerHTML=FP.live(m.clientWidth<560);const c=$('#canvas');if(c)c.innerHTML=drawLayout()}
 
 /* ---------- editor ---------- */
 const PAL=[['round',4],['round',8],['square',4],['square',2],['long',8],['sofa',8],['couch',5]];
 function palIcon(kind,seats){const f=furn({kind,seats,rot:0},'var(--top)',0);const s=Math.max(f.bw,f.bh)/2+4;return `<svg viewBox="${-s} ${-s+f.cy} ${2*s} ${2*s}">${f.svg}</svg>`}
 function vEditor(){
+  if(!V().ev)return FP.view();
   const e=S.sel&&EL(S.sel);
   let insp='<p class="hint">Tap anything on the map to edit it. Drag to move. Arrow keys nudge the selected item.</p>';
   if(e){
@@ -426,7 +398,6 @@ function vEditor(){
       <p class="hint" style="margin:0">${e.rows} rows · ${n} seats${sold?` · ${sold} taken`:''}. Drag to move. ${e.free?'Tickets say the section, not a seat.':'Every seat gets its own QR ticket.'}</p><div class="two"><button class="btn ghost sm" data-a="edup">Duplicate</button><button class="btn warn sm" data-a="edel">Delete</button></div></div>`}
     else if(e.kind==='standing'){const t=V().ev.types[e.type]||{};insp=`<h3>Standing zone</h3><div class="stack"><label class="f">Ticket name<input data-tt="${e.type}:name" value="${esc(t.name)}" autocomplete="off"></label><div class="two"><label class="f">Price<input type="number" step="50" min="0" data-tt="${e.type}:price" value="${t.price}" inputmode="numeric"></label><label class="f">Tickets<input type="number" min="${t.sold||0}" data-tt="${e.type}:qty" value="${t.qty}" inputmode="numeric"></label></div><p class="hint" style="margin:0">Guests tap this zone to add that ticket. Drag the corner dot to resize.</p><button class="btn warn sm" data-a="edel">Delete</button></div>`}
     else if(e.kind==='zone'&&V().ev)insp=`<h3>Table zone</h3><div class="stack"><label class="f">Zone name<input id="eaname" value="${esc(AR(e.area).name)}" autocomplete="off"></label><label class="f">Price per seat<input type="number" step="100" value="${AR(e.area).price}" data-tzp="${V().ev.id}:${e.area}" inputmode="numeric"></label><p class="hint" style="margin:0">Tables inside sell at this price for every seat. Drag the corner dot to resize.</p><button class="btn warn sm" data-a="edel">Delete zone</button></div>`;
-    else if(e.kind==='zone')insp=`<h3>Area</h3><div class="stack"><label class="f">Area name<input id="eaname" value="${esc(AR(e.area).name)}" autocomplete="off"></label><div class="two"><label class="f">Min spend<input type="number" inputmode="numeric" step="500" min="0" data-area="${e.area}" data-k="min" value="${AR(e.area).min}"></label><label class="f">Deposit<input type="number" inputmode="numeric" step="500" min="0" data-area="${e.area}" data-k="dep" value="${AR(e.area).dep}"></label></div><p class="hint" style="margin:0">Drag the corner dot to resize. Tables inside take this area's minimum spend and deposit.</p><button class="btn warn sm" data-a="edel">Delete area</button></div>`;
     else insp=`<h3>${KLABEL[e.kind]}</h3><div class="stack"><label class="f">Label<input id="ename" value="${esc(e.name)}" maxlength="16" autocomplete="off"></label>${e.kind!=='entrance'?'<p class="hint" style="margin:0">Drag the corner dot to resize.</p>':''}<button class="btn warn sm" data-a="edel">Delete</button></div>`;
   }
   const EV=V().ev;
@@ -448,17 +419,11 @@ document.addEventListener('pointerdown',e=>{const svg=e.target.closest('#canvas'
 document.addEventListener('pointermove',e=>{if(!drag)return;const svg=$('#canvas');if(!svg)return;const p=svgPt(svg,e),el=EL(drag.id);
   if(drag.mode==='move'){el.x=Math.max(0,Math.min(1000,snap(p.x-drag.dx)));el.y=Math.max(0,Math.min(630,snap(p.y-drag.dy)));drag.moved=true}
   else{el.w=Math.max(el.kind==='entrance'?40:60,snap(drag.w+p.x-drag.sx));if(el.kind!=='entrance')el.h=Math.max(50,snap(drag.h+p.y-drag.sy))}
-  svg.innerHTML=drawLayout({edit:true})});
+  svg.innerHTML=drawLayout()});
 document.addEventListener('pointerup',()=>{if(drag){const m=drag.moved||drag.mode==='size';drag=null;render();if(m)saveFloor()}});
-/* Floor map edits save on their own, a moment after the last change. */
+/* Event map edits save on their own, a moment after the last change. */
 function saveFloor(){const st=$('#savest');if(st)st.textContent='saving…';
-  if(V().ev){const e=V().ev;later('evmap',async()=>{if(drag)return saveFloor();await PUT(vurl(`/events/${e.id}/map`),{zones:eventToZones(e)});await refresh();const s2=$('#savest');if(s2)s2.textContent='saved'},900);return}
-  later('floor',async()=>{if(drag)return saveFloor();const VD=VDATA[S.vi],old=VD.layout.map(x=>x.id),idx=old.indexOf(S.sel);
-    const items=await PUT(vurl('/floor'),{items:layoutToFloor(VD.layout,VD.areas)});const {layout,areas}=floorToLayout(items);
-    if(drag)return saveFloor();
-    // Bookings and selection follow the new ids.
-    VD.layout=layout;if(areas.length)VD.areas=areas;if(idx>=0)S.sel=layout[idx]?.id||null;
-    const s2=$('#savest');if(s2)s2.textContent='saved';drawMap()},700)}
+  if(V().ev){const e=V().ev;later('evmap',async()=>{if(drag)return saveFloor();await PUT(vurl(`/events/${e.id}/map`),{zones:eventToZones(e)});await refresh();const s2=$('#savest');if(s2)s2.textContent='saved'},900)}}
 
 /* ---------- bookings ---------- */
 function bRow(b){const g=G(b.gid);
@@ -537,8 +502,8 @@ function msgsBlock(b){const ms=b.msgs.flatMap(m=>m.ch?[m]:channels().map(ch=>({.
 let PUB=null;
 const pubGet=u=>api('GET','/public'+u,undefined,null),pubPost=(u,b={})=>api('POST','/public'+u,b,null);
 async function loadPub(slug){const info=await pubGet(`/venues/${slug}`);
-  const layout=(info.layout||[]).map(i=>i.kind==='zone'?{id:i.id,kind:'zone',area:i.id,x:i.x,y:i.y,w:i.w,h:i.h,rot:0}:(i.kind==='table'||i.kind==='sofa')?{id:i.id,kind:SHAPES.includes(i.shape)?i.shape:'round',name:i.label,x:i.x,y:i.y,seats:i.seats,rot:i.rotation||0,zone:i.zoneId}:{id:i.id,kind:i.kind,name:i.label,x:i.x,y:i.y,w:i.w,h:i.h,rot:i.rotation||0});
-  PUB={slug,info,layout,areas:info.areas.map(a=>({id:a.id,name:a.name,min:P2E(a.minSpend),dep:P2E(a.deposit)})),days:{}};
+  const layout=(info.layout||[]).map(i=>i.kind==='zone'?{id:i.id,kind:'zone',area:i.id,x:i.x,y:i.y,w:i.w,h:i.h,rot:0}:(i.kind==='table'||i.kind==='sofa')?{id:i.id,kind:SHAPES.includes(i.shape)?i.shape:'round',name:i.label,x:i.x,y:i.y,seats:i.seats,rot:i.rotation||0,zone:i.zoneId}:{id:i.id,kind:FIX[i.shape]?i.shape:i.kind,name:i.label,x:i.x,y:i.y,w:i.w,h:i.h,rot:i.rotation||0});
+  PUB={slug,info,layout,room:info.room,areas:info.areas.map(a=>({id:a.id,name:a.name,min:P2E(a.minSpend),dep:P2E(a.deposit),color:a.color})),days:{}};
   PDAYS=pubDays();if(S.gp.step==='form'&&!S.gp.day)S.gp.day=urlDay()}
 /** Nights the guest can pick. A venue with a season (Ramadan sittings) can have a gap before it. */
 const pubDays=()=>PUB?.info?.nights?.length?PUB.info.nights.map(dparts):Array.from({length:Math.max(7,PUB?.info?.bookAhead||0)},(_,i)=>dparts(addDays(nightYmd(),i)));
@@ -553,15 +518,7 @@ function ensurePub(){const slug=GUEST?GUEST.slug:VENUES[S.vi].slug;
   if(!PUB||PUB.slug!==slug){if(!ensurePub.busy){ensurePub.busy=loadPub(slug).then(()=>{ensurePub.busy=null;render()}).catch(e=>{ensurePub.busy=null;if(GUEST&&e.status===404){GUEST.err='This venue page does not exist. Check the link with the venue.';render()}else toast(e.message)})}return false}
   const d=PDAYS[S.gp.day][3];if(!PUB.days[d]){PUB.days[d]={loading:true};pubGet(`/venues/${slug}/slots?date=${d}`).then(r=>{PUB.days[d]=r;render()}).catch(e=>toast(e.message));return false}
   return !PUB.days[d].loading}
-/* The page itself, its steps and its buttons live in booking.js; the map stays here. */
-function gpMap(){const gp=S.gp,H0=620,PT=(x,y)=>[H0-y,x],PR=r=>({x:H0-(r.y+r.h),y:r.x,w:r.h,h:r.w}),tk=pubTaken(),L=PUB.layout;
-  let o=`<svg viewBox="0 0 620 1000" role="img" aria-label="Floor map"><defs><pattern id="ghatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V10" stroke="#d5dbe3" stroke-width="2.6"/></pattern><filter id="gsh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0c1033" flood-opacity=".14"/></filter></defs>`;
-  L.filter(x=>x.kind==='zone').forEach(z=>{const r=PR(z);o+=`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="16" fill="#fff" stroke="#e1e6ec" stroke-width="1.5"/>${r.w<200?'':`<text x="${r.x+16}" y="${r.y+30}" font-size="19" font-weight="800" letter-spacing="1.6" fill="#12153f">${esc(pubAR(z.area).name.toUpperCase())}</text>`}`});
-  L.filter(x=>!isT(x)&&x.kind!=='zone').forEach(f=>{const r=PR(f),nm=(f.name||'').toUpperCase(),cx=r.x+r.w/2,cy=r.y+r.h/2,vert=r.h>r.w*1.4;
-    o+=f.kind==='entrance'?`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="${Math.min(r.w,r.h)/2}" fill="var(--vc)"/><text x="${cx}" y="${vert?cy+r.w/2+22:r.y-12}" text-anchor="middle" font-size="16" font-weight="800" letter-spacing="2" fill="#12153f" ${vert?`transform="rotate(-90 ${cx} ${cy})"`:''}>${esc(nm)}</text>`:`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="#eef1f5"/><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" fill="url(#ghatch)" stroke="#d5dbe3" stroke-width="1.5"/><g ${vert?`transform="rotate(-90 ${cx} ${cy})"`:''}><rect x="${cx-nm.length*8-16}" y="${cy-18}" width="${nm.length*16+32}" height="36" rx="18" fill="#eef1f5"/><text x="${cx}" y="${cy+7}" text-anchor="middle" font-size="19" font-weight="800" letter-spacing="2.4" fill="#12153f">${esc(nm)}</text></g>`});
-  L.filter(isT).forEach(t=>{const [cx,cy]=PT(t.x,t.y),taken=tk.has(t.id),sel=gp.table===t.id,fill=taken?'#d7dde3':sel?'#ffff6f':'#bfeaff',f=furn(t,fill,true);
-    o+=`<g ${taken?'':`data-a="gptable" data-v="${t.id}" style="cursor:pointer"`} role="button" aria-label="Table ${esc(t.name)}, ${t.seats} seats${taken?', taken':''}"><g transform="translate(${cx} ${cy}) rotate(${(t.rot+90)%360})" ${taken?'':'filter="url(#gsh)"'}>${f.svg}</g><text x="${cx}" y="${cy+1}" text-anchor="middle" font-size="21" font-weight="800" fill="${taken?'#8a90aa':'#12153f'}">${sel?'✓ ':''}${esc(t.name)}</text><text x="${cx}" y="${cy+19}" text-anchor="middle" font-size="14" font-weight="600" fill="${taken?'#8a90aa':'#5b6280'}">${taken?'Taken':t.seats+' seats'}</text></g>`});
-  return o+'</svg>'}
+/* The page itself, its steps and its buttons live in booking.js, the map in floorplan.js. */
 const dayStrP=d=>PDAYS[d]?`${PDAYS[d][0]} ${PDAYS[d][1]} ${PDAYS[d][2]}`:'';
 function vPage(){
   const VV=VENUES[S.vi],gp=S.gp,c=CFG(),phone=guestPhone();
@@ -643,7 +600,7 @@ function bookingBody(b){
   const mv=canMove?(S.mv===b.id?`<div class="mvbox"><div class="sum" style="font-size:14px;margin:0 0 8px"><b>${b.table?'Move to another table':'Pick a table'}</b><button class="linkbtn" data-a="mv" data-v="">Cancel</button></div>${tablePicker(b)}</div>`:`<button class="btn ghost" data-a="mv" data-v="${b.id}">${b.table?'Change table':'Pick a table'}</button>`):'';
   const lt=lateBy(b),pct=Math.min(100,bl.sub/Math.max(1,bl.min)*100);
   return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${pillFor(st)}${lt>=LATE?`<span class="pill p-late">Late ${minTxt(lt)}</span>`:''}<span class="mute">${b.code} · ${esc(b.src)}</span></div>
-  <div class="facts"><div><span>When</span><b class="num">${dayStr(b.day)}, ${b.sit?esc(b.sit)+' ':''}${t12(b.time)}</b></div><div><span>Guests</span><b>${b.party}</b></div><div><span>Table</span><b>${b.table?esc(TN(b.table)):'Not set'}</b></div><div><span>Area</span><b>${esc(A.name)}</b></div><div><span>Phone</span><b class="num">${esc(g.phone)}</b></div><div><span>Deposit</span><b class="num">${b.dep?(b.depRefunded?egp(b.dep)+' refunded':b.depPaid?egp(b.dep)+' paid':egp(b.dep)+' due'):'None'}</b></div><div><span>Instagram</span><b>${esc(g.ig||'—')}</b></div><div><span>Gender</span><b>${esc(g.gender||'—')}</b></div></div>
+  <div class="facts"><div><span>When</span><b class="num">${dayStr(b.day)}${b.sit?'<br>'+esc(b.sit)+' ':', '}${t12(b.time)}</b></div><div><span>Guests</span><b>${b.party}</b></div><div><span>Table</span><b>${b.table?esc(TN(b.table)):'Not set'}</b></div><div><span>Area</span><b>${esc(A.name)}</b></div><div><span>Phone</span><b class="num">${esc(g.phone)}</b></div><div><span>Deposit</span><b class="num">${b.dep?(b.depRefunded?egp(b.dep)+' refunded':b.depPaid?egp(b.dep)+' paid':egp(b.dep)+' due'):'None'}</b></div><div><span>Instagram</span><b>${esc(g.ig||'—')}</b></div><div><span>Gender</span><b>${esc(g.gender||'—')}</b></div></div>
   ${b.menus.length?`<div class="card" style="padding:10px 14px;margin-bottom:12px"><b>Set menus</b> · ${menuTxt(b.menus)}</div>`:''}
   ${b.note?`<div class="card" style="padding:10px 14px;margin-bottom:12px"><b>Note</b> · ${esc(b.note)}</div>`:''}
   ${st==='seated'&&HAS('ordering')?`<div class="sum" style="font-size:14px"><span>Spent ${egp(bl.sub)} of ${egp(bl.min)} minimum</span></div><div class="meter ${bl.top?'':'ok'}"><i style="width:${pct}%"></i></div>`:''}
@@ -851,7 +808,7 @@ document.addEventListener('input',e=>{const el=e.target;if(!S&&!PUB)return;
   if(el.id==='fq'){S.fq=el.value;drawMap();return}
   if(el.dataset.rcpt){const st=VENUES[S.vi].raw.settings=VENUES[S.vi].raw.settings||{},rc={...(st.receipt||{}),[el.dataset.rcpt]:el.value.trim()};saveSettings({receipt:rc},'receipt');return}
   if(el.id==='dsearch'||el.id==='gsearch'){S[el.id]=el.value;const pos=el.selectionStart;render();const n=$('#'+el.id);n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}
-  if(el.dataset.area){const a=AR(el.dataset.area);a[el.dataset.k]=Math.max(0,+el.value||0);saveFloor()}
+  if(el.dataset.area){const a=AR(el.dataset.area);a[el.dataset.k]=Math.max(0,+el.value||0);FP.save()}
   if(el.id==='gnote'){const id=el.dataset.g;G(id).note=el.value;later('note'+id,()=>PATCH(vurl(`/guests/${id}`),{notes:el.value}))}
   if(el.dataset.gp)S.gp.f[el.dataset.gp]=el.type==='checkbox'?el.checked:fv(el);
   if(el.dataset.gpo){const [i,k]=el.dataset.gpo.split(':');S.gp.others[+i][k]=fv(el)}
@@ -1521,7 +1478,7 @@ document.addEventListener('submit',async e=>{const f=e.target;if(!S)return;
       await PUT(vurl(`/events/${cr.id}/map`),{zones:eventToZones(ev)});if(pub)await PATCH(vurl(`/events/${cr.id}`),{status:'published'});return cr},pub?'Event created. Ticket page is live.':'Event created as a draft.');
     if(r){closeSheet();S.evSel=r.id;S.evp=newEVP();VIEW='events';render();loadSales(r.id)}else{btn.disabled=false;btn.textContent='Create event'}}
 });
-const ro=new ResizeObserver(()=>{const m=$('#map');if(m)m.innerHTML=mapSVG(m.clientWidth<560)});
+const ro=new ResizeObserver(()=>{const m=$('#map');if(m)drawMap()});
 
 /* ================= guest pages: /book/:slug /b/:code /e/:id /o/:code /t/:token /p/:token /me /paid ================= */
 let GUEST=null;

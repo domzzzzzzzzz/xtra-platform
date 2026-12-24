@@ -72,6 +72,8 @@ export type VenueSettings = {
   tableWaitlist?: { on: boolean };
   /** Door: ask staff to check an ID before letting a pass in, the minimum age, and how many people fit inside (0 = no limit). */
   door?: { idCheck: boolean; minAge: number; capacity: number };
+  /** The room or tent the floor map is drawn in, in metres (60 map units each). */
+  room?: { w: number; h: number; shape: 'rect' | 'oct' | 'apse' | 'round' };
 };
 
 export const notifyChannel = pgEnum('notify_channel', ['email', 'whatsapp', 'both']);
@@ -148,7 +150,11 @@ export const floorItems = pgTable('floor_items', {
   venueId: venueRef(),
   kind: floorItemKind('kind').notNull(),
   label: text('label').notNull().default(''),
-  /** round | square | long | u-sofa | sofa-armchairs ... free text the editor understands */
+  /**
+   * How the editor draws it. Tables: round, square, long, sofa, couch, majlis, cabaret.
+   * Room pieces that have no kind of their own (buffet, tent pole, screen...) are saved as
+   * kind 'bar' (counters) or 'stage' (the rest) with their name here. List: FIX in web/floorplan.js.
+   */
   shape: text('shape'),
   x: real('x').notNull().default(0),
   y: real('y').notNull().default(0),

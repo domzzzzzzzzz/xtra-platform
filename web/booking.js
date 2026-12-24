@@ -1,7 +1,7 @@
 /* ================= Guest booking page: /book/:slug and /b/:code =================
    One idea: the booking is a pass that fills itself in. It starts as the venue's photo and name,
    every answer lands on it, and it is the same pass the guest sees on their status page.
-   The floor map (gpMap) lives in app.js. */
+   The floor map (gpMap) lives in floorplan.js. */
 const BK_MAXCHIP=7;
 const mainDep=a=>{const s=pubSlot(S.gp.slot);return s?.depositPerPerson!=null?P2E(s.depositPerPerson)*S.gp.party:PUB.areas.length?a.dep:P2E(PUB.info.depositPerPerson)*S.gp.party};
 /** Minimum spend for the table: the sitting's own per guest, or the area's. */
@@ -93,7 +93,7 @@ function guestPhone(){
     side=bkPass(PV,formRows());
     let inner='';
     if(cur.k==='main'){
-      const map=I.mapPick&&PUB.layout.length?bkSec('Pick your table',`<div class="evmap gmap">${gpMap()}</div><p class="bk-hint">${gp.table&&pubEL(gp.table)?`<b>Table ${esc(pubEL(gp.table).name)}</b>, ${pubEL(gp.table).seats} seats, ${esc(pubAR(pubEL(gp.table).zone).name)}`:'Tap a free table. Grey ones are taken.'}</p>`,{err:'table'}):'';
+      const map=I.mapPick&&PUB.layout.length?bkSec('Pick your table',`<div class="evmap gmap">${gpMap()}</div>`,{err:'table'}):'';
       inner=bkSec('Which night?',bkNights())+bkSec('How many guests?',bkParty(),{hint:'Count yourself too.'})+bkSec(isSit(day?.slots)?'Which one?':'When will you arrive?',bkTimes(day),{err:'slot'})+gMenus(pubSlot(gp.slot),gp)
         +(PUB.areas.length?bkSec('Where would you like to sit?',bkAreas()):'')+map
         +bkSec('Your details',bkPerson('data-gp','',gp.f,true)+`<label class="f bk-wide">Anything we should know?<textarea data-gp="note" rows="2" maxlength="500" placeholder="Birthday, allergies, step-free access (optional)">${esc(gp.f.note)}</textarea></label><label class="chk"><input type="checkbox" data-gp="consent" ${gp.f.consent?'checked':''}>Send me offers and events from ${esc(PV.name)} on WhatsApp and email</label>`)}

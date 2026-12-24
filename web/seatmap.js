@@ -125,7 +125,7 @@ function draw(ev,o={}){
     s+=`<g ${edit?`class="el" data-id="${f.id}"`:pick&&!out?`data-a="tk" data-v="${f.type}:1" class="smst" role="button" aria-label="${esc(t?t.name:'Standing')}, add one ticket"`:''} style="color:${c}" ${dim&&!tg?'opacity=".4"':''}><rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="16" fill="${c}" fill-opacity="${q||tg?.24:.12}" stroke="${c}" stroke-width="${q||tg?3:1.6}"/><rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="16" fill="url(#smh)"/>
       <text x="${cx}" y="${cy-3}" text-anchor="middle" font-size="${fs}" font-weight="800" fill="#12153f" ${NS}>${esc(t?t.name:'Standing')}</text><text x="${cx}" y="${cy+fs-2}" text-anchor="middle" font-size="${fs*.68}" font-weight="600" fill="#5b6280" ${NS}>${route?'Standing':out?'Sold out':'Standing'+(t?' · '+egp(t.price):'')}${q?` · ${q} picked`:''}</text></g>`});
   // Room pieces.
-  L.forEach(f=>{if(f.kind==='stage')s+=wrapEl(edit,f,stageSVG(f,B,dim));else if(f.kind==='bar')s+=wrapEl(edit,f,barSVG(f,dim));else if(f.kind==='dj')s+=wrapEl(edit,f,djSVG(f,dim));else if(f.kind==='entrance')s+=wrapEl(edit,f,doorSVG(f,B))});
+  L.forEach(f=>{if(f.kind==='stage')s+=wrapEl(edit,f,stageSVG(f,B,dim));else if(f.kind==='bar')s+=wrapEl(edit,f,barSVG(f,dim));else if(f.kind==='dj')s+=wrapEl(edit,f,djSVG(f,dim));else if(f.kind==='entrance')s+=wrapEl(edit,f,doorSVG(f,B));else if(FIX[f.kind])s+=wrapEl(edit,f,FP.piece(f))});
   // Seated blocks.
   L.filter(e=>e.kind==='block').forEach(b=>s+=blockSVG(b,{color:b.closed?'#a9b0bf':route?(b.free&&o.target?.block===b.id?'#00a7c9':'#b4bbcf'):colorOf(T,b.price),seatState:o.seatState,mine:o.mine,pick,edit,target:o.target,dim,bcart:o.bcart,route,seatAction:o.seatAction}));
   // Tables.
@@ -151,13 +151,13 @@ function fitVB(B,ar){ar=ar||B.h/B.w;let w=B.w,h=B.w*ar;if(h<B.h){h=B.h;w=h/ar}re
  * The aspect ratio comes from the frame CSS (aspect-ratio), so the view fits the box.
  */
 function frame(key,ev,o={}){
-  const D=draw(ev,o),B=D.box,ar=o.ar||Math.min(1.25,Math.max(.62,B.h/B.w));
+  const D=o.drawn||draw(ev,o),B=D.box,ar=o.ar||Math.min(1.25,Math.max(.62,B.h/B.w));
   let v=VIEWS[key];if(!v||v.k!==D.box.w+'|'+D.box.h+'|'+ar){v=VIEWS[key]=Object.assign(fitVB(B,ar),{k:D.box.w+'|'+D.box.h+'|'+ar,B})}
   if(o.focus&&!v.focused){v.focused=true;const f=o.focus,pad=50;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;f.forEach(([x,y])=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)});
     const fb={x:x0-pad,y:y0-pad-30,w:Math.max(260,x1-x0+2*pad),h:Math.max(200,y1-y0+2*pad+30)};if(fb.w<B.w*.9||fb.h<B.h*.9)Object.assign(v,clampVB(fitVB(fb,ar),B))}
   v.B=B;const zoomed=v.w<B.w*.85;
-  const mini=`<svg class="smmini" viewBox="${B.x} ${B.y} ${B.w} ${B.h}" aria-hidden="true">${miniSVG(ev,D.tiers)}<rect class="smvp" x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}"/></svg>`;
-  return `<div class="smap ${zoomed?'zoomed':''} ${o.mode==='route'?'nomini':''}" data-k="${esc(key)}" style="aspect-ratio:${(1/ar).toFixed(3)}"><svg class="smsvg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" role="img" aria-label="${esc(o.label||'Seat map')}">${D.svg}</svg>
+  const mini=`<svg class="smmini" viewBox="${B.x} ${B.y} ${B.w} ${B.h}" aria-hidden="true">${D.mini??miniSVG(ev,D.tiers)}<rect class="smvp" x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}"/></svg>`;
+  return `<div class="smap ${zoomed?'zoomed':''} ${o.soft?'soft':''} ${o.mode==='route'?'nomini':''}" data-k="${esc(key)}" style="aspect-ratio:${(1/ar).toFixed(3)}"><svg class="smsvg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" role="img" aria-label="${esc(o.label||'Seat map')}">${D.svg}</svg>
   <div class="smctl"><button data-a="smz" data-v="in" aria-label="Zoom in">+</button><button data-a="smz" data-v="out" aria-label="Zoom out">−</button><button data-a="smz" data-v="fit" aria-label="Show the whole map" class="smfit"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button></div>${mini}<div class="smtip" hidden></div></div>`}
 function miniSVG(ev,T){let s='';ev.layout.forEach(el=>{const b=SM.elBox(el);
   if(el.kind==='block')s+=`<path d="${hullPath(blockRows(el),R+5)}" fill="${colorOf(T,el.price)}" opacity=".75"/>`;
@@ -173,7 +173,9 @@ function fit(box){const v=viewOf(box);if(!v)return;Object.assign(v,fitVB(v.B,v.a
 /** How many screen pixels one map unit is right now. */
 const scaleOf=box=>{const v=viewOf(box);return v?box.getBoundingClientRect().width/v.w:1};
 let PT={},pan=null,justPanned=0;
-document.addEventListener('wheel',e=>{const box=e.target.closest?.('.smap');if(!box)return;e.preventDefault();zoomAt(box,Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0018)),e.clientX,e.clientY)},{passive:false});
+document.addEventListener('wheel',e=>{const box=e.target.closest?.('.smap');if(!box)return;
+  // A map inside a longer page: the wheel scrolls the page until you zoom in.
+  if(box.classList.contains('soft')&&!e.ctrlKey&&!box.classList.contains('zoomed'))return;e.preventDefault();zoomAt(box,Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0018)),e.clientX,e.clientY)},{passive:false});
 document.addEventListener('pointerdown',e=>{const box=e.target.closest?.('.smap');if(!box||e.target.closest('.smctl'))return;
   if(e.target.closest('.smmini')){const r=e.target.closest('.smmini').getBoundingClientRect(),v=viewOf(box),B=v.B,k=Math.max(B.w/r.width,B.h/r.height);
     const x=B.x+(e.clientX-r.left)*k-(r.width*k-B.w)/2,y=B.y+(e.clientY-r.top)*k-(r.height*k-B.h)/2;Object.assign(v,clampVB({...v,x:x-v.w/2,y:y-v.h/2},B));setVB(box,v);e.preventDefault();return}
@@ -204,6 +206,7 @@ function route(ev,target){
   const seg=(a,b,r,val=1)=>{const [x0,y0]=cell(Math.min(a.x,b.x)-r,Math.min(a.y,b.y)-r),[x1,y1]=cell(Math.max(a.x,b.x)+r,Math.max(a.y,b.y)+r),dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy||1;
     for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const px=B.x+(x+.5)*cs,py=B.y+(y+.5)*cs,t=Math.max(0,Math.min(1,((px-a.x)*dx+(py-a.y)*dy)/L2)),qx=a.x+t*dx,qy=a.y+t*dy;if((px-qx)**2+(py-qy)**2<=r*r)block[y*W+x]=val}};
   L.forEach(el=>{if(['stage','bar','dj'].includes(el.kind))rect(el,el.kind==='bar'?16:6);
+    else if(FIX[el.kind]?.as)rect(el,3);
     else if(isT(el)&&el.id!==target.table)rect(ebox(el),2);
     else if(el.kind==='block')blockRows(el).forEach(r=>{const S2=r.seats;if(S2.length===1)seg(S2[0],S2[0],R+.6);for(let i=1;i<S2.length;i++){const a=S2[i-1],b=S2[i];if(Math.hypot(b.x-a.x,b.y-a.y)>PITCH*1.4){seg(a,a,R+.6);seg(b,b,R+.6)}else seg(a,b,R+.6)}})});
   let goal,info={};

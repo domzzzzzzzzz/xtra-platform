@@ -28,12 +28,12 @@ const runsOn = (s: Slot, date: string) => s.active && (s.weekday === null || s.w
 /** Guests can book a dated sitting any time before it ends; an open-ended one follows the usual limit. */
 const opensNight = (s: Slot, date: string, lastUsual: string) => runsOn(s, date) && (s.toDate !== null || date <= lastUsual);
 
-const slotsOf = (venueId: string) => db.select().from(schema.timeSlots).where(and(eq(schema.timeSlots.venueId, venueId), eq(schema.timeSlots.active, true)));
+const slotsOf = (venueId: string, conn: Conn = db) => conn.select().from(schema.timeSlots).where(and(eq(schema.timeSlots.venueId, venueId), eq(schema.timeSlots.active, true)));
 const lastUsualNight = (v: Venue) => addDays(nightOf(new Date(), v.timezone), (v.settings.bookAhead ?? BOOK_AHEAD) - 1);
 
 /** The times of one night: its sittings when it has any, else the usual slots. Staff may book past the guests' limit. */
 export async function openSlots(v: Venue, date: string, byStaff = false, conn: Conn = db) {
-  const all = (await slotsOf(v.id)).sort(byNight), last = lastUsualNight(v);
+  const all = (await slotsOf(v.id, conn)).sort(byNight), last = lastUsualNight(v);
   const sittings = all.filter((s) => s.name && runsOn(s, date));
   if (sittings.length) return byStaff ? sittings : sittings.filter((s) => opensNight(s, date, last));
   return byStaff || date <= last ? all.filter((s) => !s.name && runsOn(s, date)) : [];
