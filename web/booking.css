@@ -1,0 +1,165 @@
+/* Guest booking page (/book/:slug, /b/:code) and its live preview in the staff phone.
+   Sized with container queries, so the preview phone gets the phone layout on any screen. */
+.bk{container-type:inline-size;color:var(--ink);flex:1 0 auto}
+.bk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.bk button:focus-visible,.bk a:focus-visible,.bk-gender input:focus-visible+span{outline:3px solid #00a7c9;outline-offset:2px}
+
+/* the pass: venue on top, the guest's answers below */
+.bk-pass{position:relative;overflow:hidden;background:var(--vc);color:var(--von);display:flex;flex-direction:column}
+.bk-photo{display:block;width:100%;height:200px;object-fit:cover}
+.bk-name{position:relative;display:flex;align-items:center;gap:14px;padding:20px}
+.bk-name h1{font-size:27px;font-stretch:120%;text-wrap:balance}
+.bk-name p{margin:6px 0 0;font-size:14px;opacity:.85}
+.bk-name .vlogo{color:#12153f;border:0}
+.bk-rows{margin:0;padding:4px 20px 20px;display:grid;grid-template-columns:1fr 1fr;gap:16px 20px;position:relative}
+.bk-rows .wide{grid-column:1/-1}
+.bk-rows dt{font-size:13px;opacity:.75}
+.bk-rows dd{margin:2px 0 0;font-size:18px;font-weight:700;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bk-rows dd.todo{height:22px;border-bottom:2px dotted color-mix(in srgb,var(--von) 45%,transparent);max-width:150px}
+.bk-stub{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 20px;border-top:2px dashed color-mix(in srgb,var(--von) 35%,transparent);font-size:14px}
+.bk-stub b{letter-spacing:.04em}
+.bk.form .bk-side .bk-rows{display:none}
+.bk.form:not(.s-main) .bk-side{display:none}
+.bk-revpass .bk-pass{border-radius:18px}
+.bk-revpass .bk-photo{height:120px}
+
+/* progress */
+.bk-prog{display:flex;align-items:center;gap:12px;padding:18px 20px 0}
+.bk-prog>div{flex:1}
+.bk-back{width:44px;height:44px;border-radius:50%;border:0;background:var(--panel);display:grid;place-items:center;flex:none;margin-left:-4px}
+.bk-back svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* sections */
+.bk-form,.bk-foot{padding:26px 20px 28px;display:flex;flex-direction:column;gap:34px}
+.bk-sec{display:flex;flex-direction:column;gap:12px;scroll-margin:24px}
+.bk-sec h2{font-size:20px;font-stretch:112%;overflow-wrap:anywhere}
+.bk-hint{margin:-4px 0 0;font-size:14px;color:var(--mute);line-height:1.45}
+.bk-hint b,.bk-hint a{color:var(--ink)}
+.bk-none{margin:0;color:var(--mute)}
+.bk-err{color:#c62f2f;font-size:13px;font-weight:600}
+.bk [data-bad] input:not([type=radio]),.bk [data-bad] .telcc{border-color:#c62f2f}
+
+/* choices share one look: quiet outline, filled with the venue's colour when picked */
+.bk-nights button,.bk-party button,.bk-times button,.bk-areas button,.bk-gender span,.bk-months button{border:1.5px solid var(--line);background:#fff;color:#12153f;border-radius:12px;transition:background .12s,border-color .12s,color .12s}
+@media(hover:hover){.bk-nights button:hover,.bk-party button:hover,.bk-times button:not(:disabled):hover,.bk-areas button:hover,.bk-gender label:hover span{border-color:#8d95ad}}
+.bk-nights button.on,.bk-party button.on,.bk-times button.on,.bk-areas button.on,.bk-gender input:checked+span,.bk-months button.on{background:var(--vc);border-color:var(--vc);color:var(--von)}
+.bk-nights{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.bk-nights button{padding:11px 4px;font-size:13px;line-height:1.25;display:flex;flex-direction:column;align-items:center}
+.bk-nights b{font-size:23px;font-stretch:112%;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.bk-nights.long{display:flex;overflow-x:auto;scroll-snap-type:x proximity;margin:0 -20px;padding:3px 20px 8px;scroll-padding:0 20px;scrollbar-width:thin}
+.bk-nights.long button{flex:0 0 74px;scroll-snap-align:start}
+.bk-months{display:flex;gap:8px}
+.bk-months button{border-radius:20px;padding:8px 16px;font-size:14px;font-weight:600}
+.bk-party{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.bk-party button{height:48px;padding:0;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.bk-step{gap:8px}
+.bk-step span{color:var(--mute);font-size:14px}
+.bk-step button:disabled{opacity:.35}
+.bk-times{display:grid;gap:8px}
+.bk-times button{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:50px;padding:10px 16px;text-align:left;font-size:15px}
+.bk-times button b{font-variant-numeric:tabular-nums}
+.bk-times small{font-size:13px;opacity:.8;white-space:nowrap}
+.bk-times button:disabled{background:var(--panel);border-color:transparent;color:#6b7290;cursor:not-allowed}
+.bk-times button:disabled b{font-weight:500}
+.bk-wait{height:50px;border-radius:12px;background:var(--panel);animation:bkwait 1.1s ease-in-out infinite alternate}
+@keyframes bkwait{to{opacity:.45}}
+.bk-areas{display:grid;gap:8px}
+.bk-areas button{display:grid;gap:3px;text-align:left;padding:15px 16px;font-size:14px}
+.bk-areas button>b{font-size:17px;font-stretch:108%;margin-bottom:3px}
+.bk-areas em{font-style:normal;font-weight:700}
+
+.bk .wlpub{margin:0}
+.bk .wlpub .btn{background:var(--vc);color:var(--von)}
+.bk .wlpub .telcc{display:inline-flex;font-size:15px}
+
+/* details */
+.bk-fields{display:grid;gap:16px}
+.bk .f{display:flex;flex-direction:column;gap:7px;font-size:14px;font-weight:600}
+.bk .f input,.bk .f textarea{padding:13px 14px}
+.bk .f textarea{resize:vertical;min-height:76px}
+.bk .f .tel{align-self:stretch}
+.bk-gender{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.bk-gender legend{font-size:14px;font-weight:600;padding:0;margin-bottom:7px}
+.bk-gender>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bk-gender label{position:relative;cursor:pointer}
+.bk-gender input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.bk-gender span{display:grid;place-items:center;height:50px;font-weight:600}
+.bk .chk{line-height:1.45}
+.bk .chk input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--vc)}
+
+/* the bar that stays in reach */
+.bk-bar{position:sticky;bottom:0;z-index:3;background:#fff;border-top:1px solid var(--line);padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center}
+.bk-bar .err{grid-column:1/-1}
+.bk-sum{font-size:13px;line-height:1.35;color:var(--mute)}
+.bk-sum b{display:block;color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
+.bk-sum span,.bk-sum b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bk .gbtn{color:var(--von);display:block;text-align:center;text-decoration:none}
+.bk-bar .gbtn{width:auto;min-width:138px;padding:15px 24px}
+.bk .gbtn:disabled{opacity:.6}
+.bk-terms{margin:0;padding:12px 20px 24px;font-size:13px;color:var(--mute);text-align:center}
+.bk-terms a{color:var(--ink);font-weight:600}
+
+/* review and status */
+.bk-cost{margin:0;display:grid}
+.bk-cost div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.bk-cost div:last-child{border:0}
+.bk-cost dt small{display:block;color:var(--mute);font-size:13px}
+.bk-cost dd{margin:0;flex:none;font-weight:700;white-space:nowrap}
+.bk-who{list-style:none;margin:0;padding:0}
+.bk-who li{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.bk-who li:last-child{border:0}
+.bk-who li>span{color:var(--mute)}
+.bk-who small{display:block;font-size:14px;color:var(--mute);margin-top:2px}
+.bk-who.links li{display:flex;justify-content:space-between;gap:12px}
+.bk-who a{color:var(--ink);font-weight:700;white-space:nowrap}
+.bk-note{margin:0;background:var(--panel);border-radius:12px;padding:12px 14px;font-size:15px;overflow-wrap:anywhere}
+.bk-note b{display:block;font-size:13px}
+.bk-next{margin:0;padding-left:20px;display:grid;gap:8px}
+.bk-next li::marker{font-weight:700}
+.bk-now h2{font-size:28px;font-stretch:116%;text-wrap:balance;overflow-wrap:anywhere}
+.bk-now p{margin:10px 0 0;color:var(--mute);line-height:1.5}
+.bk-pay{display:grid;gap:14px}
+.bk-pay .bk-hint{margin:0;text-align:center}
+.bk .steps .now.bad{color:#c62f2f}
+.bk .steps .now.bad::before{border-color:#c62f2f;box-shadow:none}
+.bk-kill{border:1.5px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:8px}
+.bk-kill span{font-size:14px;color:var(--mute)}
+.bk-again{justify-self:start;align-self:flex-start}
+.bk .linkbtn{align-self:flex-start}
+.bk-foot{border-top:8px solid var(--panel)}
+.bk-foot .bk-hint{margin:0}
+.bk-soc{display:flex;gap:18px;flex-wrap:wrap}
+.bk-soc a{color:var(--ink);font-weight:600;font-size:14px}
+
+@container (min-width:560px){
+  .bk-fields{grid-template-columns:1fr 1fr;gap:18px 14px}
+  .bk-areas{grid-template-columns:1fr 1fr}
+  .bk-times{grid-auto-flow:row;grid-template-columns:1fr 1fr}
+  .bk-photo{height:280px}
+}
+@container (min-width:920px){
+  .bk-grid{display:grid;grid-template-columns:380px minmax(0,620px);gap:64px;justify-content:center;align-items:start;padding:36px 32px 40px}
+  .bk.form:not(.s-main) .bk-side,.bk .bk-side{display:block;position:sticky;top:36px}
+  .bk.form .bk-side .bk-rows{display:grid}
+  .bk-side .bk-pass{border-radius:22px;max-height:calc(100dvh - 72px)}
+  .bk-side .bk-photo{height:auto;flex:0 1 300px;min-height:0}
+  .bk-side .bk-name,.bk-side .bk-rows,.bk-side .bk-stub{padding-left:26px;padding-right:26px}
+  .bk-side .bk-name{padding-top:24px}
+  .bk-side .bk-rows{padding-bottom:26px}
+  .bk-revpass{display:none}
+  .bk-prog{padding:0}
+  .bk-form,.bk-foot{padding-left:0;padding-right:0}
+  .bk-nights.long{margin:0;padding-left:0;padding-right:0;scroll-padding:0}
+  .bk-bar{padding:14px 0}
+  .bk-sum{visibility:hidden}
+  .bk-bar .gbtn{min-width:200px}
+  .bk-foot{border-top-width:1px;border-color:var(--line);margin-top:20px}
+}
+/* full width on tablets and laptops */
+@media(min-width:600px){
+  body.guestmode:has(.bk){background:#fff}
+  #guest .phone:has(.bk){max-width:none}
+  #guest .bkscreen{box-shadow:none}
+}
+/* fields never end up hidden behind the bar when a keyboard moves to them */
+.bkscreen .gscroll{scroll-padding:24px 0 112px}

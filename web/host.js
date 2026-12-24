@@ -133,7 +133,7 @@ function wlPub(sl){const I=PUB?.info;if(!I?.waitlist||!sl.length||!sl.some(s=>s.
   if(w.done)return `<div class="wlpub done"><b>You're on the waitlist</b><span>Number ${w.pos} in line. We'll WhatsApp you as soon as a table opens up.</span></div>`;
   if(!w.open)return `<div class="wlpub"><div><b>${all?'This night is full':'Your time is full?'}</b><span>Join the waitlist and we'll WhatsApp you if a table opens up.</span></div><button class="btn sm" data-a="wlpub">Join the waitlist</button></div>`;
   const full=sl.filter(s=>s.full);
-  return `<form class="wlpub form" id="wlpubf"><b>Join the waitlist</b><span>For ${esc(dayStrP(gp.day))}, ${gN(gp.party)}. Change the number of guests below.</span>
+  return `<form class="wlpub form" id="wlpubf"><b>Join the waitlist</b><span>For ${esc(dayStrP(gp.day))}, ${gN(gp.party)}. Change the night or the number of guests above.</span>
     ${full.length>1||!all?`<label class="f">Time<select id="wlpslot"><option value="">Any time</option>${full.map(s=>`<option value="${s.id}">From ${t12(hm2min(s.from))}</option>`).join('')}</select></label>`:''}
     <label class="f">Full name<input id="wlpname" required minlength="2" autocomplete="name" value="${esc(gp.f?.name||'')}"></label><div class="f telf">WhatsApp number${telField({id:'wlpphone',req:true,value:gp.f?.phone||'',label:'WhatsApp number'})}</div>
     <label class="f">Email<input id="wlpemail" type="email" autocomplete="email" value="${esc(gp.f?.email||'')}" placeholder="name@example.com"></label>
