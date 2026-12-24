@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
-import { byNight } from '../lib/dates.js';
+import { byNight, nightOf } from '../lib/dates.js';
 import { parse, venueAccess, MANAGERS } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { PERMS, PRESETS } from '../lib/access.js';
@@ -51,6 +51,7 @@ const settingsBody = z.object({
   approval: z.enum(['manual', 'auto']),
   askNames: z.boolean(),
   mapPick: z.boolean(),
+  bookAhead: z.number().int().min(1).max(180),
   socials: z.record(z.string().max(30), z.string().max(200)),
   connections: z.record(z.string().max(30), z.boolean()),
   automations: z.record(z.string().max(30), z.boolean()),
@@ -58,9 +59,10 @@ const settingsBody = z.object({
   reminder: z.object({ on: z.boolean(), hours: z.number().int().min(1).max(12).default(3) }),
   noShows: z.object({ auto: z.boolean(), blockAfter: z.number().int().min(0).max(10).default(0) }),
   receipt: z.object({ taxId: z.string().trim().max(40), crNo: z.string().trim().max(40), footer: z.string().trim().max(120) }).partial(),
-  tableOrdering: z.object({ on: z.boolean(), pay: z.boolean().default(false) }),
+  tableOrdering: z.object({ on: z.boolean(), pay: z.boolean().default(false), confirm: z.boolean().default(false) }),
   vip: z.object({ on: z.boolean(), visits: z.number().int().min(0).max(1000), spend: z.number().int().min(0).max(1_000_000_000) }),
   tableWaitlist: z.object({ on: z.boolean() }),
+  room: z.object({ w: z.number().min(3).max(200), h: z.number().min(3).max(200), shape: z.enum(['rect', 'oct', 'apse', 'round']) }),
   door: z.object({ idCheck: z.boolean(), minAge: z.number().int().min(0).max(30), capacity: z.number().int().min(0).max(100_000) }),
 }).partial();
 
@@ -212,8 +214,10 @@ export default async function venues(app: FastifyInstance) {
   });
 
   /**
-   * Save the whole map from the editor. Items with an id are updated, items
-   * without one are created, and items missing from the list are deleted.
+   * Save the whole map from the editor. Items with a known id are updated, the
+   * rest are created (keeping the id the editor gave them, so undoing a delete
+   * brings the same table back), and items missing from the list are deleted.
+   * A table with an upcoming booking or an open bill is never deleted.
    */
   app.put<{ Params: P }>('/venues/:venueId/floor', async (req) => {
     await venueAccess(req, req.params.venueId, MANAGERS);
@@ -222,9 +226,11 @@ export default async function venues(app: FastifyInstance) {
     return db.transaction(async (tx) => {
       const existing = await tx.select({ id: schema.floorItems.id }).from(schema.floorItems).where(eq(schema.floorItems.venueId, venueId));
       const existingIds = new Set(existing.map((e) => e.id));
-      for (const it of items) if (it.id && !existingIds.has(it.id)) throw badRequest('Unknown floor item');
+      const fresh = items.filter((i) => i.id && !existingIds.has(i.id)).map((i) => i.id!);
+      if (fresh.length && (await tx.select({ id: schema.floorItems.id }).from(schema.floorItems).where(inArray(schema.floorItems.id, fresh)).limit(1)).length) throw badRequest('Unknown floor item');
       const keep = new Set(items.filter((i) => i.id).map((i) => i.id!));
       const gone = [...existingIds].filter((i) => !keep.has(i));
+      if (gone.length) await assertFree(tx, venueId, gone);
       if (gone.length) await tx.delete(schema.floorItems).where(inArray(schema.floorItems.id, gone));
 
       // First pass: write every item, remember ref -> id.
@@ -236,11 +242,11 @@ export default async function venues(app: FastifyInstance) {
           rotation: it.rotation, seats: it.seats, enabled: it.enabled, minSpend: it.minSpend, deposit: it.deposit, color: it.color ?? null, sort: it.sort,
         };
         let rowId: string;
-        if (it.id) {
+        if (it.id && existingIds.has(it.id)) {
           await tx.update(schema.floorItems).set(values).where(eq(schema.floorItems.id, it.id));
           rowId = it.id;
         } else {
-          [{ id: rowId }] = await tx.insert(schema.floorItems).values(values).returning({ id: schema.floorItems.id });
+          [{ id: rowId }] = await tx.insert(schema.floorItems).values({ ...values, ...(it.id ? { id: it.id } : {}) }).returning({ id: schema.floorItems.id });
         }
         if (it.ref) refToId.set(it.ref, rowId);
         refToId.set(rowId, rowId);
@@ -270,7 +276,7 @@ export default async function venues(app: FastifyInstance) {
   /* ---------- time slots */
   app.get<{ Params: P }>('/venues/:venueId/slots', async (req) => {
     await venueAccess(req, req.params.venueId);
-    return (await db.select().from(schema.timeSlots).where(eq(schema.timeSlots.venueId, req.params.venueId))).sort(byNight);
+    return (await db.select().from(schema.timeSlots).where(and(eq(schema.timeSlots.venueId, req.params.venueId), eq(schema.timeSlots.name, '')))).sort(byNight);
   });
 
   app.put<{ Params: P }>('/venues/:venueId/slots', async (req) => {
@@ -278,10 +284,11 @@ export default async function venues(app: FastifyInstance) {
     const { slots } = parse(z.object({ slots: z.array(slot).max(100) }), req.body);
     const { venueId } = req.params;
     return db.transaction(async (tx) => {
-      // Existing bookings keep their slot label, so replacing slots is safe.
-      await tx.delete(schema.timeSlots).where(eq(schema.timeSlots.venueId, venueId));
+      // Existing bookings keep their slot label, so replacing slots is safe. Sittings have their own screen and stay.
+      const usual = and(eq(schema.timeSlots.venueId, venueId), eq(schema.timeSlots.name, ''));
+      await tx.delete(schema.timeSlots).where(usual);
       if (slots.length) await tx.insert(schema.timeSlots).values(slots.map((s) => ({ ...s, venueId })));
-      return tx.select().from(schema.timeSlots).where(eq(schema.timeSlots.venueId, venueId)).orderBy(asc(schema.timeSlots.startsAt));
+      return tx.select().from(schema.timeSlots).where(usual).orderBy(asc(schema.timeSlots.startsAt));
     });
   });
 }
@@ -292,4 +299,22 @@ function zoneContaining(all: { id: string; src: z.infer<typeof floorItem> }[], i
   const cy = it.y + it.h / 2;
   const z = all.find(({ src: s }) => s.kind === 'zone' && cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h);
   return z?.id ?? null;
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Stops a save that would delete tables people are booked on or sitting at. */
+async function assertFree(tx: Tx, venueId: string, ids: string[]) {
+  const [v] = await tx.select({ tz: schema.venues.timezone }).from(schema.venues).where(eq(schema.venues.id, venueId));
+  const booked = await tx.select({ label: schema.floorItems.label }).from(schema.reservations)
+    .innerJoin(schema.floorItems, eq(schema.floorItems.id, schema.reservations.tableId))
+    .where(and(eq(schema.reservations.venueId, venueId), inArray(schema.reservations.tableId, ids), gte(schema.reservations.date, nightOf(new Date(), v.tz)),
+      inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed', 'arrived'])));
+  const open = await tx.select({ label: schema.floorItems.label }).from(schema.tabs)
+    .innerJoin(schema.floorItems, eq(schema.floorItems.id, schema.tabs.tableId))
+    .where(and(eq(schema.tabs.venueId, venueId), inArray(schema.tabs.tableId, ids), eq(schema.tabs.status, 'open')));
+  const names = [...new Set([...booked, ...open].map((t) => t.label))];
+  if (!names.length) return;
+  const list = names.slice(0, 4).join(', ') + (names.length > 4 ? ` and ${names.length - 4} more` : '');
+  throw conflict(`${names.length === 1 ? `Table ${list} has` : `Tables ${list} have`} a booking or an open bill. Move the guests first.`, 'table_in_use');
 }

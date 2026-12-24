@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { pool } from '../src/db/index.js';
 import { freshApp, client } from './helpers.js';
-import { tableToken } from '../src/modules/service.js';
+import { tableToken } from '../src/modules/table-menu.js';
 
 let app: FastifyInstance;
 let api: ReturnType<typeof client>;
@@ -139,7 +139,9 @@ describe('ordering from the table QR', () => {
     const r = await api.get(`/api/public/table/${tok}`);
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ on: false, table: { name: 'T3' } });
-    expect(r.body.menu).toEqual([]);
+    // The menu still shows, there is just no ordering.
+    expect(r.body.menu.length).toBe(2);
+    expect((await api.post(`/api/public/table/${tok}/order`, { items: [{ menuItemId: ids.mojito, qty: 1 }] })).status).toBe(403);
     expect((await api.get(`/api/public/table/${ids.T3}.bad`)).status).toBe(404);
     const qr = (await as(owner).get(`${v()}/table-qr`)).body;
     expect(qr.map((x: any) => x.name)).toEqual(['T1', 'T2', 'T3']);
@@ -159,7 +161,8 @@ describe('ordering from the table QR', () => {
     const o = await app.inject({ method: 'POST', url: `/api/public/table/${tok}/order`, headers: { 'idempotency-key': 'guest-key-1234' }, payload: { items: [{ menuItemId: ids.mojito, qty: 2 }] } });
     expect(o.statusCode).toBe(200);
     expect(o.json().ticketNo).toBeGreaterThan(0);
-    expect(o.json().bill.lines[0]).toMatchObject({ name: 'Mojito', qty: 2, status: 'preparing' });
+    expect(o.json().bill.lines[0]).toMatchObject({ name: 'Mojito', qty: 2 });
+    expect(o.json().bill.orders[0]).toMatchObject({ status: 'preparing' });
     const k = (await api.get(`${v()}/kitchen`)).body;
     expect(k.open.some((t: any) => t.tabId === tab)).toBe(true);
     expect((await api.post(`/api/public/table/${tok}/bill`, {})).body.bill.billAsked).toBe(true);

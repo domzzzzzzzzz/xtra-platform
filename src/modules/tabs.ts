@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { db, schema } from '../db/index.js';
+import { db, schema, type Conn } from '../db/index.js';
 import { parse, venueAccess, MANAGERS, SERVICE } from '../lib/http.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { computeBill, type Bill } from '../lib/pricing.js';
@@ -12,6 +12,8 @@ import { startPayment } from './payments.js';
 import { notifyGuest } from '../integrations/notify.js';
 import { billReceipt } from './guest-messages.js';
 import { buildReceipt } from './receipts.js';
+import { sittingAt, withMenus } from './sittings.js';
+import { imageRef } from './media.js';
 import type { Perm } from '../lib/access.js';
 
 type P = { venueId: string };
@@ -19,35 +21,44 @@ type PT = P & { tabId: string };
 type Tab = typeof schema.tabs.$inferSelect;
 
 /** The bill for a tab right now (or as frozen when paid). */
-export async function billFor(tab: Tab) {
+export async function billFor(tab: Tab, conn: Conn = db) {
   const [items, payments] = await Promise.all([
-    db.select().from(schema.tabItems).where(eq(schema.tabItems.tabId, tab.id)).orderBy(asc(schema.tabItems.createdAt)),
-    db.select().from(schema.tabPayments).where(eq(schema.tabPayments.tabId, tab.id)).orderBy(asc(schema.tabPayments.createdAt)),
+    conn.select().from(schema.tabItems).where(eq(schema.tabItems.tabId, tab.id)).orderBy(asc(schema.tabItems.createdAt)),
+    conn.select().from(schema.tabPayments).where(eq(schema.tabPayments.tabId, tab.id)).orderBy(asc(schema.tabPayments.createdAt)),
   ]);
   const paid = payments.reduce((s, p) => s + p.amount, 0);
   const out = (bill: Bill) => ({ items, payments, bill: { ...bill, paid, remaining: Math.max(0, bill.total - paid) } });
   if (tab.status === 'paid') {
     return out({ subtotal: tab.subtotal, minSpend: tab.subtotal + tab.minSpendTopUp, minSpendTopUp: tab.minSpendTopUp, service: tab.service, vat: tab.vat, depositCredit: tab.depositCredit, total: tab.total });
   }
-  const [venue] = await db.select().from(schema.venues).where(eq(schema.venues.id, tab.venueId));
+  const [venue] = await conn.select().from(schema.venues).where(eq(schema.venues.id, tab.venueId));
   let minSpend = 0;
   let depositPaid = 0;
   if (tab.reservationId) {
-    const [r] = await db.select().from(schema.reservations).where(eq(schema.reservations.id, tab.reservationId));
+    const [r] = await conn.select().from(schema.reservations).where(eq(schema.reservations.id, tab.reservationId));
     if (r) {
       minSpend = r.minSpend;
       depositPaid = r.depositPaidAt && !r.depositRefundedAt ? r.depositAmount : 0;
     }
   } else if (tab.tableId) {
-    const [t] = await db.select().from(schema.floorItems).where(eq(schema.floorItems.id, tab.tableId));
+    const [t] = await conn.select().from(schema.floorItems).where(eq(schema.floorItems.id, tab.tableId));
     if (t?.zoneId) {
-      const [zone] = await db.select().from(schema.floorItems).where(eq(schema.floorItems.id, t.zoneId));
+      const [zone] = await conn.select().from(schema.floorItems).where(eq(schema.floorItems.id, t.zoneId));
       minSpend = zone?.minSpend ?? 0;
     }
+    // A walk-in during a sitting pays that sitting's minimum.
+    const sit = await sittingAt(venue, tab.createdAt, conn);
+    if (sit && sit.minPerPerson !== null) minSpend = sit.minPerPerson * Math.max(1, tab.partySize);
   }
   return out(computeBill({
     items: items.filter((i) => i.status !== 'void'), minSpend, serviceBps: venue.serviceBps, vatBps: venue.vatBps, depositPaid,
   }));
+}
+
+async function ownVendor(venueId: string, vendorId?: string | null) {
+  if (!vendorId) return;
+  const [v] = await db.select({ id: schema.vendors.id }).from(schema.vendors).where(and(eq(schema.vendors.id, vendorId), eq(schema.vendors.venueId, venueId)));
+  if (!v) throw badRequest('Unknown vendor');
 }
 
 async function loadTab(venueId: string, tabId: string) {
@@ -128,14 +139,18 @@ export const orderLine = z.object({
 export async function addItems(tab: Tab, items: z.infer<typeof orderLine>[], by: { userId: string | null; byGuest?: boolean }) {
   const menu = await db.select().from(schema.menuItems)
     .where(and(eq(schema.menuItems.venueId, tab.venueId), inArray(schema.menuItems.id, items.map((i) => i.menuItemId))));
+  const closed = by.byGuest ? await db.select({ id: schema.vendors.id, name: schema.vendors.name }).from(schema.vendors)
+    .where(and(eq(schema.vendors.venueId, tab.venueId), eq(schema.vendors.status, 'closed'))) : [];
   const rows = items.map((i) => {
     const m = menu.find((x) => x.id === i.menuItemId);
+    const shut = closed.find((c) => c.id === m?.vendorId);
+    if (shut) throw conflict(`${shut.name} is not taking orders right now`, 'vendor_closed');
     if (!m || !m.active) throw badRequest('An item is not on the menu', 'not_on_menu');
     if (m.stock != null && m.stock <= 0) throw conflict(`${m.name} is sold out`, 'sold_out');
     const options = pickOptions(m, i.options);
     const unitPrice = m.price + options.reduce((s, o) => s + o.price, 0);
     return {
-      tabId: tab.id, menuItemId: m.id, name: m.name, unitPrice, qty: i.qty, note: i.note, options, station: m.station,
+      tabId: tab.id, menuItemId: m.id, name: m.name, unitPrice, qty: i.qty, note: i.note, options, station: m.station, vendorId: m.vendorId,
       addedBy: by.userId, byGuest: !!by.byGuest, stockTaken: m.stock != null,
     };
   });
@@ -204,6 +219,28 @@ export async function onTabPaid(tabId: string, method: (typeof schema.payMethod.
   });
 }
 
+/**
+ * A table bill paid online, in full or one friend's share. Takes only what is
+ * still left on the bill: when two people pay at the same moment, or the bill
+ * was closed meanwhile, staff are told what to give back.
+ */
+export async function onTabPart(tabId: string, billAmount: number, tip: number) {
+  const r = await db.transaction(async (tx) => {
+    // The same lock as staff payments, so the two can't overpay the bill together.
+    await tx.execute(sql`select 1 from tabs where id = ${tabId} for update`);
+    const [tab] = await tx.select().from(schema.tabs).where(eq(schema.tabs.id, tabId));
+    if (!tab) return null;
+    const left = tab.status === 'open' ? (await billFor(tab, tx)).bill.remaining : 0;
+    const take = Math.min(left, billAmount), over = billAmount - take;
+    if (take > 0 || tip > 0) await tx.insert(schema.tabPayments).values({ venueId: tab.venueId, tabId, amount: take, method: 'paymob', label: 'Paid by phone', tip });
+    if (over > 0 && tab.tableId) await tx.insert(schema.tableCalls).values({
+      venueId: tab.venueId, tableId: tab.tableId, tabId, kind: 'refund', note: `Paid EGP ${(over / 100).toLocaleString('en-US')} more than the bill online. Refund it in Paymob.`,
+    });
+    return { closes: tab.status === 'open' && take === left };
+  });
+  if (r?.closes) await onTabPaid(tabId, 'paymob', { tip: 0 });
+}
+
 /** Email the guest their receipt once the bill is paid (email only, never WhatsApp). */
 async function sendReceipt(t: Tab) {
   if (!t.guestId || t.total <= 0) return;
@@ -231,11 +268,14 @@ export default async function tabs(app: FastifyInstance) {
     station: z.enum(schema.STATIONS).default('bar'), options: z.array(optionGroup).max(8).default([]),
     /** null = not counted. */
     stock: z.number().int().min(0).max(100000).nullable().default(null), bottle: z.boolean().default(false),
+    photoUrl: imageRef.nullable().default(null), tags: z.array(z.enum(schema.MENU_TAGS)).max(schema.MENU_TAGS.length).default([]),
+    vendorId: z.string().uuid().nullable().default(null),
   });
 
   app.post<{ Params: P }>('/venues/:venueId/menu', async (req, reply) => {
     await venueAccess(req, req.params.venueId, MANAGERS);
     const b = parse(menuItem, req.body);
+    await ownVendor(req.params.venueId, b.vendorId);
     const [m] = await db.insert(schema.menuItems).values({ ...b, venueId: req.params.venueId }).returning();
     reply.code(201);
     return m;
@@ -244,6 +284,7 @@ export default async function tabs(app: FastifyInstance) {
   app.patch<{ Params: P & { itemId: string } }>('/venues/:venueId/menu/:itemId', async (req) => {
     await venueAccess(req, req.params.venueId, MANAGERS);
     const b = parse(menuItem.partial(), req.body);
+    await ownVendor(req.params.venueId, b.vendorId);
     const [m] = await db.update(schema.menuItems).set(b)
       .where(and(eq(schema.menuItems.id, req.params.itemId), eq(schema.menuItems.venueId, req.params.venueId))).returning();
     if (!m) throw notFound('Menu item not found');
@@ -323,10 +364,12 @@ export default async function tabs(app: FastifyInstance) {
     let { tableId } = b;
     let guestId: string | null = null;
     let partySize = b.partySize ?? 0;
+    let booking: typeof schema.reservations.$inferSelect | null = null;
     if (b.reservationId) {
       const [r] = await db.select().from(schema.reservations)
         .where(and(eq(schema.reservations.id, b.reservationId), eq(schema.reservations.venueId, req.params.venueId)));
       if (!r) throw notFound('Booking not found');
+      booking = r;
       tableId = tableId ?? r.tableId ?? undefined;
       guestId = r.guestId;
       partySize = r.partySize;
@@ -352,6 +395,7 @@ export default async function tabs(app: FastifyInstance) {
       waiterId: perms.includes('orders') && !seesAll(perms) ? user.sub : null,
       guestName: b.guestName ?? null, partySize,
     }).returning();
+    if (booking) await withMenus(tab, booking);
     reply.code(201);
     return { ...tab, ...(await billFor(tab)) };
   });
@@ -499,7 +543,7 @@ export async function payOnline(tab: Tab, remaining: number, tip: number, redire
         if (g) customer = { firstName: g.firstName, lastName: g.lastName, email: g.email, phone: g.phone };
       }
       return startPayment({
-        venueId: tab.venueId, purpose: 'tab', refId: tab.id, amount: remaining + tip, description: 'Table bill',
+        venueId: tab.venueId, purpose: 'tab', refId: tab.id, amount: remaining + tip, billAmount: remaining, description: 'Table bill',
         customer, redirectUrl,
       });
   }

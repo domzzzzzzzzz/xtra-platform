@@ -89,7 +89,7 @@ function printReceipt(rc){printPaper(`${rc.paid?'Receipt':'Bill'} ${rc.table||''
 
 /* Kitchen and bar ticket: number and station first, readable from a step away. */
 function kitchenSlip(t){const when=new Date(t.sentAt).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'});
-  return `<div class="slip"><div class="slip-top"><span class="slip-no">#${t.ticketNo}</span><span class="slip-st">${t.station==='kitchen'?'KITCHEN':'BAR'}</span></div>
+  return `<div class="slip"><div class="slip-top"><span class="slip-no">#${t.ticketNo}</span><span class="slip-st">${t.vendor?esc(t.vendor):t.station==='kitchen'?'KITCHEN':'BAR'}</span></div>
   <div class="slip-where">${t.table?'Table '+esc(t.table):esc(t.guest||'Bar')}</div><div class="slip-sub">${esc(when)}${t.waiter?' · '+esc(t.waiter):''}</div>
   <div class="rc-cut"></div><ul>${t.items.map(i=>`<li><span>${i.qty}×</span><span>${esc(i.name)}${i.options?.length?`<small>${esc(i.options.map(o=>o.name).join(', '))}</small>`:''}${i.note?`<em>${esc(i.note)}</em>`:''}</span></li>`).join('')}</ul></div>`}
 

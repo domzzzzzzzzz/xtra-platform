@@ -50,6 +50,8 @@ export type VenueSettings = {
   approval?: 'manual' | 'auto';
   askNames?: boolean;
   mapPick?: boolean;
+  /** How many nights ahead guests can book, tonight included. Sittings open their own nights up to their last date. */
+  bookAhead?: number;
   socials?: Record<string, string>;
   connections?: Record<string, boolean>;
   automations?: Record<string, boolean>;
@@ -62,13 +64,16 @@ export type VenueSettings = {
   /** Printed on bills and receipts: tax registration number, commercial register, a closing line. */
   receipt?: { taxId?: string; crNo?: string; footer?: string };
   /** Guests order (and, with `pay`, pay) from their phone by the QR on their table. Off unless switched on. */
-  tableOrdering?: { on: boolean; pay: boolean };
+  /** confirm = a waiter sends each guest order to the kitchen instead of it going straight there. */
+  tableOrdering?: { on: boolean; pay: boolean; confirm?: boolean };
   /** Tag guests VIP by themselves once they reach `visits` visits or `spend` piastres (0 = that rule is not used). On unless switched off. */
   vip?: { on: boolean; visits: number; spend: number };
   /** Table waitlist when the venue is full, with a WhatsApp when a table frees. Off unless switched on. */
   tableWaitlist?: { on: boolean };
   /** Door: ask staff to check an ID before letting a pass in, the minimum age, and how many people fit inside (0 = no limit). */
   door?: { idCheck: boolean; minAge: number; capacity: number };
+  /** The room or tent the floor map is drawn in, in metres (60 map units each). */
+  room?: { w: number; h: number; shape: 'rect' | 'oct' | 'apse' | 'round' };
 };
 
 export const notifyChannel = pgEnum('notify_channel', ['email', 'whatsapp', 'both']);
@@ -145,7 +150,11 @@ export const floorItems = pgTable('floor_items', {
   venueId: venueRef(),
   kind: floorItemKind('kind').notNull(),
   label: text('label').notNull().default(''),
-  /** round | square | long | u-sofa | sofa-armchairs ... free text the editor understands */
+  /**
+   * How the editor draws it. Tables: round, square, long, sofa, couch, majlis, cabaret.
+   * Room pieces that have no kind of their own (buffet, tent pole, screen...) are saved as
+   * kind 'bar' (counters) or 'stage' (the rest) with their name here. List: FIX in web/floorplan.js.
+   */
   shape: text('shape'),
   x: real('x').notNull().default(0),
   y: real('y').notNull().default(0),
@@ -176,7 +185,37 @@ export const timeSlots = pgTable('time_slots', {
   /** Max bookings in this slot. 0 = no limit. */
   maxBookings: integer('max_bookings').notNull().default(0),
   active: boolean('active').notNull().default(true),
+  /**
+   * A named slot is a sitting ("Iftar", "Suhoor"). On a night with sittings
+   * guests pick one of them instead of the usual times, and each sitting has
+   * its own tables, minimum and deposit. Empty = a usual time slot.
+   */
+  name: text('name').notNull().default(''),
+  /** Sittings: the first and last night they run. null = open ended. */
+  fromDate: date('from_date'),
+  toDate: date('to_date'),
+  /** Sittings: minimum spend and deposit per guest. null = the area's own. */
+  minPerPerson: integer('min_per_person'),
+  depositPerPerson: integer('deposit_per_person'),
+  /** Sittings: every guest must have a set menu when booking. */
+  menuRequired: boolean('menu_required').notNull().default(false),
 });
+
+/** A menu sold per guest and picked when booking, like an iftar menu or a kids menu. Price before service and VAT, like the menu. */
+export const setMenus = pgTable('set_menus', {
+  id: id(),
+  venueId: venueRef(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  price: integer('price').notNull(),
+  /** Sittings (time_slots ids) that offer it. Empty = all of them. */
+  slotIds: jsonb('slot_ids').$type<string[]>().notNull().default([]),
+  active: boolean('active').notNull().default(true),
+  sort: integer('sort').notNull().default(0),
+}, (t) => [index('set_menus_venue_idx').on(t.venueId)]);
+
+/** Set menus on a booking, copied so later price edits never change it. */
+export type BookedMenu = { id: string; name: string; price: number; qty: number };
 
 /* ---------------------------------------------------------------- guests */
 
@@ -259,6 +298,9 @@ export const reservations = pgTable('reservations', {
   date: date('date').notNull(),
   slotId: uuid('slot_id').references(() => timeSlots.id, { onDelete: 'set null' }),
   slotLabel: text('slot_label').notNull().default(''),
+  /** The sitting's name, as it was when booked. Empty = a usual time slot. */
+  sitting: text('sitting').notNull().default(''),
+  menus: jsonb('menus').$type<BookedMenu[]>().notNull().default([]),
   /** Came through a promoter's link. */
   promoterId: uuid('promoter_id'),
   zoneId: uuid('zone_id'),
@@ -276,6 +318,8 @@ export const reservations = pgTable('reservations', {
   decidedBy: uuid('decided_by'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   arrivedAt: timestamp('arrived_at', { withTimezone: true }),
+  /** Only at venues without food and drinks: there an open bill can't say that the table is in use. */
+  seatedAt: timestamp('seated_at', { withTimezone: true }),
   qrToken: text('qr_token').notNull(),
   source: text('source').notNull().default('online'),
   createdAt: createdAt(),
@@ -304,6 +348,25 @@ export const reservationGuests = pgTable('reservation_guests', {
 
 /* ---------------------------------------------------------------- ordering */
 
+/** Who cooks it, when a venue or a tent has more than one: a restaurant, a shisha corner, a coffee cart. */
+export const VENDOR_STATUS = ['open', 'busy', 'closed'] as const;
+export const vendors = pgTable('vendors', {
+  id: id(),
+  venueId: venueRef(),
+  name: text('name').notNull(),
+  about: text('about').notNull().default(''),
+  logoUrl: text('logo_url'),
+  photoUrl: text('photo_url'),
+  /** busy still takes orders and tells guests it is slower; closed stops guest orders. */
+  status: text('status').$type<(typeof VENDOR_STATUS)[number]>().notNull().default('open'),
+  sort: integer('sort').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [index('vendors_venue_idx').on(t.venueId)]);
+
+/** What a guest can tell from the menu at a glance. */
+export const MENU_TAGS = ['recommended', 'new', 'spicy', 'vegetarian', 'vegan', 'nuts', 'gluten_free'] as const;
+export type MenuTag = (typeof MENU_TAGS)[number];
+
 export const menuItems = pgTable('menu_items', {
   id: id(),
   venueId: venueRef(),
@@ -321,6 +384,9 @@ export const menuItems = pgTable('menu_items', {
   stock: integer('stock'),
   /** Counted as a bottle in the bottles report. */
   bottle: boolean('bottle').notNull().default(false),
+  photoUrl: text('photo_url'),
+  tags: jsonb('tags').$type<MenuTag[]>().notNull().default([]),
+  vendorId: uuid('vendor_id').references(() => vendors.id, { onDelete: 'set null' }),
 });
 
 /** Stock added or counted by staff (sales are read from the bills). */
@@ -384,6 +450,8 @@ export const tabItems = pgTable('tab_items', {
   /** unitPrice already includes these. */
   options: jsonb('options').$type<PickedOption[]>().notNull().default([]),
   station: text('station').$type<Station>().notNull().default('bar'),
+  /** Copied from the item, so a ticket stays with the vendor that cooks it. */
+  vendorId: uuid('vendor_id').references(() => vendors.id, { onDelete: 'set null' }),
   /** status: new (not sent), sent (on the kitchen/bar screen), served (marked ready there), void. */
   status: tabItemStatus('status').notNull().default('new'),
   /** One number per "Send": what the kitchen and bar call the ticket. */
@@ -415,6 +483,24 @@ export const tabPayments = pgTable('tab_payments', {
   takenBy: uuid('taken_by'),
   createdAt: createdAt(),
 }, (t) => [index('tab_payments_tab_idx').on(t.tabId), index('tab_payments_venue_idx').on(t.venueId, t.createdAt)]);
+
+/**
+ * A table asking for something from the QR page. Shows on every staff screen
+ * until someone taps Done.
+ */
+export const CALL_KINDS = ['seat', 'waiter', 'bill', 'order', 'refund'] as const;
+export const tableCalls = pgTable('table_calls', {
+  id: id(),
+  venueId: venueRef(),
+  tableId: uuid('table_id').notNull(),
+  tabId: uuid('tab_id').references(() => tabs.id, { onDelete: 'cascade' }),
+  /** seat = we sat down, waiter = come over, bill = bring the bill, order = confirm a guest's order, refund = paid online more than the bill. */
+  kind: text('kind').$type<(typeof CALL_KINDS)[number]>().notNull(),
+  note: text('note').notNull().default(''),
+  doneAt: timestamp('done_at', { withTimezone: true }),
+  doneBy: uuid('done_by'),
+  createdAt: createdAt(),
+}, (t) => [index('table_calls_venue_idx').on(t.venueId, t.doneAt)]);
 
 /** End of night: what the till should hold against what was counted. */
 export const shiftCloses = pgTable('shift_closes', {
@@ -656,6 +742,8 @@ export const payments = pgTable('payments', {
   purpose: paymentPurpose('purpose').notNull(),
   refId: uuid('ref_id').notNull(),
   amount: integer('amount').notNull(),
+  /** Table bills: how much of `amount` is for the bill. The rest is the tip. */
+  billAmount: integer('bill_amount'),
   provider: text('provider').notNull(),
   providerRef: text('provider_ref'),
   providerTxnId: text('provider_txn_id'),

@@ -2,16 +2,17 @@ import { promoterByRef } from './promoters-service.js';
 import { blockRepeatNoShows } from './reminders.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { parse, venueAccess, MANAGERS, DOOR, FLOOR, egp } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { readDoor, tagUid } from '../lib/nfc.js';
 import { normalizePhone, qrToken, shortCode } from '../lib/codes.js';
-import { nightOf, prettyDate, weekdayOf } from '../lib/dates.js';
+import { nightOf, prettyDate } from '../lib/dates.js';
 import { notifyGuest } from '../integrations/notify.js';
 import * as M from './guest-messages.js';
 import { config } from '../config.js';
+import { cleanMenus, depositOf, openSlots, sittingNow, withMenus } from './sittings.js';
 import { upsertGuest, ensureVenueGuest, recordSpend } from './guests-service.js';
 import { placeOf } from './ticketing-service.js';
 import { passTokens, walletChanged } from './passes.js';
@@ -43,6 +44,8 @@ export const bookingInput = z.object({
   /** Everyone else coming. Party size = 1 + guests. */
   guests: z.array(person).max(30).default([]),
   note: z.string().max(500).default(''),
+  /** Set menus, on nights with sittings: how many guests have each. */
+  menus: z.array(z.object({ id: z.string().uuid(), qty: z.number().int().min(0).max(50) })).max(30).default([]),
   /** Promoter code from the link (?ref=KARIM). */
   ref: z.string().trim().max(40).optional(),
 });
@@ -58,11 +61,11 @@ const splitName = (n: string) => {
   return { firstName: first, lastName: rest.join(' ') };
 };
 
-export async function createBooking(venue: Venue, input: z.infer<typeof bookingInput>, source = 'online') {
+export async function createBooking(venue: Venue, input: z.infer<typeof bookingInput>, source = 'online', byStaff = false) {
   const [slot] = await db.select().from(schema.timeSlots).where(and(eq(schema.timeSlots.id, input.slotId), eq(schema.timeSlots.venueId, venue.id)));
   if (!slot || !slot.active) throw badRequest('That time is not available', 'slot_unavailable');
-  if (slot.weekday !== null && slot.weekday !== weekdayOf(input.date)) throw badRequest('That time is not available on this day', 'slot_unavailable');
   if (input.date < nightOf(new Date(), venue.timezone)) throw badRequest('That night has passed', 'date_past');
+  if (!(await openSlots(venue, input.date, byStaff)).some((s) => s.id === slot.id)) throw badRequest('That time is not available on this day', 'slot_unavailable');
   if (input.tableId && !input.zoneId) {
     const [t] = await db.select().from(schema.floorItems).where(and(eq(schema.floorItems.id, input.tableId), eq(schema.floorItems.venueId, venue.id)));
     if (t?.zoneId) input = { ...input, zoneId: t.zoneId };
@@ -76,6 +79,8 @@ export async function createBooking(venue: Venue, input: z.infer<typeof bookingI
     minSpend = zone.minSpend;
   }
   const partySize = Math.max(1 + input.guests.length, input.partySize ?? 1);
+  if (slot.name && slot.minPerPerson !== null) minSpend = slot.minPerPerson * partySize;
+  const menus = await cleanMenus(venue.id, slot, input.menus, partySize);
 
   return db.transaction(async (tx) => {
     // Lock the slot row so two bookings cannot both take the last places.
@@ -87,7 +92,9 @@ export async function createBooking(venue: Venue, input: z.infer<typeof bookingI
     }
     if (input.tableId) {
       const [taken] = await tx.select({ id: schema.reservations.id }).from(schema.reservations).where(and(
-        eq(schema.reservations.tableId, input.tableId), eq(schema.reservations.date, input.date), inArray(schema.reservations.status, [...LIVE])));
+        eq(schema.reservations.tableId, input.tableId), eq(schema.reservations.date, input.date), inArray(schema.reservations.status, [...LIVE]),
+        // Iftar and suhoor share a table; anything without a sitting has it all night.
+        ...(slot.name ? [or(eq(schema.reservations.sitting, ''), eq(schema.reservations.slotId, slot.id))!] : [])));
       if (taken) throw conflict('That table was just taken. Please pick another.', 'table_taken');
     }
     if (slot.capacity > 0) {
@@ -107,7 +114,7 @@ export async function createBooking(venue: Venue, input: z.infer<typeof bookingI
 
     const [res] = await tx.insert(schema.reservations).values({
       code: shortCode(), venueId: venue.id, guestId: guest.id, date: input.date, slotId: slot.id,
-      slotLabel: `${slot.startsAt} to ${slot.endsAt}`, zoneId: input.zoneId ?? null, tableId: input.tableId ?? null, partySize, minSpend,
+      slotLabel: `${slot.startsAt} to ${slot.endsAt}`, zoneId: input.zoneId ?? null, tableId: input.tableId ?? null, partySize, minSpend, sitting: slot.name, menus,
       guestNote: input.note, qrToken: qrToken(), source, promoterId: await promoterByRef(tx, venue.id, input.ref),
     }).returning();
 
@@ -166,8 +173,10 @@ export async function sendConfirmed(r: Reservation, venue: Venue) {
   }
 }
 
-/** Deposit due for a booking: the area's deposit, or the venue's per-person deposit. */
+/** Deposit due for a booking: the sitting's per-person deposit, the area's deposit, or the venue's per-person deposit. */
 export async function depositFor(venue: Venue, r: Reservation) {
+  const own = r.sitting ? await depositOf(r.slotId) : null;
+  if (own !== null) return own * r.partySize;
   if (r.zoneId) {
     const [zone] = await db.select({ deposit: schema.floorItems.deposit }).from(schema.floorItems).where(eq(schema.floorItems.id, r.zoneId));
     if (zone) return zone.deposit;
@@ -238,7 +247,7 @@ export default async function reservations(app: FastifyInstance) {
       depositMode: z.enum(['link', 'paid', 'none']).default('link'),
       source: z.string().max(40).default('Phone call'),
     }), req.body);
-    const r = await createBooking(venue, input, input.source);
+    const r = await createBooking(venue, input, input.source, true);
     const deposit = input.depositMode === 'none' ? 0 : await depositFor(venue, r);
     const paid = input.depositMode === 'paid' && deposit > 0;
     const [u] = await db.update(schema.reservations).set({
@@ -286,12 +295,17 @@ export default async function reservations(app: FastifyInstance) {
       [r] = await db.update(schema.reservations).set({ tableId }).where(eq(schema.reservations.id, r.id)).returning();
       walletChanged(passTokens.reservation(r.id));
     }
+    // Without food and drinks there is no bill: the table is in use until staff free it ("complete").
+    if (!(await venueOf(r.venueId)).features.includes('ordering')) {
+      [r] = await db.update(schema.reservations).set({ seatedAt: r.seatedAt ?? new Date() }).where(eq(schema.reservations.id, r.id)).returning();
+      return { reservation: r, tab: null };
+    }
     const [open] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.reservationId, r.id), eq(schema.tabs.status, 'open')));
-    const tab = open ?? (await db.insert(schema.tabs).values({
+    const tab = open ?? await withMenus((await db.insert(schema.tabs).values({
       venueId: r.venueId, reservationId: r.id, tableId, guestId: r.guestId, partySize: r.partySize, openedBy: user.sub,
       // A waiter who seats the table looks after it; a host or manager leaves it for a waiter to take.
       waiterId: perms.includes('orders') && !perms.includes('alltables') ? user.sub : null,
-    }).returning())[0];
+    }).returning())[0], r);
     return { reservation: r, tab };
   });
 
@@ -374,13 +388,16 @@ export default async function reservations(app: FastifyInstance) {
   }
 
   /* Tonight's floor: every table with its booking and open tab, for the live map. */
-  app.get<{ Params: P; Querystring: { date?: string } }>('/venues/:venueId/tonight', async (req) => {
+  app.get<{ Params: P; Querystring: { date?: string; sitting?: string } }>('/venues/:venueId/tonight', async (req) => {
     await venueAccess(req, req.params.venueId, FLOOR);
     const venue = await venueOf(req.params.venueId);
     const date = req.query.date ?? nightOf(new Date(), venue.timezone);
     const items = await db.select().from(schema.floorItems).where(eq(schema.floorItems.venueId, venue.id));
-    const res = await db.select().from(schema.reservations)
-      .where(and(eq(schema.reservations.venueId, venue.id), eq(schema.reservations.date, date), inArray(schema.reservations.status, [...LIVE])));
+    const sittings = (await openSlots(venue, date, true)).filter((s) => s.name);
+    const now = sittings.find((s) => s.id === req.query.sitting) ?? sittingNow(sittings, date === nightOf(new Date(), venue.timezone) ? new Date() : null, venue.timezone);
+    const res = (await db.select().from(schema.reservations)
+      .where(and(eq(schema.reservations.venueId, venue.id), eq(schema.reservations.date, date), inArray(schema.reservations.status, [...LIVE]))))
+      .filter((r) => !now || !r.sitting || r.slotId === now.id);
     const open = await db.select().from(schema.tabs).where(and(eq(schema.tabs.venueId, venue.id), eq(schema.tabs.status, 'open')));
     const tables = items.filter((i) => i.kind === 'table' || i.kind === 'sofa').map((t) => {
       const booking = res.find((r) => r.tableId === t.id) ?? null;
@@ -395,7 +412,7 @@ export default async function reservations(app: FastifyInstance) {
       expected: res.filter((r) => r.status === 'confirmed').reduce((s, r) => s + r.partySize, 0),
       arrived: res.filter((r) => r.status === 'arrived').reduce((s, r) => s + r.partySize, 0),
     };
-    return { date, tables, counts };
+    return { date, sitting: now ? { id: now.id, name: now.name } : null, sittings: sittings.map((s) => ({ id: s.id, name: s.name })), tables, counts };
   });
 
   /* ---------- door check-in: one scan works for booking passes and tickets */
@@ -443,7 +460,9 @@ async function checkTable(venueId: string, tableId: string, r: Reservation) {
   if (!t || !t.enabled) throw badRequest('That table is not available', 'table_unavailable');
   const [clash] = await db.select({ id: schema.reservations.id }).from(schema.reservations).where(and(
     eq(schema.reservations.tableId, tableId), eq(schema.reservations.date, r.date), ne(schema.reservations.id, r.id),
-    eq(schema.reservations.slotLabel, r.slotLabel), inArray(schema.reservations.status, [...LIVE]),
+    r.sitting && r.slotId ? or(eq(schema.reservations.sitting, ''), eq(schema.reservations.slotId, r.slotId))
+      : or(eq(schema.reservations.slotLabel, r.slotLabel), ne(schema.reservations.sitting, '')),
+    inArray(schema.reservations.status, [...LIVE]),
   ));
   if (clash) throw conflict('That table is already booked for this time', 'table_taken');
 }

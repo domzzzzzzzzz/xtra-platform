@@ -1,9 +1,11 @@
 /* ================= Guest booking page: /book/:slug and /b/:code =================
    One idea: the booking is a pass that fills itself in. It starts as the venue's photo and name,
    every answer lands on it, and it is the same pass the guest sees on their status page.
-   The floor map (gpMap) lives in app.js. */
+   The floor map (gpMap) lives in floorplan.js. */
 const BK_MAXCHIP=7;
-const mainDep=a=>PUB.areas.length?a.dep:P2E(PUB.info.depositPerPerson)*S.gp.party;
+const mainDep=a=>{const s=pubSlot(S.gp.slot);return s?.depositPerPerson!=null?P2E(s.depositPerPerson)*S.gp.party:PUB.areas.length?a.dep:P2E(PUB.info.depositPerPerson)*S.gp.party};
+/** Minimum spend for the table: the sitting's own per guest, or the area's. */
+const mainMin=a=>{const s=pubSlot(S.gp.slot);return s?.minPerPerson!=null?P2E(s.minPerPerson)*S.gp.party:a.min};
 const nightTxt=d=>dparts(d).slice(0,3).join(' ');
 /* Dark text on light venue colours, white on the rest. */
 const inkOn=c=>{const m=/^#([0-9a-f]{6})$/i.exec(c||'');if(!m)return '#fff';const n=parseInt(m[1],16);return (.299*(n>>16)+.587*(n>>8&255)+.114*(n&255))>165?'#12153f':'#fff'};
@@ -18,7 +20,8 @@ function personErrs(o){const e={};
   if(!o.ig.trim())e.ig='Add the Instagram handle.';
   if(!o.gender)e.gender='Choose one.';return e}
 function stepErrs(k){const gp=S.gp,e={};
-  if(k==='main'){if(gp.slot==null)e.slot='Pick an arrival time.';
+  if(k==='main'){const sl=PUB.days[PDAYS[gp.day][3]]?.slots;if(gp.slot==null)e.slot=isSit(sl)?'Pick one of these.':'Pick an arrival time.';
+    const me=gMenuErr(pubSlot(gp.slot),gp);if(me)e.menus=me;
     if(PUB.info.mapPick&&PUB.layout.length&&!gp.table)e.table='Pick your table on the map.';
     Object.assign(e,personErrs(gp.f))}
   if(k==='guests')gp.others.forEach((o,i)=>Object.entries(personErrs(o)).forEach(([f,m])=>{e[i+':'+f]=m}));
@@ -39,6 +42,7 @@ function bkPass(PV,rows,{pill='',code=''}={}){
 function formRows(){const gp=S.gp,s=pubSlot(gp.slot),A=pubAR(gp.area),t=gp.table&&pubEL(gp.table),r=[['Night',dayStrP(gp.day)],['Guests',String(gp.party)],['Arrival',s?`${s.name?s.name+', ':''}${slotTxt(s)}`:'',1]];
   if(PUB.areas.length)r.push(['Area',A.name]);
   if(PUB.info.mapPick&&PUB.layout.length)r.push(['Table',t?t.name:'']);
+  if(s?.menus?.length&&(gMenuN(gp)||s.menuRequired))r.push(['Set menus',gMenuTxt(s,gp),1]);
   return r}
 
 /* ---------- form pieces ---------- */
@@ -50,24 +54,26 @@ function bkPerson(attr,pre,o,me){const E=S.gp.errs,bad=k=>E[pre+k]?'data-bad':''
     ${inp('email','Email','name@example.com','email',`autocomplete="${me?'email':'off'}"`)}
     ${inp('ig','Instagram','@handle','text','autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"')}
     <fieldset class="bk-gender" ${bad('gender')}><legend>Gender</legend><div>${['Female','Male'].map(x=>`<label><input type="radio" name="g${esc(pre)||'me'}" ${attr}="${pre}gender" value="${x}" ${o.gender===x?'checked':''}><span>${x}</span></label>`).join('')}</div>${errLine(pre+'gender')}</fieldset></div>`}
-function bkNights(){const gp=S.gp,n=Math.max(PUB.info.bookAhead||4,gp.day+1),L=PDAYS.slice(0,n);
+function bkNights(){const gp=S.gp,L=PUB.info.nights?PDAYS:PDAYS.slice(0,Math.max(PUB.info.bookAhead||4,gp.day+1)),n=L.length,today=nightYmd();
   // Far ahead, month buttons jump along the strip.
   const months=n>14?L.map((d,i)=>[d[2],i]).filter(([m],i)=>!i||L[i-1][2]!==m):[];
   return `${months.length>1?`<div class="bk-months">${months.map(([m,i])=>`<button data-a="gpmonth" data-v="${i}" class="${L[gp.day][2]===m?'on':''}">${m}</button>`).join('')}</div>`:''}
-  <div class="bk-nights ${n>4?'long':''}" id="bknights">${L.map(([d,num,mo],i)=>`<button class="${gp.day===i?'on':''}" aria-pressed="${gp.day===i}" data-a="gpday" data-v="${i}"><span>${i?d:'Tonight'}</span><b>${num}</b><span>${mo}</span></button>`).join('')}</div>`}
+  <div class="bk-nights ${n>4?'long':''}" id="bknights">${L.map(([d,num,mo,iso],i)=>`<button class="${gp.day===i?'on':''}" aria-pressed="${gp.day===i}" data-a="gpday" data-v="${i}"><span>${iso===today?'Tonight':d}</span><b>${num}</b><span>${mo}</span></button>`).join('')}</div>`}
 function bkParty(){const p=S.gp.party,big=p>BK_MAXCHIP;
   return `<div class="bk-party">${Array.from({length:BK_MAXCHIP},(_,i)=>i+1).map(n=>`<button class="${p===n?'on':''}" aria-pressed="${p===n}" data-a="gpset" data-v="${n}">${n}</button>`).join('')}<button class="${big?'on':''}" aria-pressed="${big}" data-a="gpset" data-v="${big?p:BK_MAXCHIP+1}">${BK_MAXCHIP+1}+</button></div>
   ${big?`<div class="stepper bk-step"><button data-a="gpparty" data-v="-1" aria-label="One guest fewer">−</button><b class="num" aria-live="polite">${p}</b><button data-a="gpparty" data-v="1" aria-label="One guest more" ${p>=20?'disabled':''}>+</button><span>guests, you included</span></div>`:''}`}
 function bkTimes(day){const gp=S.gp;
   if(!day||day.loading)return `<div class="bk-times" aria-busy="true" aria-label="Loading times">${'<i class="bk-wait"></i>'.repeat(4)}</div>`;
   const sl=day.slots||[];if(!sl.length)return '<p class="bk-none">No times open this night. Try another one.</p>';
+  if(isSit(sl))return gSits(sl,gp)+wlPub(sl);
   return `<div class="bk-times">${sl.map(s=>{const few=!s.full&&s.placesLeft!=null&&s.placesLeft<gp.party,on=gp.slot===s.id;
     return `<button class="${on?'on':''}" aria-pressed="${on}" data-a="gpslot" data-v="${s.id}" ${s.full||few?'disabled':''}><span>${s.name?`<b>${esc(s.name)}</b> `:''}From <b>${t12(hm2min(s.from))}</b> to <b>${t12(hm2min(s.to))}</b></span>${s.full?'<small>Full</small>':s.placesLeft!=null&&(few||s.placesLeft<=10)?`<small>${s.placesLeft} ${s.placesLeft===1?'place':'places'} left</small>`:''}</button>`}).join('')}</div>${wlPub(sl)}`}
-function bkAreas(){return `<div class="bk-areas">${PUB.areas.map(a=>{const on=S.gp.area===a.id;return `<button class="${on?'on':''}" aria-pressed="${on}" data-a="gparea" data-v="${a.id}"><b>${esc(a.name)}</b><span>${a.min?`Minimum spend <em class="num">${egp(a.min)}</em>`:'No minimum spend'}</span><span>${a.dep?`Deposit <em class="num">${egp(a.dep)}</em>`:'No deposit'}</span></button>`}).join('')}</div>`}
-function bkReview(){const gp=S.gp,f=gp.f,A=pubAR(gp.area),dep=mainDep(A),I=PUB.info,PV=I.venue;
+/** On a night with sittings the prices depend on the sitting, so they wait for that pick. */
+function bkAreas(){const wait=isSit(PUB.days[PDAYS[S.gp.day][3]]?.slots)&&!pubSlot(S.gp.slot);return `<div class="bk-areas">${PUB.areas.map(a=>{const on=S.gp.area===a.id;return `<button class="${on?'on':''}" aria-pressed="${on}" data-a="gparea" data-v="${a.id}"><b>${esc(a.name)}</b>${wait?'':`<span>${mainMin(a)?`Minimum spend <em class="num">${egp(mainMin(a))}</em>`:'No minimum spend'}</span><span>${mainDep(a)?`Deposit <em class="num">${egp(mainDep(a))}</em>`:'No deposit'}</span>`}</button>`}).join('')}</div>`}
+function bkReview(){const gp=S.gp,f=gp.f,A=pubAR(gp.area),dep=mainDep(A),min=mainMin(A),I=PUB.info,PV=I.venue;
   const who=(o,l)=>`<li><b>${esc(o.name)}</b>${l?` <span>${l}</span>`:''}<small>${esc([fmtPhone(o.phone),o.email.trim(),'@'+o.ig.trim().replace(/^@/,''),o.gender].join(', '))}</small></li>`;
   return `<div class="bk-revpass">${bkPass(PV,formRows())}</div>
-  ${bkSec('What it costs',`<dl class="bk-cost"><div><dt>To ${I.instant?'book':'send this request'}</dt><dd>Free</dd></div>${dep?`<div><dt>Deposit${I.instant?', to confirm your table':`, once ${esc(PV.name)} accepts`}<small>Comes off your bill</small></dt><dd class="num">${egp(dep)}</dd></div>`:''}${A.min?`<div><dt>Minimum spend for the table</dt><dd class="num">${egp(A.min)}</dd></div>`:''}</dl>`)}
+  ${bkSec('What it costs',`<dl class="bk-cost"><div><dt>To ${I.instant?'book':'send this request'}</dt><dd>Free</dd></div>${dep?`<div><dt>Deposit${I.instant?', to confirm your table':`, once ${esc(PV.name)} accepts`}<small>Comes off your bill</small></dt><dd class="num">${egp(dep)}</dd></div>`:''}${gMenuCost(pubSlot(gp.slot),gp)}${min?`<div><dt>Minimum spend for the table</dt><dd class="num">${egp(min)}</dd></div>`:''}</dl>`)}
   ${bkSec(PUB.info.askNames&&gp.party>1?'Who is coming':'Your details',`<ul class="bk-who">${who(f,gp.party>1?'(you)':'')}${PUB.info.askNames?gp.others.map(o=>who(o)).join(''):''}</ul>${f.note.trim()?`<p class="bk-note"><b>Your note</b>${esc(f.note.trim())}</p>`:''}`)}
   ${bkSec('What happens next',`<ol class="bk-next">${(I.instant?[dep?'You pay the deposit online.':'Your table is booked straight away.','Your QR pass comes by WhatsApp and email.']:[esc(PV.name)+' reviews your request.','You get the answer by WhatsApp and email.',dep?'You pay the deposit online and get your QR pass.':'Once accepted, you get your QR pass.']).map(x=>`<li>${x}</li>`).join('')}</ol>`)}`}
 
@@ -87,8 +93,8 @@ function guestPhone(){
     side=bkPass(PV,formRows());
     let inner='';
     if(cur.k==='main'){
-      const map=I.mapPick&&PUB.layout.length?bkSec('Pick your table',`<div class="evmap gmap">${gpMap()}</div><p class="bk-hint">${gp.table&&pubEL(gp.table)?`<b>Table ${esc(pubEL(gp.table).name)}</b>, ${pubEL(gp.table).seats} seats, ${esc(pubAR(pubEL(gp.table).zone).name)}`:'Tap a free table. Grey ones are taken.'}</p>`,{err:'table'}):'';
-      inner=bkSec('Which night?',bkNights())+bkSec('How many guests?',bkParty(),{hint:'Count yourself too.'})+bkSec('When will you arrive?',bkTimes(day),{err:'slot'})
+      const map=I.mapPick&&PUB.layout.length?bkSec('Pick your table',`<div class="evmap gmap">${gpMap()}</div>`,{err:'table'}):'';
+      inner=bkSec('Which night?',bkNights())+bkSec('How many guests?',bkParty(),{hint:'Count yourself too.'})+bkSec(isSit(day?.slots)?'Which one?':'When will you arrive?',bkTimes(day),{err:'slot'})+gMenus(pubSlot(gp.slot),gp)
         +(PUB.areas.length?bkSec('Where would you like to sit?',bkAreas()):'')+map
         +bkSec('Your details',bkPerson('data-gp','',gp.f,true)+`<label class="f bk-wide">Anything we should know?<textarea data-gp="note" rows="2" maxlength="500" placeholder="Birthday, allergies, step-free access (optional)">${esc(gp.f.note)}</textarea></label><label class="chk"><input type="checkbox" data-gp="consent" ${gp.f.consent?'checked':''}>Send me offers and events from ${esc(PV.name)} on WhatsApp and email</label>`)}
     if(cur.k==='guests')inner=`<p class="bk-hint">Everyone gets their own pass, on their own WhatsApp number.</p>`+gp.others.map((o,i)=>bkSec(esc(o.name.trim())||'Guest '+(i+2),bkPerson('data-gpo',i+':',o))).join('');
@@ -99,7 +105,7 @@ function guestPhone(){
       <footer class="bk-bar">${gp.err||n?`<div class="err" role="alert">${esc(gp.err||(n===1?'One thing is missing above.':`${n} things are missing above.`))}</div>`:''}<div class="bk-sum"><b>${esc(dayStrP(gp.day))}${s?', '+t12(hm2min(s.from)):''}</b><span>${gN(gp.party)}${PUB.areas.length?', '+esc(pubAR(gp.area).name):''}</span></div><button class="gbtn" data-a="${cur.k==='review'?'gpsubmit':'gpnext'}" ${gp.busy?'disabled':''}>${cur.k==='review'?(gp.busy?'Sending…':I.instant?'Book table':'Send request'):'Continue'}</button></footer>
       ${cur.k==='review'?`<p class="bk-terms">By ${I.instant?'booking':'sending'} you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/refunds" target="_blank" rel="noopener">deposit rules</a>.</p>`:''}`;
   }else{const st=gp.st;
-    side=st?bkPass(PV,[['Night',nightTxt(st.date)],['Guests',String(st.partySize)],['Arrival',st.time.split(' to ').map(x=>t12(hm2min(x))).join(' to '),1],...(st.area?[['Area',st.area]]:[]),...(st.table?[['Table',st.table]]:[])],{pill:pillFor(PILL[st.status]||st.status),code:st.code}):bkPass(PV,[]);
+    side=st?bkPass(PV,[['Night',nightTxt(st.date)],['Guests',String(st.partySize)],['Arrival',(st.sitting?st.sitting+', ':'')+st.time.split(' to ').map(x=>t12(hm2min(x))).join(' to '),1],...(st.area?[['Area',st.area]]:[]),...(st.table?[['Table',st.table]]:[]),...(st.menus?.length?[['Set menus',st.menus.map(m=>`${m.qty} × ${m.name}`).join(', '),1]]:[])],{pill:pillFor(PILL[st.status]||st.status),code:st.code}):bkPass(PV,[]);
     main=st?bkStatus(st):'<div class="loading">Loading…</div>'}
   const socials=Object.entries(I.socials||{}).filter(([,u])=>u).map(([k,u])=>`<a href="https://${esc(u.replace(/^https?:\/\//,''))}" target="_blank" rel="noopener">${esc(k)}</a>`).join('');
   const foot=!form||gp.w===0?`<div class="bk-foot">${bkSec('Getting there',locCard({...PV,photoUrl:null})+(PV.phone?`<p class="bk-hint">Questions? Call <a class="num" href="tel:${esc(PV.phone.replace(/[^\d+]/g,''))}">${esc(fmtPhone(PV.phone))}</a></p>`:''))}${socials?`<div class="bk-soc">${socials}</div>`:''}${LEGAL}</div>`:'';
@@ -144,16 +150,16 @@ gpday:v=>{S.gp.day=+v;S.gp.slot=null;S.gp.table=null;S.gp.wl=null;render()},
 gpmonth:v=>{const n=$('#bknights'),b=n?.children[+v];if(b)n.scrollTo({left:b.offsetLeft-n.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},
 gpprev:()=>{S.gp.err='';S.gp.errs={};S.gp.w=Math.max(0,S.gp.w-1);render();toTop()},
 gpnext:()=>{const gp=S.gp;gp.err='';gp.errs=stepErrs(wsteps()[gp.w].k);const ok=!Object.keys(gp.errs).length;if(ok)gp.w++;render();ok?toTop():toFirstErr()},
-gpslot:v=>{S.gp.slot=v;gpFix('slot');render()},
+gpslot:v=>{S.gp.slot=v;gMenuTrim(S.gp);gpFix('slot','menus');render()},
 gpset:v=>{const gp=S.gp;gp.party=Math.max(1,Math.min(20,+v));
   const s=pubSlot(gp.slot);if(s&&s.placesLeft!=null&&s.placesLeft<gp.party)gp.slot=null;
-  if(gp.table&&pubEL(gp.table)?.seats<gp.party)gp.table=null;render()},
+  if(gp.table&&pubEL(gp.table)?.seats<gp.party)gp.table=null;gMenuTrim(gp);render()},
 gpparty:v=>ACT.gpset(S.gp.party+ +v),
 gparea:v=>{const gp=S.gp;gp.area=v;if(gp.table&&pubEL(gp.table)?.zone!==v)gp.table=null;render()},
 gptable:v=>{const gp=S.gp,t=pubEL(v);if(t.seats<gp.party){toast(`Table ${t.name} has ${t.seats} seats. Pick a bigger one or fewer guests.`);return}gp.table=gp.table===v?null:v;if(gp.table&&t.zone)gp.area=t.zone;gpFix('table');render()},
 gpsubmit:async()=>{const gp=S.gp,f=gp.f;if(gp.busy)return;gp.busy=true;gp.err='';render();
   const P=o=>({name:o.name.trim(),...(o.phone.trim()?{phone:o.phone.trim()}:{}),...(/^\S+@\S+\.\S+$/.test(o.email.trim())?{email:o.email.trim()}:{}),...(o.ig.trim()?{instagram:o.ig.trim().replace(/^@/,'')}:{}),...(o.gender?{gender:o.gender.toLowerCase()}:{})});
-  try{const r=await pubPost(`/venues/${PUB.slug}/bookings`,{...(REF()?{ref:REF()}:{}),...(SRCQ()?{src:SRCQ()}:{}),date:PDAYS[gp.day][3],slotId:gp.slot,...(gp.area?{zoneId:gp.area}:{}),...(gp.table?{tableId:gp.table}:{}),partySize:gp.party,...(f.note.trim()?{note:f.note.trim()}:{}),
+  try{const r=await pubPost(`/venues/${PUB.slug}/bookings`,{...(REF()?{ref:REF()}:{}),...(SRCQ()?{src:SRCQ()}:{}),date:PDAYS[gp.day][3],slotId:gp.slot,...(gp.area?{zoneId:gp.area}:{}),...(gp.table?{tableId:gp.table}:{}),partySize:gp.party,...gMenuBody(pubSlot(gp.slot),gp),...(f.note.trim()?{note:f.note.trim()}:{}),
       booker:{...P(f),whatsappOptIn:!!f.consent,emailOptIn:!!f.consent},guests:PUB.info.askNames?gp.others.map(P):[]});
     gp.code=r.code;gp.step='status';gp.busy=false;PUB.days={};
     if(GUEST)history.replaceState(null,'','/b/'+r.code);

@@ -1,5 +1,5 @@
 /* Service on the floor: past bills and reprints, auto print, tips, waiters and their tables,
-   the team report, stock and the bottles report, table QR ordering, and offline mode.
+   the team report, stock and the bottles report, and offline mode.
    Loaded after app.js and uses its helpers. */
 
 /* ================= waiters and their tables ================= */
@@ -85,7 +85,7 @@ tmprint:()=>{const D=TM.data;if(!D)return;const [f,t]=tmRange(TM.range),when=f==
 
 /* Extra sheets, before app.js's own fallbacks. */
 const _orderSheet=orderSheet;
-orderSheet=d=>{if(d.k==='bills')return billsSheet();if(d.k==='team')return teamSheet();if(d.k==='restock')return restockSheet();if(d.k==='tqr')return tqrSheet();
+orderSheet=d=>{if(d.k==='bills')return billsSheet();if(d.k==='team')return teamSheet();if(d.k==='restock')return restockSheet();
   if(d.k==='wpick'){const b=B(d.id),o=S.orders[d.id];if(!b)return null;
     return [`Waiter · Table ${esc(TN(b.table))}`,`<p class="mute" style="margin:0 0 12px">Who looks after this table. They see its order and get its tips.</p><div class="stack" style="margin-top:0">${waiterStaff().map(m=>`<button class="btn ${o?.waiterId===m.userId?'':'ghost'} wide" style="justify-content:space-between" data-a="wset" data-v="${d.id}|${m.userId}"><span>${esc(m.name)}</span><span style="font-weight:400;opacity:.8">${esc(m.roleName||ROLE_NAME[m.role]||'')}</span></button>`).join('')}<button class="btn ghost wide" data-a="wset" data-v="${d.id}|">Nobody</button></div>`]}
   return _orderSheet(d)};
@@ -130,103 +130,6 @@ skprint:()=>{const D=SK.data;if(!D)return;printPaper('Bottles',`<div class="rc">
 document.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='restock'&&f.id!=='recount')return;e.preventDefault();e.stopImmediatePropagation();
   const m=MENU_ALL.find(x=>x.id===SK.re);if(!m)return;const body=f.id==='restock'?{add:parseInt($('#readd').value,10)}:{set:parseInt($('#reset').value,10)};
   const r=await act(()=>POST(vurl(`/menu/${m.id}/stock`),body),r=>`${m.name}: ${r.stock} in stock`);if(r){closeSheet();SK.data=null;render()}},true);
-
-/* ================= table QR ordering: venue setup ================= */
-const TO=()=>VENUES[S.vi].raw?.settings?.tableOrdering||{on:false,pay:false};
-function toCard(){const t=TO(),pay=LIVE_INT?.paymob!==false;
-  return `<div class="bigbox"><h3>Order from the table</h3><p class="mute" style="font-size:14px;margin:4px 0 6px">A QR on each table opens your menu on the guest's phone. Their order goes straight to the kitchen and bar, on the table's bill. They can order once a waiter seats them.</p>
-  <div class="conn"><div><b>Guests order by QR</b><div class="mute" style="font-size:14px">${t.on?'On':'Off. The QR shows the menu only.'}</div></div><button class="toggle ${t.on?'on':''}" data-a="toset" data-v="on" role="switch" aria-checked="${!!t.on}" aria-label="Guests order by QR"></button></div>
-  <div class="conn" ${t.on?'':'style="opacity:.5"'}><div><b>Guests pay from their phone</b><div class="mute" style="font-size:14px">Card or wallet by Paymob, with a tip for the waiter${pay?'':'. Paymob is not connected yet.'}</div></div><button class="toggle ${t.pay?'on':''}" data-a="toset" data-v="pay" role="switch" aria-checked="${!!t.pay}" aria-label="Guests pay from their phone" ${t.on?'':'disabled'}></button></div>
-  <button class="btn ghost wide" style="margin-top:12px" data-a="tqr">${ic('print')}Table QR codes</button></div>`}
-const TQ={list:null};
-function tqrSheet(){const L=TQ.list;return ['Table QR codes',!L?'<div class="loading">Loading…</div>':!L.length?'<div class="empty">Draw your tables on the floor map first.</div>':
-  `<p class="mute" style="margin:0 0 12px">Print them and put each one on its table. A code stays the same, so print once.</p><div class="tqgrid">${L.map(t=>`<a class="tqcard" href="${esc(t.url)}" target="_blank" rel="noopener"><div class="tqqr">${qrSVG(t.url)}</div><b>${esc(t.name)}</b></a>`).join('')}</div>
-  <div class="stack"><button class="btn teal" data-a="tqprint">${ic('print')}Print all (A4)</button></div>`]}
-Object.assign(ACT,{
-toset:k=>{const t={...TO()};t[k]=!t[k];if(k==='on'&&!t.on)t.pay=false;saveSettings({tableOrdering:t},'tableOrdering');render();toast(k==='on'?(t.on?'Guests can order from the table':'Table ordering is off'):(t.pay?'Guests can pay from their phone':'Paying from the phone is off'))},
-tqr:async()=>{TQ.list=null;openSheet({k:'tqr'});try{TQ.list=await GET(vurl('/table-qr'))}catch(e){toast(e.message);TQ.list=[]}if(S.sheet?.k==='tqr')openSheet(S.sheet,true)},
-tqprint:()=>{const L=TQ.list||[],VN=VENUES[S.vi].name,f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';document.body.appendChild(f);
-  const d=f.contentDocument;d.open();d.write(`<!doctype html><html><head><meta charset="utf-8"><title>Table QR codes</title><style>@page{size:A4;margin:10mm}body{margin:0;font:14px Archivo,Arial,sans-serif;color:#111}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}.c{border:1.5px solid #111;border-radius:5mm;padding:6mm 5mm;text-align:center;break-inside:avoid}.c svg{width:42mm;height:42mm;display:block;margin:0 auto 3mm}.c svg path{fill:#111}.v{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#555}.t{font-size:26px;font-weight:800;margin:1mm 0}.s{font-size:12px}</style></head><body><div class="g">${L.map(t=>`<div class="c"><div class="v">${esc(VN)}</div><div class="t">${esc(t.name)}</div>${qrSVG(t.url)}<div class="s">Scan to see the menu and order</div></div>`).join('')}</div></body></html>`);d.close();
-  setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(_){}setTimeout(()=>f.remove(),60000)},200)},
-});
-
-/* ================= the guest's table page: /q/<token> ================= */
-const TB={tok:null,d:null,err:'',tab:'menu',cat:null,cart:[],opt:null,busy:false,tip:10,sent:null,paid:false};
-async function bootTable(path){TB.tok=path.split('/')[2];TB.paid=new URLSearchParams(location.search).has('paid');
-  document.body.classList.add('guestmode');$('#guest').hidden=false;VENUES=[];S={vi:0,gp:newGP(),evp:newEVP(),sheet:null,events:[],bookings:[],guests:[],orders:{}};GUEST={kind:'table'};
-  try{const c=JSON.parse(sessionStorage.getItem('xtra.cart:'+TB.tok)||'[]');if(Array.isArray(c))TB.cart=c}catch(_){}
-  render();await tbLoad();if(TB.paid){TB.tab='bill';history.replaceState(null,'',location.pathname)}render();
-  setInterval(()=>{if(document.visibilityState==='visible'&&!TB.busy&&!TB.opt)tbLoad().then(render)},15000)}
-async function tbLoad(){try{TB.d=await pubGet(`/table/${TB.tok}`);document.title=`${TB.d.venue.name} · Table ${TB.d.table.name}`;TB.err='';if(!TB.cat||!TB.d.menu.some(m=>m.category===TB.cat))TB.cat=TB.d.menu[0]?.category||null;
-  TB.cart=TB.cart.filter(c=>TB.d.menu.some(m=>m.id===c.id));tbSave()}catch(e){TB.err=e.status===404?'This table code is not valid any more. Ask your waiter.':e.message}}
-const tbSave=()=>{try{sessionStorage.setItem('xtra.cart:'+TB.tok,JSON.stringify(TB.cart))}catch(_){}};
-const tbItem=id=>TB.d?.menu.find(m=>m.id===id);
-const tbUnit=c=>{const m=tbItem(c.id);return (m?.price||0)+(c.opts||[]).reduce((s,o)=>s+(o.price||0),0)};
-const tbCount=()=>TB.cart.reduce((s,c)=>s+c.qty,0),tbSum=()=>TB.cart.reduce((s,c)=>s+tbUnit(c)*c.qty,0);
-const gm=n=>'EGP'+NB+(Math.round(n)/100).toLocaleString('en-US',{minimumFractionDigits:Math.round(n)%100?2:0,maximumFractionDigits:2});
-const _guestView=guestView;
-guestView=()=>GUEST?.kind==='table'?tableView():_guestView();
-function tableView(){const D=TB.d,col=D?.venue.color||'#12153f';
-  if(TB.err)return guestShell(`<div class="gdone"><h2 style="font-size:22px">Sorry</h2><p style="margin:0;color:#5b6280">${esc(TB.err)}</p></div>`);
-  if(!D)return guestShell('<div class="loading">Loading the menu…</div>');
-  const logo=D.venue.logoUrl?`<img class="vlogo" src="${esc(D.venue.logoUrl)}" alt="">`:`<span class="vlogo mono">${esc(D.venue.name[0]||'X')}</span>`;
-  const top=`<div class="qtop">${logo}<div><b>${esc(D.venue.name)}</b><span>Table ${esc(D.table.name)}</span></div></div>`;
-  if(!D.on)return guestShell(top+`<div class="gbody"><div class="qnote">Ordering from the table is not on here tonight. Your waiter will take your order.</div></div>`,col);
-  const B2=D.bill,tabs=D.seated?`<div class="qtabs"><button class="${TB.tab==='menu'?'on':''}" data-a="qtab" data-v="menu">Menu</button><button class="${TB.tab==='bill'?'on':''}" data-a="qtab" data-v="bill">Your bill${B2?.bill?.total?` · ${gm(B2.bill.total)}`:''}</button></div>`:'';
-  let body='';
-  if(TB.paid&&!D.seated)body=`<div class="gdone"><span class="okic">${ic('ok')}</span><h2 style="font-size:24px">Paid. Thank you</h2><p style="margin:0;color:#5b6280">Your receipt is on its way to your email if the venue has it. Enjoy the rest of your night.</p></div>`;
-  else if(TB.tab==='bill'&&D.seated)body=qBill();
-  else body=qMenu();
-  return guestShell(top+tabs+body+(TB.opt?qOpt():'')+(TB.tab==='menu'&&!TB.opt&&tbCount()&&!TB.review?`<div class="qcart"><button class="gbtn" data-a="qreview"><span>View order · ${tbCount()}</span><span class="num">${gm(tbSum())}</span></button></div>`:'')+(TB.review?qReview():''),col)}
-function qMenu(){const D=TB.d,cats=[...new Set(D.menu.map(m=>m.category))];
-  if(!D.menu.length)return '<div class="gbody"><div class="qnote">The menu is empty right now. Ask your waiter.</div></div>';
-  return `${D.seated?'':`<div class="gbody" style="padding-bottom:0"><div class="qnote">Have a look. Once your waiter seats you, you can order from here.</div></div>`}
-  ${TB.sent?`<div class="gbody" style="padding-bottom:0"><div class="qsent"><b>Order sent${TB.sent.no?' · #'+TB.sent.no:''}</b><span>We are preparing it. Add more any time.</span></div></div>`:''}
-  <div class="qcats">${cats.map(c=>`<button class="chip ${TB.cat===c?'on':''}" data-a="qcat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-  <div class="qlist">${D.menu.filter(m=>m.category===TB.cat).map(m=>{const n=TB.cart.filter(c=>c.id===m.id).reduce((s,c)=>s+c.qty,0);
-    return `<div class="qitem"><div><b>${esc(m.name)}</b>${m.description?`<p>${esc(m.description)}</p>`:''}<span class="num">${gm(m.price)}${m.options.length?' · <span class="mute">extras</span>':''}</span></div>${D.seated?`<button class="qadd ${n?'on':''}" data-a="qadd" data-v="${m.id}" aria-label="Add ${esc(m.name)}">${n||'+'}</button>`:''}</div>`}).join('')}</div>`}
-function qOpt(){const P=TB.opt,m=tbItem(P.id);if(!m)return '';const extra=(P.opts||[]).reduce((s,o)=>s+o.price,0);
-  return `<div class="qover" data-a="qoptx"></div><div class="qpanel"><div class="qph"><h3>${esc(m.name)}</h3><button class="x" data-a="qoptx" aria-label="Close">×</button></div>
-  ${m.options.map((g,gi)=>`<div class="ogrp"><h4>${esc(g.name)} <span class="mute">${g.required?'pick one':g.multi?'pick any':'optional'}</span></h4><div class="ochips">${g.choices.map((c,ci)=>`<button class="chip ${(P.opts||[]).some(o=>o.group===g.name&&o.name===c.name)?'on':''}" data-a="qpick" data-v="${gi}:${ci}">${esc(c.name)}${c.price?` +${gm(c.price)}`:''}</button>`).join('')}</div></div>`).join('')}
-  <label class="f">Note<input id="qnote" maxlength="200" placeholder="No ice, no onions" value="${esc(P.note||'')}" autocomplete="off"></label>
-  <div class="ofoot"><div class="stepper"><button type="button" data-a="qoq" data-v="-1" aria-label="Fewer">−</button><b class="num">${P.qty}</b><button type="button" data-a="qoq" data-v="1" aria-label="More">+</button></div><button class="gbtn" style="width:auto;flex:1" data-a="qoptadd">Add · ${gm((m.price+extra)*P.qty)}</button></div></div>`}
-function qReview(){return `<div class="qover" data-a="qrevx"></div><div class="qpanel"><div class="qph"><h3>Your order</h3><button class="x" data-a="qrevx" aria-label="Close">×</button></div>
-  ${TB.cart.map((c,i)=>{const m=tbItem(c.id);return `<div class="qline"><div><b>${esc(m?.name||'')}</b>${(c.opts||[]).length||c.note?`<span class="mute">${esc([(c.opts||[]).map(o=>o.name).join(', '),c.note].filter(Boolean).join(' · '))}</span>`:''}</div><div class="stepper sm"><button data-a="qcq" data-v="${i}:-1" aria-label="One less">−</button><b class="num">${c.qty}</b><button data-a="qcq" data-v="${i}:1" aria-label="One more">+</button></div><span class="num">${gm(tbUnit(c)*c.qty)}</span></div>`}).join('')}
-  <div class="sum tot"><span>Total</span><span class="num">${gm(tbSum())}</span></div><p class="mute" style="font-size:13px;margin:0 0 12px">Service ${TB.d.venue.serviceRate}% and VAT ${TB.d.venue.vatRate}% are added to your bill.</p>
-  <button class="gbtn" data-a="qsend" ${TB.busy?'disabled':''}>${TB.busy?'Sending…':'Send order'}</button></div>`}
-function qBill(){const B2=TB.d.bill,b=B2?.bill;if(!B2||!B2.lines.length)return `<div class="gbody"><div class="qnote">Nothing ordered yet. Pick from the menu, or ask your waiter.</div></div>`;
-  const left=b.remaining,tip=Math.round(left*TB.tip/100);
-  return `<div class="gbody"><div class="qbill">${B2.lines.map(l=>`<div class="qline"><div><b>${l.qty} × ${esc(l.name)}</b>${l.extras?`<span class="mute">${esc(l.extras)}</span>`:''}</div><span class="qst ${l.status==='ready'?'ok':''}">${esc(l.status)}</span><span class="num">${gm(l.total)}</span></div>`).join('')}</div>
-  <div><div class="sum"><span>Items</span><span class="num">${gm(b.subtotal)}</span></div>${b.minSpendTopUp?`<div class="sum"><span>Minimum spend top-up</span><span class="num">${gm(b.minSpendTopUp)}</span></div>`:''}<div class="sum"><span>Service ${TB.d.venue.serviceRate}%</span><span class="num">${gm(b.service)}</span></div><div class="sum"><span>VAT ${TB.d.venue.vatRate}%</span><span class="num">${gm(b.vat)}</span></div>${b.depositCredit?`<div class="sum"><span>Deposit paid</span><span class="num">−${gm(b.depositCredit)}</span></div>`:''}${b.paid?`<div class="sum"><span>Paid</span><span class="num">−${gm(b.paid)}</span></div>`:''}<div class="sum tot"><span>${b.paid?'Left to pay':'Total'}</span><span class="num">${gm(left)}</span></div></div>
-  ${left>0&&TB.d.pay?`<div><div class="lbl">Tip for your waiter</div><div class="qtips">${[0,5,10,15].map(p=>`<button class="chip ${TB.tip===p?'on':''}" data-a="qtip" data-v="${p}">${p?p+'%':'No tip'}</button>`).join('')}</div></div>
-  <button class="gbtn" data-a="qpay" ${TB.busy?'disabled':''}>${TB.busy?'Opening payment…':`Pay ${gm(left+tip)}`}</button>`:''}
-  ${left>0?`<button class="gbtn ghost" data-a="qask" ${B2.billAsked?'disabled':''}>${B2.billAsked?'Your waiter is bringing the bill':TB.d.pay?'Pay with the waiter instead':'Ask for the bill'}</button>`:''}</div>`}
-Object.assign(ACT,{
-qtab:v=>{TB.tab=v;TB.sent=null;render();if(v==='bill')tbLoad().then(render)},
-qcat:v=>{TB.cat=v;render()},
-qadd:v=>{const m=tbItem(v);if(!m)return;if(m.options.length){TB.opt={id:v,qty:1,opts:[],note:''};return render()}
-  const c=TB.cart.find(x=>x.id===v&&!(x.opts||[]).length&&!x.note);if(c)c.qty++;else TB.cart.push({id:v,qty:1,opts:[],note:''});TB.sent=null;tbSave();render()},
-qoptx:()=>{TB.opt=null;render()},
-qpick:v=>{const [gi,ci]=v.split(':').map(Number),P=TB.opt,g=tbItem(P.id).options[gi],c=g.choices[ci],has=P.opts.some(o=>o.group===g.name&&o.name===c.name);
-  if(g.multi)P.opts=has?P.opts.filter(o=>!(o.group===g.name&&o.name===c.name)):[...P.opts,{group:g.name,name:c.name,price:c.price||0}];
-  else P.opts=[...P.opts.filter(o=>o.group!==g.name),...(has&&!g.required?[]:[{group:g.name,name:c.name,price:c.price||0}])];render()},
-qoq:v=>{TB.opt.qty=Math.max(1,Math.min(20,TB.opt.qty+ +v));render()},
-qoptadd:()=>{const P=TB.opt,m=tbItem(P.id),miss=m.options.find(g=>g.required&&!P.opts.some(o=>o.group===g.name));if(miss)return toast(`Pick ${miss.name.toLowerCase()}`);
-  TB.cart.push({id:P.id,qty:P.qty,opts:P.opts,note:(P.note||'').trim()});TB.opt=null;TB.sent=null;tbSave();render()},
-qreview:()=>{TB.review=true;render()},
-qrevx:()=>{TB.review=false;render()},
-qcq:v=>{const [i,d]=v.split(':').map(Number),c=TB.cart[i];if(!c)return;c.qty+=d;if(c.qty<=0)TB.cart.splice(i,1);if(!TB.cart.length)TB.review=false;tbSave();render()},
-qsend:async()=>{if(TB.busy||!TB.cart.length)return;TB.busy=true;render();TB.key=TB.key||('g'+Date.now().toString(36)+Math.random().toString(36).slice(2,8));
-  try{const r=await fetch(`/api/public/table/${TB.tok}/order`,{method:'POST',headers:{'content-type':'application/json','idempotency-key':TB.key},body:JSON.stringify({items:TB.cart.map(c=>({menuItemId:c.id,qty:c.qty,note:c.note||'',options:(c.opts||[]).map(o=>({group:o.group,name:o.name}))}))})});
-    const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.message||'Could not send. Try again.');if(r.status===409)await tbLoad()}
-    else{TB.cart=[];TB.key=null;TB.review=false;TB.sent={no:j.ticketNo};tbSave();if(TB.d)TB.d.bill=j.bill;await tbLoad()}}
-  catch(_){toast('No connection. Your order is kept here, try again in a moment.')}TB.busy=false;render()},
-qtip:v=>{TB.tip=+v;render()},
-qpay:async()=>{if(TB.busy)return;const left=TB.d.bill?.bill?.remaining||0;TB.busy=true;render();
-  try{const r=await pubPost(`/table/${TB.tok}/pay`,{tip:Math.round(left*TB.tip/100)});location.href=r.checkoutUrl}catch(e){toast(e.message);TB.busy=false;render()}},
-qask:async()=>{try{const r=await pubPost(`/table/${TB.tok}/bill`,{});TB.d.bill=r.bill;toast('Your waiter is on the way with the bill');render()}catch(e){toast(e.message)}},
-});
-document.addEventListener('input',e=>{if(e.target.id==='qnote'&&TB.opt)TB.opt.note=e.target.value});
 
 /* ================= offline mode for waiters ================= */
 /*
