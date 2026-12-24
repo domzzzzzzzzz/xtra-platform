@@ -32,6 +32,7 @@ import reminders from './modules/reminders.js';
 import receipts from './modules/receipts.js';
 import service from './modules/service.js';
 import tableMenu, { tableMeta } from './modules/table-menu.js';
+import fnb from './modules/fnb.js';
 import billing from './modules/billing.js';
 import door from './modules/door.js';
 import tableWaitlist from './modules/table-waitlist.js';
@@ -64,7 +65,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, ticketRequests]) await api.register(m);
+    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, ticketRequests]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);

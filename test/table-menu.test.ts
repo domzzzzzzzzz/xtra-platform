@@ -148,3 +148,31 @@ describe('sharing the bill online', () => {
     expect(c[0].note).toContain(((total - rest) / 100).toLocaleString('en-US'));
   });
 });
+
+describe('the F&B screen', () => {
+  it('lists the night, where each order came from and what sells', async () => {
+    const r = await as(owner).get(`${v()}/fnb`);
+    expect(r.status).toBe(200);
+    const o = r.body.orders.find((x: any) => x.table === 'T1' && x.items.some((i: any) => i.name === 'Kofta'));
+    expect(o).toMatchObject({ byGuest: true });
+    expect(r.body.totals.orders).toBe(r.body.orders.length);
+    expect(r.body.totals.byGuest).toBeGreaterThan(0);
+    expect(r.body.totals.sales).toBe(r.body.orders.reduce((s: number, x: any) => s + x.total, 0));
+    expect(r.body.items.map((i: any) => i.name)).toContain('Kofta');
+    expect(r.body.vendors[0]).toMatchObject({ id: ids.grill, name: 'Grill' });
+  });
+
+  it('leaves out what a waiter has not sent, other nights and staff without setup', async () => {
+    const before = (await as(owner).get(`${v()}/fnb`)).body.totals.orders;
+    const tab = (await api.post(`${v()}/tabs`, { guestName: 'Typing', partySize: 1 })).body.id;
+    await api.post(`${v()}/tabs/${tab}/items`, { items: [{ menuItemId: ids.water, qty: 1 }] });
+    expect((await api.get(`${v()}/fnb`)).body.totals.orders).toBe(before);
+    await api.post(`${v()}/tabs/${tab}/send`, {});
+    const now = (await api.get(`${v()}/fnb`)).body;
+    expect(now.totals.orders).toBe(before + 1);
+    expect(now.orders[0]).toMatchObject({ byGuest: false, waiter: 'Owner', guest: 'Typing', status: 'preparing' });
+    expect((await api.get(`${v()}/fnb?night=2020-01-01`)).body.orders).toEqual([]);
+    expect((await api.get(`${v()}/fnb?night=soon`)).status).toBe(400);
+    expect((await as(omar).get(`${v()}/fnb`)).status).toBe(403);
+  });
+});

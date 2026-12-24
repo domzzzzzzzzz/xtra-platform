@@ -100,11 +100,7 @@ Object.assign(ACT,{
 mcount:()=>{const E=S.medit;E.count=!E.count;if(E.count&&E.stock==='')E.stock=E.stock0??'';openSheet(S.sheet,true)},
 mbottle:()=>{S.medit.bottle=!S.medit.bottle;openSheet(S.sheet,true)},
 });
-const SK={tab:'items',range:'today',data:null,re:null};
-const _vMenu=vMenu;
-vMenu=()=>{const seg=`<div class="seg mtabs">${[['items','Items'],['stock','Stock and bottles']].map(([k,l])=>`<button class="${SK.tab===k?'on':''}" data-a="sktab" data-v="${k}">${l}${k==='stock'&&MENU_ALL.some(m=>m.stock===0)?` <span class="ct">${MENU_ALL.filter(m=>m.stock===0).length}</span>`:''}</button>`).join('')}</div>`;
-  if(SK.tab!=='stock'){const h=_vMenu(),i=h.search(/<section class="mcat"|<div class="bigbox empty"/);return i<0?h+seg:h.slice(0,i)+seg+h.slice(i)}
-  return head('Menu','Counted items and bottles: what sold, what came in, what is left',`<button class="btn" data-a="mnew">Add item</button>`)+seg+stockView()};
+const SK={range:'today',data:null,re:null};
 async function skLoad(){const [f,t]=tmRange(SK.range);try{SK.data=await GET(vurl(`/menu/stock?from=${f}&to=${t}`))}catch(e){toast(e.message)}render()}
 function stockView(){const D=SK.data;if(!D){skLoad();return '<div class="loading">Loading…</div>'}
   const seg=`<div class="seg">${[['today','Tonight'],['yesterday','Last night'],['7','7 days'],['30','30 days']].map(([k,l])=>`<button class="${SK.range===k?'on':''}" data-a="skr" data-v="${k}">${l}</button>`).join('')}</div>`;
@@ -118,7 +114,6 @@ function restockSheet(){const m=MENU_ALL.find(x=>x.id===SK.re);if(!m)return null
   <form id="restock" class="stack" style="margin-top:0"><label class="f">Bottles that came in<input id="readd" type="number" min="1" max="10000" step="1" inputmode="numeric" required placeholder="6" autocomplete="off"></label><button class="btn teal" type="submit">Add to stock</button></form>
   <h3 style="margin-top:18px">Or after a count</h3><form id="recount" class="stack" style="margin-top:8px"><label class="f">Counted on the shelf<input id="reset" type="number" min="0" max="100000" step="1" inputmode="numeric" required value="${m.stock??''}" autocomplete="off"></label><button class="btn ghost" type="submit">Set the stock</button></form>`]}
 Object.assign(ACT,{
-sktab:v=>{SK.tab=v;if(v==='stock')SK.data=null;render()},
 skr:v=>{SK.range=v;SK.data=null;render()},
 skadd:v=>{SK.re=v;openSheet({k:'restock'})},
 skcsv:()=>{const D=SK.data;if(!D)return;const q=x=>/[",\n]/.test(String(x))?`"${String(x).replace(/"/g,'""')}"`:x;
