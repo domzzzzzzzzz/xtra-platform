@@ -19,6 +19,7 @@ import { notifyWaitlist } from './waitlist.js';
 import { eventChanged } from './guest-messages.js';
 import { notifyGuest } from '../integrations/notify.js';
 import { designInput } from './ticket-design.js';
+import { chatReady } from './wa-replies.js';
 import { answerInvite, answerInput, nextSeat, plusLimit, rsvpInput, rsvpWhatsapp, sendInvitation } from './rsvp.js';
 
 /** One line of outgoing invitation messages: jobs run one after another, so a long list never floods WhatsApp or the mail server. */
@@ -133,6 +134,7 @@ export default async function ticketing(app: FastifyInstance) {
   app.get<{ Params: P }>('/venues/:venueId/events', async (req) => {
     await venueAccess(req, req.params.venueId, ['owner', 'manager', 'door']);
     const list = await db.select().from(schema.events).where(eq(schema.events.venueId, req.params.venueId)).orderBy(asc(schema.events.startsAt));
+    const [waRsvp, inChat] = await Promise.all([rsvpWhatsapp(), chatReady()]);
     return Promise.all(list.map(async (e) => {
       const map = await eventMap(e.id);
       const sold = await db.select({ zoneId: schema.tickets.zoneId, seatId: schema.tickets.seatId, n: sql<number>`count(*)::int`, inN: sql<number>`count(${schema.tickets.checkedInAt})::int`,
@@ -142,7 +144,7 @@ export default async function ticketing(app: FastifyInstance) {
       const paid = await db.select({ net: sql<number>`coalesce(sum(${schema.ticketOrders.subtotal} - ${schema.ticketOrders.discount}),0)::int`, n: sql<number>`count(*)::int` })
         .from(schema.ticketOrders).where(and(eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.status, 'paid'), eq(schema.ticketOrders.kind, 'sale')));
       return {
-        ...e, ...map, rsvpWhatsapp: rsvpWhatsapp(),
+        ...e, ...map, rsvpWhatsapp: waRsvp, rsvpInChat: inChat,
         soldByZone: Object.fromEntries(map.zones.map((z) => [z.id, sold.filter((s) => s.zoneId === z.id).reduce((a, s) => a + s.n, 0)])),
         soldSeats: [...new Set(sold.filter((s) => s.seatId).map((s) => s.seatId))],
         checkedIn: sold.reduce((a, s) => a + s.inN, 0),
@@ -394,8 +396,8 @@ export default async function ticketing(app: FastifyInstance) {
     if (b.channels.includes('email') && !b.email) throw badRequest('Add an email, or send by WhatsApp only', 'email_needed');
   };
   /** Until Meta approves the message with the two buttons, invitations that ask for a reply go by email. */
-  const checkRsvp = (e: Ev, people: { email?: string }[], channels: string[]) => {
-    if (!e.rsvp?.on || !channels.includes('whatsapp') || rsvpWhatsapp()) return;
+  const checkRsvp = async (e: Ev, people: { email?: string }[], channels: string[]) => {
+    if (!e.rsvp?.on || !channels.includes('whatsapp') || await rsvpWhatsapp()) return;
     const n = people.filter((p) => !p.email || !channels.includes('email')).length;
     if (n) throw badRequest(`WhatsApp has not approved the message with the Attending buttons yet. Send by email for now, or switch the reply off.${people.length > 1 ? ` ${n} of these guests would get nothing.` : ''}`, 'whatsapp_waiting');
   };
@@ -405,7 +407,7 @@ export default async function ticketing(app: FastifyInstance) {
     const e = await loadEvent(req.params.venueId, req.params.eventId);
     const b = parse(inviteBody, req.body);
     checkChannels(b);
-    checkRsvp(e, [b], b.channels);
+    await checkRsvp(e, [b], b.channels);
     if (e.startsAt.getTime() + 6 * 3600_000 < Date.now()) throw badRequest('This event is over', 'sales_closed');
     const { order, count, place } = await db.transaction(async (tx) => {
       await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, e.id)).for('update');
@@ -436,7 +438,7 @@ export default async function ticketing(app: FastifyInstance) {
     }), req.body);
     // Each person goes by the channels they have.
     if (b.people.some((p) => !p.phone && !p.email)) throw badRequest('Every person needs a WhatsApp number or an email', 'contact_needed');
-    checkRsvp(e, b.people, b.channels);
+    await checkRsvp(e, b.people, b.channels);
     if (e.startsAt.getTime() + 6 * 3600_000 < Date.now()) throw badRequest('This event is over', 'sales_closed');
     let skipped = 0;
     const made = await db.transaction(async (tx) => {
@@ -486,7 +488,7 @@ export default async function ticketing(app: FastifyInstance) {
     // Same channels as the first time, unless staff pick others.
     const used = await db.selectDistinct({ c: schema.messages.channel }).from(schema.messages).where(eq(schema.messages.ref, `order:${o.id}`));
     const channels = b.channels ?? (used.length ? used.map((u) => u.c) : undefined);
-    if (o.rsvp === 'pending') checkRsvp(e, [{ email: o.buyerEmail ?? undefined }], channels ?? ['whatsapp', 'email']);
+    if (o.rsvp === 'pending') await checkRsvp(e, [{ email: o.buyerEmail ?? undefined }], channels ?? ['whatsapp', 'email']);
     await sendInvitation(o, { channels });
     return { sent: true };
   });
@@ -498,9 +500,9 @@ export default async function ticketing(app: FastifyInstance) {
     const orders = await db.select().from(schema.ticketOrders).where(and(eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.kind, 'invite'), eq(schema.ticketOrders.status, 'paid'), eq(schema.ticketOrders.rsvp, 'pending')));
     if (!orders.length) return { sent: 0 };
     const used = await db.selectDistinct({ ref: schema.messages.ref, c: schema.messages.channel }).from(schema.messages).where(inArray(schema.messages.ref, orders.map((o) => `order:${o.id}`)));
-    const jobs: (() => Promise<unknown>)[] = [];
+    const jobs: (() => Promise<unknown>)[] = [], byWa = await rsvpWhatsapp();
     for (const o of orders) {
-      const channels = used.filter((u) => u.ref === `order:${o.id}`).map((u) => u.c).filter((c) => c === 'email' ? o.buyerEmail : o.buyerPhone && rsvpWhatsapp());
+      const channels = used.filter((u) => u.ref === `order:${o.id}`).map((u) => u.c).filter((c) => c === 'email' ? o.buyerEmail : o.buyerPhone && byWa);
       if (channels.length) jobs.push(() => sendInvitation(o, { channels, again: true }));
     }
     const job = sendInOrder(jobs);

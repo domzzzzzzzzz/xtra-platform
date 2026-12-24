@@ -26,8 +26,17 @@ export const platformSettings = pgTable('platform_settings', {
   id: integer('id').primaryKey().default(1),
   bookingFeeBps: integer('booking_fee_bps').notNull().default(500),
   feeVatBps: integer('fee_vat_bps').notNull().default(1400),
+  /** Set once an XTRA admin connected the WhatsApp number's replies to this system. */
+  waReplies: jsonb('wa_replies').$type<WaReplies>(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Guests' WhatsApp replies. `key` is the secret end of our webhook address and
+ * `verify` the word Meta sends back when it checks it. `forwardTo` is where the
+ * number's events went before: whatever is not ours is passed on there.
+ */
+export type WaReplies = { key: string; verify: string; forwardTo: string | null; connectedAt: string | null };
 
 export const users = pgTable('users', {
   id: id(),
@@ -617,6 +626,19 @@ export type RsvpSettings = {
   closesAt: string | null;
   /** The venue's own words on the reply page. Empty = the standard ones. */
   texts: { ask?: string; plus?: string; yes?: string; no?: string };
+  /** The venue's own messages in the WhatsApp chat. Empty = the standard ones. */
+  chat?: { plus?: string; number?: string; pass?: string; no?: string };
+};
+/** Where a guest is in the WhatsApp chat about their invitation. */
+export type RsvpChat = {
+  /** What we asked last and are waiting for. */
+  step?: 'plus' | 'number' | 'name' | null;
+  /** When we asked, and when they last wrote (free messages are allowed for 24 hours after that). */
+  at?: string; in?: string;
+  /** The +1's number while we ask for their name. */
+  phone?: string;
+  /** Answers in a row we could not read. */
+  tries?: number;
 };
 /** Where a line of text sits on the design: its centre, as a share of the picture's width and height. `size` is a share of the width. */
 export type DesignText = { on: boolean; x: number; y: number; size: number; color: string };
@@ -729,6 +751,7 @@ export const ticketOrders = pgTable('ticket_orders', {
   rsvpDoneAt: timestamp('rsvp_done_at', { withTimezone: true }),
   /** How many people this guest may bring. Null = what the event says. */
   plusMax: integer('plus_max'),
+  rsvpChat: jsonb('rsvp_chat').$type<RsvpChat>(),
   /** The buyer's answers to the event's questions, by question id. */
   answers: jsonb('answers').$type<Record<string, string>>(),
   /** Approval events: the approved request this order pays for. */
@@ -891,7 +914,9 @@ export const messages = pgTable('messages', {
 }, (t) => [index('messages_venue_idx').on(t.venueId), index('messages_to_idx').on(t.to, t.createdAt), index('messages_provider_idx').on(t.providerId), index('messages_ref_idx').on(t.ref)]);
 
 export type MessagePayload = {
-  whatsappTemplate?: { name: string; params: string[]; button?: string | string[]; header?: string; language?: string; headerMedia?: { type: 'image' | 'video'; link: string } } | null;
+  whatsappTemplate?: { name: string; params: string[]; button?: string | string[]; replies?: string[]; header?: string; language?: string; headerMedia?: { type: 'image' | 'video'; link: string } } | null;
+  /** A free message in an open chat: a picture on it, or buttons under it. */
+  chat?: { image?: string; buttons?: { id: string; title: string }[]; footer?: string } | null;
   html?: string;
   fromName?: string;
   replyTo?: string;

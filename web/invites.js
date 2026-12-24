@@ -232,7 +232,7 @@ const posterOk=e=>e&&e.poster&&!String(e.poster).startsWith('data:');
 /** What goes with the invitation, for the API: {kind,url} or nothing. */
 function invMedia(I,e){if(I.mpick==='poster'&&posterOk(e))return {kind:'image',url:e.poster};if(I.mpick==='upload'&&I.murl)return {kind:I.mkind,url:I.murl};return undefined}
 const mediaTag=(m,cls='')=>!m?'':m.kind==='video'?`<video class="${cls}" src="${esc(m.url)}#t=0.1" muted playsinline preload="metadata"></video>`:`<img class="${cls}" src="${esc(m.url)}" alt="">`;
-function invMsg(I,e,ctx){I.mpick=I.mpick||'none';I.note=I.note||'';const m=invMedia(I,e),bind=ctx==='imp'?'data-impf="note"':'data-inv="note"';
+function invMsg(I,e,ctx){I.mpick=I.mpick||(asks(e)&&posterOk(e)?'poster':'none');I.note=I.note||'';const m=invMedia(I,e),bind=ctx==='imp'?'data-impf="note"':'data-inv="note"';
   const opts=[['none','No picture'],...(posterOk(e)?[['poster','Event poster']]:[]),['upload',I.mkind==='video'&&I.murl?'Your video':I.murl?'Your picture':'Upload']];
   const first=(e&&S.inv&&ctx==='inv'&&S.inv.first)||'Sara';
   return `<div class="imsg"><div class="imsged">
@@ -240,7 +240,7 @@ function invMsg(I,e,ctx){I.mpick=I.mpick||'none';I.note=I.note||'';const m=invMe
       <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" data-imsgfile="${ctx}" hidden>
       ${I.mpick==='upload'?`<div class="imsgup">${I.mbusy?'<span class="mute">Uploading…</span>':`<button type="button" class="linkbtn" data-a="imsgpick" data-v="${ctx}">${I.murl?'Choose another file':'Choose a picture or an MP4 video'}</button><span class="mute">Picture up to 3 MB, video up to 16 MB.</span>`}</div>`:''}</div>
     <label class="f"><span>Message</span><textarea ${bind} rows="4" maxlength="1000" placeholder="Optional, like: Dress code is all white. Doors close at 11 PM." autocomplete="off">${esc(I.note)}</textarea></label></div>
-    <div class="wapv" aria-hidden="true"><small>WhatsApp preview</small><div class="wab">${mediaTag(m,'wam')}<p>Hi ${esc(first)}, ${asks(e)?'a place is reserved for you at':esc(VENUES[S.vi].name)+' invited you to'} ${esc(e?.name||'the event')} on ${esc((e?.night||'').replace('Tonight · ',''))}. ${I.note.trim()?esc(I.note.trim().replace(/\s*\n+\s*/g,' ')):asks(e)?'Your place is free.':'Your ticket is free.'}</p>${asks(e)?'<span class="wabtn">Attending</span><span class="wabtn">Not attending</span>':'<span class="wabtn">Open ticket</span>'}</div></div></div>`}
+    <div class="wapv" aria-hidden="true"><small>WhatsApp preview</small><div class="wab">${mediaTag(m,'wam')}<p>${asks(e)&&inChat(e)?chatInvite(e,first,I.note):`Hi ${esc(first)}, ${asks(e)?'a place is reserved for you at':esc(VENUES[S.vi].name)+' invited you to'} ${esc(e?.name||'the event')} on ${esc((e?.night||'').replace('Tonight · ',''))}. ${I.note.trim()?esc(I.note.trim().replace(/\s*\n+\s*/g,' ')):asks(e)?'Your place is free.':'Your ticket is free.'}`}</p>${asks(e)?'<span class="wabtn">Attending</span><span class="wabtn">Not attending</span>':'<span class="wabtn">Open ticket</span>'}</div></div></div>`}
 async function imsgUpload(ctx,file){const I=imsgObj(ctx);if(!I)return;
   try{let url,kind;
     if(file.type.startsWith('video/')){if(file.type!=='video/mp4')throw new Error('WhatsApp takes MP4 videos only');if(file.size>16*1024*1024)throw new Error('Video is too big. WhatsApp takes up to 16 MB.');

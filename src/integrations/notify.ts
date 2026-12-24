@@ -20,6 +20,8 @@ import { renderEmail, renderText, type EmailDoc } from './email-html.js';
  */
 export type WaTemplate = {
   name: string; params: string[]; button?: string | string[]; header?: string; language?: string;
+  /** For a template with reply buttons: what each one sends back to us when it is tapped. */
+  replies?: string[];
   /** For a template whose header is a picture or a video: a public https link to it. */
   headerMedia?: { type: 'image' | 'video'; link: string };
 };
@@ -40,6 +42,8 @@ export type Outgoing = {
   ref?: string | null;
   /** Meta-approved template. Needed for WhatsApp outside the 24h window. */
   whatsappTemplate?: WaTemplate | null;
+  /** A free message in an open WhatsApp chat: `body` with a picture above it, or with up to three reply buttons. */
+  chat?: MessagePayload['chat'];
   /** Email only. */
   html?: string;
   fromName?: string;
@@ -65,8 +69,20 @@ export function templatePayload(t: WaTemplate) {
       : t.header != null ? [{ type: 'header', parameters: [text(t.header)] }] : []),
     ...(t.params.length ? [{ type: 'body', parameters: t.params.map(text) }] : []),
     ...(t.button != null ? [t.button].flat().map((b, i) => ({ type: 'button', sub_type: 'url', index: String(i), parameters: [{ type: 'text', text: b }] })) : []),
+    ...(t.replies ?? []).map((r, i) => ({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: r }] })),
   ];
   return components.length ? { name: t.name, language: lang, components } : { name: t.name, language: lang };
+}
+
+/** A free message as Meta wants it: plain text, a picture with a caption, or text with reply buttons. */
+export function chatPayload(body: string, c?: MessagePayload['chat']) {
+  const image = c?.image ? { link: publicUrl(c.image) } : null;
+  if (c?.buttons?.length) {
+    return { type: 'interactive', interactive: { type: 'button', ...(image ? { header: { type: 'image', image } } : {}), body: { text: body.slice(0, 1024) },
+      ...(c.footer ? { footer: { text: c.footer.slice(0, 60) } } : {}), action: { buttons: c.buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title.slice(0, 20) } })) } } };
+  }
+  if (image) return { type: 'image', image: { ...image, caption: body.slice(0, 1024) } };
+  return { type: 'text', text: { body, preview_url: true } };
 }
 
 async function sendWhatsApp(m: Outgoing): Promise<{ status: string; providerId?: string }> {
@@ -74,7 +90,7 @@ async function sendWhatsApp(m: Outgoing): Promise<{ status: string; providerId?:
   const to = waNumber(m.to);
   const payload = m.whatsappTemplate
     ? { messaging_product: 'whatsapp', to, type: 'template', template: templatePayload(m.whatsappTemplate) }
-    : { messaging_product: 'whatsapp', to, type: 'text', text: { body: m.body, preview_url: true } };
+    : { messaging_product: 'whatsapp', to, ...chatPayload(m.body, m.chat) };
   const res = await fetch(`https://graph.facebook.com/v21.0/${config.whatsapp.phoneNumberId}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.whatsapp.token}`, 'Content-Type': 'application/json' },
@@ -96,24 +112,21 @@ const graph = async (path: string, init?: { method: string; body: unknown }) => 
   return data;
 };
 
-/** Where Meta sends events for our number: the number's own override, else the app's or the account's webhook. */
-export const whatsappWebhookUrl = () => `${config.publicAppUrl}/webhooks/whatsapp`;
+/** Where Meta sends our number's events. The most specific address wins: the number's own, the account's, then the app's. */
 export async function getNumberWebhook() {
-  const d = await graph(`${config.whatsapp.phoneNumberId}?fields=display_phone_number,webhook_configuration`);
-  return { number: d.display_phone_number as string | undefined, config: (d.webhook_configuration ?? null) as Record<string, string> | null };
+  const d = await graph(`${config.whatsapp.phoneNumberId}?fields=display_phone_number,verified_name,webhook_configuration`);
+  const c = (d.webhook_configuration ?? {}) as { phone_number?: string; whatsapp_business_account?: string; application?: string };
+  return { number: d.display_phone_number as string | undefined, name: d.verified_name as string | undefined, own: c.phone_number || null, shared: c.whatsapp_business_account || c.application || null };
 }
 
 /**
- * Points only our phone number's events at this system. The Meta app and the
- * WhatsApp account are shared with other brands, so their webhook is left alone.
- * Meta calls GET /webhooks/whatsapp with the verify token before it accepts.
+ * Points only our phone number's events somewhere, or (null) back to the
+ * account's own address. The Meta app and the WhatsApp account are shared with
+ * other brands, so their webhook is never touched. Meta calls the address with
+ * the verify word before it accepts it.
  */
-export async function setNumberWebhook() {
-  if (!whatsappReady()) throw new Error('WhatsApp is not set up');
-  if (!config.whatsapp.verifyToken) throw new Error('Set WHATSAPP_VERIFY_TOKEN first');
-  await graph(config.whatsapp.phoneNumberId, { method: 'POST', body: { webhook_configuration: { override_callback_uri: whatsappWebhookUrl(), verify_token: config.whatsapp.verifyToken } } });
-  return getNumberWebhook();
-}
+export const setNumberWebhook = (to: { url: string; verify: string } | null) =>
+  graph(config.whatsapp.phoneNumberId, { method: 'POST', body: { webhook_configuration: to ? { override_callback_uri: to.url, verify_token: to.verify } : { override_callback_uri: '' } } });
 
 /** "no-reply@x.com" becomes "<name> <no-reply@x.com>"; a value that has a name keeps it unless a name is given. */
 const fromHeader = (v: string, name?: string) => {
@@ -163,7 +176,7 @@ async function deliver(m: Outgoing) {
 export async function sendMessage(m: Outgoing) {
   if (m.channel === 'whatsapp') m = { ...m, to: normalizePhone(m.to) };
   const r = await deliver(m);
-  const payload: MessagePayload = { whatsappTemplate: m.whatsappTemplate ?? null, html: m.html, fromName: m.fromName, replyTo: m.replyTo ?? undefined };
+  const payload: MessagePayload = { whatsappTemplate: m.whatsappTemplate ?? null, ...(m.chat ? { chat: m.chat } : {}), html: m.html, fromName: m.fromName, replyTo: m.replyTo ?? undefined };
   const [row] = await db.insert(schema.messages).values({
     venueId: m.venueId ?? null, guestId: m.guestId ?? null, campaignId: m.campaignId ?? null, ref: m.ref ?? null,
     channel: m.channel, to: m.to, kind: m.kind, subject: m.subject ?? null, body: m.body,
@@ -184,7 +197,7 @@ export async function resend(id: string) {
   return sendMessage({
     channel: old.channel, to: old.to, kind: old.kind, subject: old.subject ?? undefined, body: old.body,
     venueId: old.venueId, guestId: old.guestId, campaignId: old.campaignId, ref: old.ref,
-    whatsappTemplate: p.whatsappTemplate ?? null, html: p.html, fromName: p.fromName, replyTo: p.replyTo,
+    whatsappTemplate: p.whatsappTemplate ?? null, chat: p.chat, html: p.html, fromName: p.fromName, replyTo: p.replyTo,
   });
 }
 

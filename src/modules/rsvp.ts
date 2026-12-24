@@ -23,6 +23,7 @@ import { parse } from '../lib/http.js';
 import { clientIp, limit } from '../lib/rate.js';
 import { emailParts, send } from '../integrations/notify.js';
 import { rsvpInvite } from './guest-messages.js';
+import { chatReady } from './wa-replies.js';
 import { maskPhone } from './pass-access.js';
 import { passTokens, walletChanged } from './passes.js';
 import { availability, byCount, expireHolds, placeOf, sendTickets } from './ticketing-service.js';
@@ -32,18 +33,20 @@ type Order = typeof schema.ticketOrders.$inferSelect;
 type Ev = typeof schema.events.$inferSelect;
 type Channel = 'whatsapp' | 'email';
 
-const words = z.string().trim().max(200).optional();
+const words = z.string().trim().max(200).optional(), note = z.string().trim().max(800).optional();
 export const rsvpInput = z.object({
   on: z.boolean(),
   plusMax: z.number().int().min(0).max(5).default(1),
-  askName: z.boolean().default(true),
+  askName: z.boolean().default(false),
   closesAt: z.string().datetime({ offset: true }).nullable().default(null),
   texts: z.object({ ask: words, plus: words, yes: words, no: words }).default({}),
+  /** Messages in the WhatsApp chat. A caption can hold 1024 characters, with the names filled in. */
+  chat: z.object({ plus: note, number: note, pass: note, no: note }).default({}),
 });
-const settingsOf = (e: Ev): RsvpSettings => e.rsvp ?? { on: false, plusMax: 1, askName: true, closesAt: null, texts: {} };
+export const settingsOf = (e: Ev): RsvpSettings => e.rsvp ?? { on: false, plusMax: 1, askName: false, closesAt: null, texts: {} };
 
 /** Can the message with the two buttons go by WhatsApp? With no WhatsApp keys (tests, development) it is only logged. */
-export const rsvpWhatsapp = () => !config.whatsapp.token || waOn('xtra_rsvp');
+export const rsvpWhatsapp = async () => !config.whatsapp.token || waOn('xtra_rsvp') || await chatReady();
 
 /** How many people a guest may bring. Someone given a whole table can fill it. */
 export function plusLimit(o: Pick<Order, 'plusMax'>, e: Ev, place?: { kind: string; seats?: number | null }) {
@@ -68,7 +71,7 @@ export function nextSeat<T extends { label: string }>(free: T[], near?: string |
   });
 }
 
-const whenOf = (e: Ev, tz: string) => e.startsAt.toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+export const whenOf = (e: Ev, tz: string) => e.startsAt.toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 
 /** Sends an invitation: the question while there is no answer, the tickets otherwise. */
 export async function sendInvitation(o: Order, opts: { channels?: Channel[]; again?: boolean } = {}) {
@@ -78,10 +81,12 @@ export async function sendInvitation(o: Order, opts: { channels?: Channel[]; aga
     .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
     .where(and(eq(schema.tickets.orderId, o.id), eq(schema.tickets.plusOne, false)));
   const media = o.inviteMedia && (o.inviteMediaKind === 'image' || o.inviteMediaKind === 'video') ? { kind: o.inviteMediaKind, url: o.inviteMedia } as const : null;
-  const m = rsvpInvite(row.v, { firstName: t?.first ?? '', event: row.e.title, when: whenOf(row.e, row.v.timezone), token: o.inviteToken!, note: o.note, media, again: opts.again, askPlus: plusLimit(o, row.e, t) > 0 });
+  // Replies reach us: the buttons answer in the chat. Otherwise they open the reply page.
+  const inChat = await chatReady();
+  const m = rsvpInvite(row.v, { chat: inChat, firstName: t?.first ?? '', event: row.e.title, when: whenOf(row.e, row.v.timezone), token: o.inviteToken!, note: o.note, media, again: opts.again, askPlus: plusLimit(o, row.e, t) > 0 });
   const use = (c: Channel) => !opts.channels || opts.channels.includes(c);
   const base = { venueId: o.venueId, guestId: o.guestId, ref: `order:${o.id}`, kind: m.kind };
-  if (use('whatsapp') && o.buyerPhone && rsvpWhatsapp()) await send({ ...base, channel: 'whatsapp', to: o.buyerPhone, body: m.body, whatsappTemplate: m.wa });
+  if (use('whatsapp') && o.buyerPhone && await rsvpWhatsapp()) await send({ ...base, channel: 'whatsapp', to: o.buyerPhone, body: m.body, whatsappTemplate: m.wa });
   if (use('email') && o.buyerEmail) await send({ ...base, channel: 'email', to: o.buyerEmail, subject: m.subject, ...emailParts(row.v, m.mail.doc) });
 }
 
@@ -96,9 +101,10 @@ export const answerInput = z.object({
   /** Everyone they bring. Left out = not asked yet; empty = coming alone. */
   plus: z.array(plusInput).max(20).optional(),
 });
-type Answer = { answer: 'yes' | 'no'; plus?: z.infer<typeof plusInput>[] | null };
+/** `hold`: they may add another +1, so the QR codes wait. */
+type Answer = { answer: 'yes' | 'no'; plus?: z.infer<typeof plusInput>[] | null; hold?: boolean };
 
-function plusPhone(raw: string | undefined, self: string | null) {
+export function plusPhone(raw: string | undefined, self: string | null) {
   const p = normalizePhone(raw ?? '');
   if (!/^\+\d{8,15}$/.test(p) || (p.startsWith('+20') && !/^\+201[0125]\d{8}$/.test(p))) throw badRequest('Check the WhatsApp number. Egyptian mobiles are 11 digits, like 010 1234 5678.', 'phone_invalid');
   if (p === self) throw badRequest('That is your own number. Add the number of the person coming with you.', 'phone_own');
@@ -109,7 +115,7 @@ function plusPhone(raw: string | undefined, self: string | null) {
  * Saves an answer and sends what it calls for. `plus: null` finishes without
  * touching the +1s (staff, and guests who never got to the +1 question).
  */
-export async function answerInvite(orderId: string, a: Answer, opts: { staff?: boolean } = {}) {
+export async function answerInvite(orderId: string, a: Answer, opts: { staff?: boolean; /** The chat asks for the name itself. */ nameless?: boolean } = {}) {
   let freed = false, first = false;
   const added: string[] = [], gone: string[] = [];
   const [ref] = await db.select({ eventId: schema.ticketOrders.eventId }).from(schema.ticketOrders).where(eq(schema.ticketOrders.id, orderId));
@@ -149,7 +155,7 @@ export async function answerInvite(orderId: string, a: Answer, opts: { staff?: b
       if (drop.some((p) => p.t.checkedInAt)) throw conflict('Your +1 is already inside', 'checked_in');
       const asked = a.plus.filter((p) => !p.id).map((p) => {
         const phone = plusPhone(p.phone, o.buyerPhone);
-        if (settingsOf(e).askName && !p.name && !opts.staff) throw badRequest('Add the name of the person coming with you', 'name_needed');
+        if (settingsOf(e).askName && !p.name && !opts.staff && !opts.nameless) throw badRequest('Add the name of the person coming with you', 'name_needed');
         return { phone, name: p.name?.replace(/\s+/g, ' ') ?? '' };
       });
       const phones = [...plus.filter((p) => keep.has(p.t.id)).map((p) => p.t.phone), ...asked.map((p) => p.phone)];
@@ -167,7 +173,7 @@ export async function answerInvite(orderId: string, a: Answer, opts: { staff?: b
       }
     }
     // The QR codes wait for the +1 answer, unless there is nothing to ask.
-    const finished = Boolean(o.rsvpDoneAt) || a.plus !== undefined || plusLimit(o, e, me) === 0;
+    const finished = Boolean(o.rsvpDoneAt) || (a.plus !== undefined && !a.hold) || plusLimit(o, e, me) === 0;
     first = finished && !o.rsvpDoneAt;
     const [u] = await tx.update(schema.ticketOrders).set({ rsvp: 'yes', rsvpAt: o.rsvp === 'yes' ? o.rsvpAt : now, status: 'paid', rsvpDoneAt: o.rsvpDoneAt ?? (finished ? now : null) })
       .where(eq(schema.ticketOrders.id, o.id)).returning();
@@ -176,7 +182,7 @@ export async function answerInvite(orderId: string, a: Answer, opts: { staff?: b
   if (gone.length) walletChanged(gone);
   if (freed) { walletChanged(passTokens.order(done.id)); await notifyWaitlist(done.eventId).catch(() => 0); }
   if (first) await sendTickets(done);
-  else if (added.length) await sendTickets(done, { only: added });
+  else if (added.length && done.rsvpDoneAt) await sendTickets(done, { only: added });
   return done;
 }
 
@@ -187,7 +193,7 @@ function closedWhy(e: Ev): 'over' | 'closed' | null {
   return Date.now() > (end ? Math.min(new Date(end).getTime(), e.startsAt.getTime()) : e.startsAt.getTime()) ? 'closed' : null;
 }
 
-const ticketsOf = (c: Conn, orderId: string) => c.select({ t: schema.tickets, zone: schema.eventZones.name, kind: schema.eventZones.kind, meta: schema.eventZones.meta, seat: schema.eventSeats.label, seats: schema.eventSeats.seats })
+export const ticketsOf = (c: Conn, orderId: string) => c.select({ t: schema.tickets, zone: schema.eventZones.name, kind: schema.eventZones.kind, meta: schema.eventZones.meta, seat: schema.eventSeats.label, seats: schema.eventSeats.seats })
   .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
   .where(eq(schema.tickets.orderId, orderId)).orderBy(asc(schema.tickets.plusOne), asc(schema.tickets.lastName));
 type Mine = Awaited<ReturnType<typeof ticketsOf>>[number];

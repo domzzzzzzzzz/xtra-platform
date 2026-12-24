@@ -4,11 +4,22 @@
    Also the reply sheet, for guests who answer by phone. Loaded after invites.js. */
 
 const RV={tab:'list',sel:'qr',d:null,ev:null,reply:null,busy:false};
-const RSVP0={on:false,plusMax:1,askName:true,closesAt:null,texts:{}};
-const rsvpOf=e=>({...RSVP0,...(e?.raw?.rsvp||{}),texts:{...(e?.raw?.rsvp?.texts||{})}});
+const RSVP0={on:false,plusMax:1,askName:false,closesAt:null,texts:{},chat:{}};
+const rsvpOf=e=>({...RSVP0,...(e?.raw?.rsvp||{}),texts:{...(e?.raw?.rsvp?.texts||{})},chat:{...(e?.raw?.rsvp?.chat||{})}});
 const asks=e=>!!e?.raw?.rsvp?.on;
 const waWaits=e=>asks(e)&&e.raw.rsvpWhatsapp===false;
 const RWORDS=[['ask','The question','Are you coming?'],['plus','The +1 question','Are you bringing a +1?'],['yes','After Attending','See you there.'],['no','After Not attending','Thanks for letting us know.']];
+
+/** What we write in the WhatsApp chat unless the venue writes its own. Same words as src/modules/rsvp-words.ts. */
+const CWORDS=[['plus','After Attending','You\'re all set, {first}! Your place is confirmed.\n\nDo you have a plus one?'],
+  ['number','After Yes','Please send your guest\'s WhatsApp number, for example 010 1234 5678. You can also share their contact here.'],
+  ['pass','With the QR code','Your invitation to *{event}* is confirmed.\n\nThis is your personal pass for {place}. Please show it at the door when you arrive.\n\n{date}\n{venue}\n\nEvent pass: {link}\n\nWe look forward to welcoming you.'],
+  ['no','After Not attending','Thank you for letting us know, {first}. We are sorry to miss you.']];
+const CVARS=[['first','Guest name'],['event','Event'],['date','Date'],['venue','Venue'],['place','Ticket type'],['link','Pass link']];
+const inChat=e=>!!e?.raw?.rsvpInChat;
+/** WhatsApp's own marks: *bold*, _italic_. */
+const waText=(t,e)=>{const v={first:'Sara',event:e.name,date:e.night.replace('Tonight · ',''),venue:VENUES[S.vi]?.name||'',place:invPlaces(e)[0]?.name||'VIP',link:location.host+'/t/8f2c…'};
+  return esc(t.replace(/\{(\w+)\}/g,(a,k)=>k in v?v[k]:a)).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/(^|\s)_([^_\n]+)_(?=\s|$)/gm,'$1<i>$2</i>').replace(/\n/g,'<br>')};
 
 /** The first time a venue switches it on, the QR goes as a picture in the chat; after that their own choice stays. */
 function rsvpSave(e,patch,msg){const fresh=!e.raw.rsvp;e.raw.rsvp={...rsvpOf(e),...patch};const body={rsvp:e.raw.rsvp};if(patch.on&&fresh&&e.qrDelivery==='link'){body.qrDelivery='qr';e.qrDelivery='qr'}
@@ -20,21 +31,28 @@ const rvTg=(on,a,l)=>`<button class="toggle ${on?'on':''}" data-a="${a}" role="s
 
 /* ================= Replies ================= */
 function vReplies(e){const r=rsvpOf(e),at=r.closesAt;
-  const how={link:'A link that opens only with the guest\'s WhatsApp number.',qr:'The QR code as a picture in the WhatsApp chat.',both:'The link and the QR picture.'}[e.qrDelivery];
+  const how={link:inChat(e)?'The pass message with a link, without the picture.':'A link that opens only with the guest\'s WhatsApp number.',qr:'The QR code as a picture in the WhatsApp chat.',both:'The link and the QR picture.'}[e.qrDelivery];
   return `<div class="rvgrid"><div class="bigbox">
     ${rvRow('Ask guests to reply first',r.on?'On. New invitations have two buttons: Attending and Not attending. The QR code goes out after a guest says yes.':'Off. Every guest gets their QR code with the invitation.',rvTg(r.on,'rvon','Ask guests to reply first'))}
     ${waWaits(e)?'<p class="rvwait"><b>By email for now.</b> WhatsApp still has to approve the message with the two buttons.</p>':''}
-    ${r.on?`${rvRow('+1s',r.plusMax?`After Attending we ask if they bring someone and take the number. Each +1 gets their own QR code on it.`:'Off. Each invitation is for one person.',`<div class="seg">${[0,1,2,3,4,5].map(n=>`<button class="${r.plusMax===n?'on':''}" data-a="rvmax" data-v="${n}" aria-label="${n?`Up to ${n}`:'No +1'}">${n||'None'}</button>`).join('')}</div>`,'wrap')}
+    ${r.on?`${rvRow('+1s',r.plusMax?`After Attending we ask if they bring someone and take the number. Each +1 gets their own QR code on that number.`:'Off. Each invitation is for one person.',`<div class="seg">${[0,1,2,3,4,5].map(n=>`<button class="${r.plusMax===n?'on':''}" data-a="rvmax" data-v="${n}" aria-label="${n?`Up to ${n}`:'No +1'}">${n||'None'}</button>`).join('')}</div>`,'wrap')}
     ${r.plusMax?rvRow('Ask for the +1\'s name',r.askName?'On. The door sees their name.':'Off. Only the number. The door sees "Guest of Sara".',rvTg(r.askName,'rvname','Ask for the name of the +1')):''}
     ${rvRow('Reply by',at?'After this the page says replies are closed.':'No limit. Guests can reply until the event starts.',`<div class="rvby"><input type="date" data-rvby="d" value="${at?tzYmd(at):''}" aria-label="Last day to reply"><input type="time" data-rvby="t" value="${at?tzHm(at):''}" aria-label="Last hour to reply">${at?'<button class="chip" data-a="rvnoby">Clear</button>':''}</div>`,'wrap')}
     ${e.entry==='nfc'?'':rvRow('How the QR code arrives',how,`<div class="seg">${[['link','Link'],['qr','QR in chat'],['both','Both']].map(([k,l])=>`<button class="${e.qrDelivery===k?'on':''}" data-a="evqr" data-v="${e.id}:${k}">${l}</button>`).join('')}</div>`,'wrap')}
-    <div class="rvwords"><h3>Your words</h3><p class="mute">What guests read on the reply page. Leave one empty to use ours.</p>${RWORDS.filter(([k])=>k!=='plus'||r.plusMax).map(([k,l,d])=>`<label class="f">${l}<input data-rvw="${k}" maxlength="200" value="${esc(r.texts[k]||'')}" placeholder="${esc(d)}" autocomplete="off"></label>`).join('')}</div>`:''}</div>
+    ${inChat(e)?'':'<p class="rvwait"><b>Guests answer on a page for now.</b> Once an XTRA admin connects WhatsApp replies, they answer inside the chat with the messages below.</p>'}
+    <div class="rvwords"><h3>Messages in the chat</h3><p class="mute">Write your own, or leave them as they are. *Stars* make text bold.</p>${CWORDS.filter(([k])=>r.plusMax||(k!=='plus'&&k!=='number')).map(([k,l,d])=>`<div class="rvmsg"><label class="f">${l}<textarea data-rvc="${k}" maxlength="800" rows="${Math.min(12,(r.chat[k]||d).split('\n').length+1)}">${esc(r.chat[k]||d)}</textarea></label><div class="rvvars">${CVARS.filter(([v])=>k==='pass'||(v!=='place'&&v!=='link')).map(([v,n])=>`<button class="chip" data-a="rvvar" data-v="${k}:${v}">${n}</button>`).join('')}${r.chat[k]?`<button class="linkbtn" data-a="rvours" data-v="${k}">Use the standard text</button>`:''}</div></div>`).join('')}</div>
+    <details class="rvpage"><summary>Reply page for email invitations</summary><div class="rvwords"><p class="mute">Guests invited by email answer on a page. Leave one empty to use ours.</p>${RWORDS.filter(([k])=>k!=='plus'||r.plusMax).map(([k,l,d])=>`<label class="f">${l}<input data-rvw="${k}" maxlength="200" value="${esc(r.texts[k]||'')}" placeholder="${esc(d)}" autocomplete="off"></label>`).join('')}</div></details>`:''}</div>
     ${r.on?`<div class="rvflow" aria-hidden="true">${rvFlow(e,r)}</div>`:''}</div>`}
-/** The three moments as the guest sees them, with the venue's words in place. */
-function rvFlow(e,r){const w=k=>esc(r.texts[k]?.trim()||RWORDS.find(x=>x[0]===k)[2]),n=esc(e.name);
-  return `<div class="wapv"><small>1. The invitation</small><div class="wab"><p>Hi Sara, a place is reserved for you at ${n} on ${esc(e.night.replace('Tonight · ',''))}. Tap a button below to let us know if you are attending.</p><span class="wabtn">Attending</span><span class="wabtn">Not attending</span></div></div>
-  ${r.plusMax?`<div class="rvpg"><small>2. If they are attending</small><b>${w('plus')}</b>${r.askName?'<i>Their name</i>':''}<i>Their WhatsApp number</i><em>Send our QR codes</em></div>`:''}
-  <div class="wapv"><small>${r.plusMax?3:2}. ${r.plusMax?'Each one gets their own':'Then their QR code'}</small><div class="rvtwo">${['Sara',...(r.plusMax?[r.askName?'Omar':'Guest of Sara']:[])].map(p=>`<div class="wab">${qrShot(e,p)}<p>${p}</p></div>`).join('')}</div></div>`}
+/** The approved invitation, as WhatsApp shows it. */
+const chatInvite=(e,first,note)=>{const at=new Date(e.startsAt).toLocaleTimeString('en-GB',{timeZone:'Africa/Cairo',hour:'numeric',minute:'2-digit',hour12:true}),V=VENUES[S.vi];
+  return waText(`Dear \u0001,\n\n*{venue}* reserved a place for you at *{event}*.\n\nWhen: {date}, ${at}\nWhere: \u0002\n\n\u0003\n\nPlease let us know if you are attending.`,e).replace('\u0001',()=>esc(first)).replace('\u0002',()=>esc(V?.raw?.address||V?.address||V?.name||'')).replace('\u0003',()=>esc((note||'').trim().replace(/\s*\n+\s*/g,' ')||'We would love to see you there.'))};
+/** The whole chat as the guest sees it, with the venue's messages in place. */
+function rvFlow(e,r){const w=k=>waText(r.chat[k]||CWORDS.find(x=>x[0]===k)[2],e),bot=(h,b=[])=>`<div class="wab">${h}${b.map(x=>`<span class="wabtn">${x}</span>`).join('')}</div>`,me=t=>`<div class="wame">${t}</div>`;
+  const pic=e.poster?`<img src="${esc(e.poster)}" alt="">`:'';
+  return `<div class="wapv rvchat"><small>What the guest sees</small>
+  ${bot(`${pic}<p>${chatInvite(e,'Sara')}</p>`,['Attending','Not attending'])}${me('Attending')}
+  ${r.plusMax?`${bot(`<p>${w('plus')}</p>`,['Yes','No'])}${me('Yes')}${bot(`<p>${w('number')}</p>`)}${me('010 9876 5432')}${r.askName?bot('<p>What is their name?</p>')+me('Omar Nabil'):''}`:''}
+  ${bot(`${e.entry==='nfc'||e.qrDelivery==='link'?'':qrShot(e,'Sara Hassan')}<p>${w('pass')}</p>`)}${r.plusMax?`<p class="rvnote">The +1 gets their own QR code on their number.</p>`:''}</div>`}
 const qrShot=(e,name)=>{const d=e.raw.ticketDesign;return d?dzArt(d,{name,type:invPlaces(e)[0]?.name||'VIP'}):`<div class="rvqr">${qrSVG('XTRA sample')}</div>`};
 
 /* ================= QR design ================= */
@@ -99,6 +117,8 @@ Object.assign(ACT,{
   rvon:()=>{const e=invEv(),on=!asks(e);rsvpSave(e,{on},on?'New invitations now ask for a reply first':'Guests get their QR code with the invitation')},
   rvmax:v=>rsvpSave(invEv(),{plusMax:+v},+v?`Guests can bring up to ${v}`:'Each invitation is for one person'),
   rvname:()=>{const e=invEv();rsvpSave(e,{askName:!rsvpOf(e).askName})},
+  rvours:k=>{const e=invEv(),c={...rsvpOf(e).chat};delete c[k];rsvpSave(e,{chat:c},'Back to the standard text')},
+  rvvar:v=>{const [k,n]=v.split(':'),t=$(`[data-rvc="${k}"]`);if(document.activeElement!==t)t.setSelectionRange(t.value.length,t.value.length);t.setRangeText(`{${n}}`,t.selectionStart,t.selectionEnd,'end');t.focus();t.dispatchEvent(new Event('change',{bubbles:true}))},
   rvnoby:()=>rsvpSave(invEv(),{closesAt:null},'No reply limit'),
   rvremind:async()=>{INV.busy=true;render();await act(()=>POST(vurl(`/events/${INV.ev}/invites/remind`),{}),r=>r.sent?`Asking ${r.sent} again`:'Nobody to ask',{reload:false});INV.busy=false;await loadInvites(INV.ev)},
   rvopen:v=>{const x=S.invites?.[INV.ev]?.find(i=>i.id===v);if(!x)return;RV.reply={ev:INV.ev,id:v,answer:x.rsvp==='pending'?'':x.rsvp,plus:x.plus.map(p=>({...p})),name:'',phone:'',busy:false};openSheet({k:'reply'})},
@@ -111,6 +131,7 @@ Object.assign(ACT,{
 });
 document.addEventListener('change',ev=>{const el=ev.target;if(!S||VIEW!=='invites')return;const e=invEv();if(!e)return;
   if(el.dataset.rvw){const r=rsvpOf(e);rsvpSave(e,{texts:{...r.texts,[el.dataset.rvw]:el.value.trim()}})}
+  if(el.dataset.rvc){const k=el.dataset.rvc,r=rsvpOf(e),c={...r.chat},v=el.value.trim();if(!v||v===CWORDS.find(x=>x[0]===k)[2])delete c[k];else c[k]=v;if((r.chat[k]||'')!==(c[k]||''))rsvpSave(e,{chat:c})}
   if(el.dataset.rvby){const d=$('[data-rvby="d"]').value,t=$('[data-rvby="t"]').value;if(!d)return;const at=cairoISO(d,hmMin(t||'23:59'));if(at!==rsvpOf(e).closesAt)rsvpSave(e,{closesAt:at},'Reply limit saved')}
   if(el.dataset.dzfile&&el.files[0])dzUpload(el.files[0]);
   if(el.dataset.dzsize||el.dataset.dzcol)render()});
@@ -122,3 +143,28 @@ document.addEventListener('submit',async ev=>{if(ev.target.id!=='rvform')return;
   const plus=R.plus.map(p=>p.id?{id:p.id}:{phone:p.phone,...(p.name?{name:p.name}:{})});
   const r=await act(()=>POST(vurl(`/events/${R.ev}/invites/${R.id}/reply`),R.answer==='yes'?{answer:'yes',plus}:{answer:'no'}),R.answer==='yes'?'Saved. QR codes are on the way.':'Saved. Their place is free again.');
   R.busy=false;if(r){closeSheet();loadInvites(R.ev)}else rvPaint()});
+
+/** Tapping a word keeps the place in the text where it goes. */
+document.addEventListener('mousedown',x=>{if(x.target.closest('[data-a=rvvar]'))x.preventDefault()});
+
+/* ================= WhatsApp replies (XTRA admin) ================= */
+const WR={d:null,loading:false,busy:false,ask:false};
+const wrLoad=()=>GET('/admin/whatsapp-replies').then(d=>{WR.d=d;if(VIEW==='admin'&&!S.sheet)render()}).catch(()=>{});
+const wrHost=u=>{try{return new URL(u).host}catch(_){return u||''}};
+/** Where guests' replies on our number go, and the one button that brings them here. */
+function waReplyBox(){const d=WR.d;if(!d){if(!WR.loading){WR.loading=true;wrLoad().finally(()=>{WR.loading=false})}return ''}
+  if(!d.ready)return '';
+  const row=(t,p,c='')=>`<div class="conn rvrow wrap"><div><h3>${t}</h3><div class="mute">${p}</div></div>${c}</div>`,num=esc([d.name,d.number].filter(Boolean).join(' '));
+  let body;
+  if(d.error)body=row('WhatsApp replies',`Meta did not answer: ${esc(d.error)}`,'<button class="btn ghost sm" data-a="wrload">Try again</button>');
+  else if(d.connected)body=row('WhatsApp replies are connected',`Guests who write to ${num} are answered here.${d.forwardTo?` Everything that is not about our invitations is passed on to ${esc(wrHost(d.forwardTo))}, as before.`:''}${d.lastReplyAt?` Last message ${esc(when(d.lastReplyAt))}.`:' No message has come in yet.'}`,`<button class="btn ghost sm" data-a="wroff" ${WR.busy?'disabled':''}>${WR.ask?'Tap again to disconnect':'Disconnect'}</button>`)
+    +(d.relay&&!d.relay.ok?`<p class="rvwait"><b>${esc(wrHost(d.forwardTo))} did not accept the last message</b> (${esc(d.relay.note)}, ${esc(when(d.relay.at))}). Check that system, or disconnect.</p>`:'')
+    +(d.template?'':'<p class="rvwait"><b>One step left.</b> The invitation with reply buttons is not switched on yet, so guests still answer on a page.</p>');
+  else body=row('Answer invitations inside WhatsApp',d.now?`Replies to ${num} go to <b>${esc(wrHost(d.now))}</b> now. After you connect, they come here first, and everything that is not about our invitations is passed on to ${esc(wrHost(d.now))}.`:`Replies to ${num} go nowhere now. Connect them so guests can answer inside the chat.`,`<button class="btn sm" data-a="wron" ${WR.busy?'disabled':''}>${WR.busy?'Connecting…':'Connect replies'}</button>`)
+    +(d.ownAddress?`<p class="rvwait">${esc(wrHost(d.now))} set this address for the number itself. If you disconnect later, they have to set it again.</p>`:'');
+  return `<div class="bigbox wrbox">${body}</div>`}
+Object.assign(ACT,{
+  wrload:()=>{WR.d=null;render()},
+  wron:async()=>{WR.busy=true;render();const r=await act(()=>POST('/admin/whatsapp-replies',{}),'WhatsApp replies are connected',{reload:false});WR.busy=false;if(r)WR.d=r;render()},
+  wroff:async()=>{if(!WR.ask){WR.ask=true;render();return}WR.ask=false;WR.busy=true;render();const r=await act(()=>DEL('/admin/whatsapp-replies'),'Disconnected. Replies go where they went before.',{reload:false});WR.busy=false;if(r)WR.d=r;render()},
+});

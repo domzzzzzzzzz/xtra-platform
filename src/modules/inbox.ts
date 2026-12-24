@@ -19,12 +19,14 @@ import { parse, venueAccess } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { normalizePhone } from '../lib/codes.js';
 import { resend, sendMessage } from '../integrations/notify.js';
+import { chatReply, type ChatIn } from './rsvp-chat.js';
+import { passOn, waReplies } from './wa-replies.js';
 
 const WINDOW_MS = 24 * 3600_000;
 const RANK: Record<string, number> = { logged: 0, sent: 1, delivered: 2, read: 3 };
 
 type Status = { id: string; status: string; timestamp?: string; errors?: { title?: string; message?: string; error_data?: { details?: string } }[] };
-type Inbound = { from: string; id: string; timestamp?: string; type: string; text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string }; list_reply?: { title: string } }; image?: { caption?: string }; location?: { name?: string; address?: string } };
+type Inbound = Omit<ChatIn, 'interactive'> & { timestamp?: string; interactive?: { button_reply?: { id?: string; title: string }; list_reply?: { title: string } }; image?: { caption?: string }; location?: { name?: string; address?: string } };
 
 /** Readable text for any kind of incoming WhatsApp message. */
 function inboundText(m: Inbound) {
@@ -33,45 +35,61 @@ function inboundText(m: Inbound) {
     case 'button': return m.button?.text ?? '';
     case 'interactive': return m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? '';
     case 'image': return `[Photo]${m.image?.caption ? ` ${m.image.caption}` : ''}`;
+    case 'contacts': return `[Contact] ${m.contacts?.map((c) => [c.name?.formatted_name, c.phones?.[0]?.phone].filter(Boolean).join(' ')).join(', ') ?? ''}`.trim();
     case 'location': return `[Location] ${[m.location?.name, m.location?.address].filter(Boolean).join(', ')}`.trim();
     default: return `[${m.type[0].toUpperCase()}${m.type.slice(1)}]`;
   }
 }
 
+/** Returns whether the message was one of ours. */
 export async function applyStatus(s: Status) {
   const [msg] = await db.select().from(schema.messages).where(eq(schema.messages.providerId, s.id)).limit(1);
-  if (!msg) return;
+  if (!msg) return false;
   const at = s.timestamp ? new Date(+s.timestamp * 1000) : new Date();
   if (s.status === 'failed') {
     const e = s.errors?.[0];
     await db.update(schema.messages).set({ status: 'failed', error: [e?.title, e?.error_data?.details ?? e?.message].filter(Boolean).join(': ') || 'Failed' }).where(eq(schema.messages.id, msg.id));
-    return;
+    return true;
   }
-  if ((RANK[s.status] ?? -1) <= (RANK[msg.status] ?? -1)) return;
+  if ((RANK[s.status] ?? -1) <= (RANK[msg.status] ?? -1)) return true;
   await db.update(schema.messages).set({
     status: s.status,
     ...(s.status === 'delivered' || s.status === 'read' ? { deliveredAt: msg.deliveredAt ?? at } : {}),
     ...(s.status === 'read' ? { readAt: at } : {}),
   }).where(eq(schema.messages.id, msg.id));
+  return true;
 }
 
-export async function applyInbound(m: Inbound, name?: string) {
+/**
+ * Keeps an incoming message and answers it when it is about an invitation.
+ * Returns whether it was: those are not passed on to another system.
+ */
+export async function applyInbound(m: Inbound, name?: string, shared = false) {
   const phone = normalizePhone(m.from);
-  const [dupe] = await db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.providerId, m.id)).limit(1);
-  if (dupe) return;
+  const [dupe] = await db.select({ ref: schema.messages.ref }).from(schema.messages).where(eq(schema.messages.providerId, m.id)).limit(1);
+  // Meta calls again when it got no answer in time.
+  if (dupe) return Boolean(dupe.ref);
   const [last] = await db.select({ venueId: schema.messages.venueId }).from(schema.messages)
     .where(and(eq(schema.messages.to, phone), eq(schema.messages.channel, 'whatsapp'), sql`${schema.messages.venueId} is not null`))
     .orderBy(desc(schema.messages.createdAt)).limit(1);
+  // Another system uses this number too: its guests' messages are not ours to keep.
+  if (shared && !last) return false;
   const [guest] = await db.select({ id: schema.guests.id }).from(schema.guests).where(eq(schema.guests.phone, phone));
   const body = inboundText(m);
-  await db.insert(schema.messages).values({
+  const [row] = await db.insert(schema.messages).values({
     venueId: last?.venueId ?? null, guestId: guest?.id ?? null, channel: 'whatsapp', to: phone, kind: 'inbound',
     subject: name ?? null, body, status: 'received', providerId: m.id, direction: 'in',
     createdAt: m.timestamp ? new Date(+m.timestamp * 1000) : new Date(),
-  });
+  }).returning({ id: schema.messages.id });
   if (guest && /^\s*(stop|unsubscribe|الغاء|إلغاء)\s*$/i.test(body)) {
     await db.update(schema.guests).set({ whatsappOptIn: false }).where(eq(schema.guests.id, guest.id));
+    return false;
   }
+  const rsvp = await chatReply(m).catch((err) => { console.error('invitation reply failed', err); return null; });
+  if (!rsvp) return false;
+  // Answered already, so it does not count as unread for staff.
+  await db.update(schema.messages).set({ ref: `order:${rsvp.orderId}`, venueId: rsvp.venueId, seenAt: new Date() }).where(eq(schema.messages.id, row.id));
+  return true;
 }
 
 /** Meta's webhook. Outside /api, like the Paymob one. */
@@ -87,26 +105,52 @@ export async function whatsappWebhook(app: FastifyInstance) {
     return reply.code(403).send('Forbidden');
   });
 
+  /** Reads one call from Meta. False = something in it belongs to another system and could not be passed on. */
+  const take = async (raw: Buffer, headers: Record<string, unknown>) => {
+    const data = JSON.parse(raw.toString('utf8')) as { entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; statuses?: Status[]; messages?: Inbound[]; contacts?: { wa_id: string; profile?: { name?: string } }[] } }[] }[] };
+    const w = await waReplies();
+    let theirs = false;
+    for (const c of (data.entry ?? []).flatMap((e) => e.changes ?? [])) {
+      const v = c.value ?? {};
+      // The WhatsApp account also holds other numbers; only take events for ours.
+      if (v.metadata?.phone_number_id !== config.whatsapp.phoneNumberId) { theirs = true; continue; }
+      if (!v.statuses?.length && !v.messages?.length) theirs = true;
+      for (const s of v.statuses ?? []) if (!(await applyStatus(s))) theirs = true;
+      for (const m of v.messages ?? []) if (!(await applyInbound(m, v.contacts?.find((x) => x.wa_id === m.from)?.profile?.name, Boolean(w?.forwardTo)))) theirs = true;
+    }
+    return !theirs || !w?.forwardTo || passOn(w.forwardTo, raw, headers);
+  };
+  const signed = (raw: Buffer, headers: Record<string, unknown>) => {
+    const sig = String(headers['x-hub-signature-256'] ?? '');
+    return same(sig, 'sha256=' + crypto.createHmac('sha256', config.whatsapp.appSecret).update(raw).digest('hex'));
+  };
+
   app.post('/webhooks/whatsapp', async (req, reply) => {
     const raw = req.body as Buffer;
-    const sig = String(req.headers['x-hub-signature-256'] ?? '');
     if (!config.whatsapp.appSecret) return reply.code(503).send({ error: 'not_configured' });
-    const want = 'sha256=' + crypto.createHmac('sha256', config.whatsapp.appSecret).update(raw).digest('hex');
-    if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return reply.code(401).send({ error: 'bad_signature' });
-    const data = JSON.parse(raw.toString('utf8')) as { entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; statuses?: Status[]; messages?: Inbound[]; contacts?: { wa_id: string; profile?: { name?: string } }[] } }[] }[] };
-    for (const e of data.entry ?? []) {
-      for (const c of e.changes ?? []) {
-        const v = c.value ?? {};
-        // The WhatsApp account also holds other numbers; only take events for ours.
-        if (v.metadata?.phone_number_id !== config.whatsapp.phoneNumberId) continue;
-        for (const s of v.statuses ?? []) await applyStatus(s);
-        for (const m of v.messages ?? []) await applyInbound(m, v.contacts?.find((x) => x.wa_id === m.from)?.profile?.name);
-      }
-    }
-    return { ok: true };
+    if (!signed(raw, req.headers)) return reply.code(401).send({ error: 'bad_signature' });
+    return (await take(raw, req.headers)) ? { ok: true } : reply.code(502).send({ error: 'try_again' });
+  });
+
+  /*
+   * The address set for our own number (XTRA admin, WhatsApp replies). Its end is a secret only Meta
+   * was given, so calls are trusted without the app secret, and checked with it too when we have it.
+   */
+  const keyed = async (key: string) => { const w = await waReplies(); return w && same(key, w.key) ? w : null; };
+  app.get<{ Params: { key: string }; Querystring: Record<string, string> }>('/webhooks/whatsapp/:key', async (req, reply) => {
+    const w = await keyed(req.params.key), q = req.query;
+    if (w && q['hub.mode'] === 'subscribe' && same(q['hub.verify_token'] ?? '', w.verify)) return reply.type('text/plain').send(q['hub.challenge'] ?? '');
+    return reply.code(403).send('Forbidden');
+  });
+  app.post<{ Params: { key: string } }>('/webhooks/whatsapp/:key', async (req, reply) => {
+    const raw = req.body as Buffer;
+    if (!(await keyed(req.params.key))) return reply.code(404).send({ error: 'not_found' });
+    if (config.whatsapp.appSecret && !signed(raw, req.headers)) return reply.code(401).send({ error: 'bad_signature' });
+    return (await take(raw, req.headers)) ? { ok: true } : reply.code(502).send({ error: 'try_again' });
   });
 }
 
+const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const phoneParam = z.string().regex(/^\+\d{8,15}$/);
 
 export default async function inbox(app: FastifyInstance) {

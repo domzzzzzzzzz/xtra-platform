@@ -61,7 +61,7 @@ describe('invitations that ask for a reply', () => {
   });
 
   it('asks first with two buttons, and sends no ticket', async () => {
-    expect((await staff.patch(ev(), { rsvp: { on: true, plusMax: 1 }, qrDelivery: 'qr' })).status).toBe(200);
+    expect((await staff.patch(ev(), { rsvp: { on: true, plusMax: 1, askName: true }, qrDelivery: 'qr' })).status).toBe(200);
     const i = await invite();
     const m = await sentTo(i.phone);
     expect(m).toHaveLength(1);
