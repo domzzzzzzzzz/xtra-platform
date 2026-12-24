@@ -9,6 +9,7 @@ const ICONS={plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',x:
   bill:'<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2zM9.5 8.5h5M9.5 12h5"/>',menu:'<path d="M5 4h14v16H5zM9 8.5h6M9 12h6M9 15.5h3"/>',ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',bell:'<path d="M5 17h14M6.5 17v-4.5a5.5 5.5 0 0 1 11 0V17M12 7V4.5M10 20h4"/>',
   sales:'<path d="M5 20V11M12 20V4M19 20v-6"/>'};
 const ic=k=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+const POWERED='<div class="powered"><span>Powered by</span><img src="/web/brand/xtra-gray.png" alt="XTRA" width="45" height="10"></div>';
 const keep={get(k){try{return localStorage.getItem(k)}catch(_){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}}};
 const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 

@@ -99,6 +99,9 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 .it.out .open,.it.out .ph{opacity:.5}
 .none{padding:36px var(--gut);text-align:center;color:var(--mute)}
 .foot{padding:40px var(--gut) 0;font-size:14px;color:var(--mute);text-align:center;line-height:1.55}
+/* The same line as on every other XTRA page */
+.powered{margin-top:22px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:10.5px;letter-spacing:.02em;color:#8a8a93;opacity:.8}
+.powered img{height:10px;width:auto;display:block;transform:translateY(.5px)}
 
 /* dock */
 #dock{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
