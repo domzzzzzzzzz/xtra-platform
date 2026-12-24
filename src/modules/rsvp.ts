@@ -111,6 +111,13 @@ export function plusPhone(raw: string | undefined, self: string | null) {
   return p;
 }
 
+/** Someone who is invited, or is another guest's +1, already gets a pass of their own. */
+export async function numberFree(c: Conn, eventId: string, phone: string) {
+  const [had] = await c.select({ id: schema.tickets.id }).from(schema.tickets).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
+    .where(and(eq(schema.tickets.eventId, eventId), eq(schema.tickets.phone, phone), eq(schema.ticketOrders.status, 'paid'))).limit(1);
+  if (had) throw conflict('This number already has a place at this event', 'phone_taken');
+}
+
 /**
  * Saves an answer and sends what it calls for. `plus: null` finishes without
  * touching the +1s (staff, and guests who never got to the +1 question).
@@ -162,9 +169,7 @@ export async function answerInvite(orderId: string, a: Answer, opts: { staff?: b
       if (new Set(phones).size !== phones.length) throw badRequest('Each person needs their own number', 'phone_twice');
       if (drop.length) { freed = true; for (const p of drop) gone.push(p.t.qrToken); await dropPlus(tx, o, drop); }
       for (const p of asked) {
-        const [had] = await tx.select({ id: schema.tickets.id }).from(schema.tickets).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
-          .where(and(eq(schema.tickets.eventId, e.id), eq(schema.tickets.phone, p.phone), eq(schema.ticketOrders.status, 'paid'))).limit(1);
-        if (had) throw conflict('This number already has a place at this event', 'phone_taken');
+        await numberFree(tx, e.id, p.phone);
         const seatId = await placeFor(tx, e.id, o, me);
         const [fn, ...ln] = p.name.split(' ');
         const [t] = await tx.insert(schema.tickets).values({ orderId: o.id, eventId: e.id, zoneId: me.t.zoneId, seatId, plusOne: true, phone: p.phone, qrToken: qrToken(),
