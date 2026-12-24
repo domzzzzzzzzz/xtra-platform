@@ -63,13 +63,15 @@ The WhatsApp account also holds other brands' numbers, so the webhook only takes
 
 ## Event F&B (added 2026-12-24)
 
-Not submitted to Meta yet. Header is the venue name, like the others.
+Submitted to Meta on 2026-12-24 with the texts below. Header is the venue name, like the others.
 
 | Name | Category | Body | Body samples | Button text | Button sample |
 |---|---|---|---|---|---|
 | `xtra_food_received` | Utility | Hi {{1}}, we received your order {{2}} at {{3}}. We will message you when it is ready. | Nour · 4821 (The Grill), 7730 (Fresh Juice) · Sahel Food Festival | See order | f/sahel-food-festival-ab12?o=abc123 |
-| `xtra_food_ready` | Utility | Hi {{1}}, your order {{2}} from {{3}} is ready. {{4}} Thank you. | Nour · 4821 · The Grill · Show this number at the stand to pick it up. | See order | f/sahel-food-festival-ab12?o=abc123 |
-| `xtra_food_cancelled` | Utility | Hi {{1}}, {{2}} had to cancel your order {{3}}. {{4}} Thank you for understanding. | Nour · The Grill · 4821 · Something ran out. EGP 220 goes back to your card. | See order | f/sahel-food-festival-ab12?o=abc123 |
+| `xtra_food_ready` | Utility | Hi {{1}}, your order {{2}} from {{3}} is ready now. {{4}} Thank you for ordering with us. | Nour · 4821 · The Grill · Please show this number at the stand to pick it up. | See order | f/sahel-food-festival-ab12?o=abc123 |
+| `xtra_food_cancelled` | Utility | Hi {{1}}, {{2}} had to cancel your order {{3}}. {{4}} Thank you for understanding. | Nour · The Grill · 4821 · Something ran out. Your EGP 220 goes back to the card or wallet you paid with, usually within 14 days. | See order | f/sahel-food-festival-ab12?o=abc123 |
+
+Meta refuses a text with too many variables for its length, so the ready message has a few more words than the first draft. The parameters did not change.
 
 Add the names to `WHATSAPP_NEW_TEMPLATES` once approved. Until then guests follow the order on the page (and by email when we have one), and the sign-in code still comes by WhatsApp with `xtra_login_code`.
 
