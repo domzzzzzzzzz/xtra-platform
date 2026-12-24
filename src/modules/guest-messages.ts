@@ -445,50 +445,73 @@ export function ticketRequestDeclined(v: VenueLike, g: Person, x: TicketAsk & { 
 
 /* ---------- event F&B ---------- */
 
-type FoodRef = { event: string; slug: string; token: string };
+type FoodRef = { event: string; slug: string; token: string; code: string; vendor: string; table: string | null; items: { qty: number; name: string; extras: string }[] };
+/** The messages with the full order in them, once Meta approved them. Until then the shorter ones go out. */
+const waOn = (name: string) => config.whatsapp.newTemplates.includes(name);
 const foodPath = (x: FoodRef) => `f/${x.slug}?o=${x.token}`;
 
-/** The order is in: with every vendor it was split between, and the number of each. */
-export function foodReceived(v: VenueLike, g: Person, x: FoodRef & { orders: { code: string; vendor: string }[]; total: number }): GuestMessage {
-  const list = x.orders.map((o) => `${o.code} (${o.vendor})`).join(', '), url = `${app()}/${foodPath(x)}`;
+/** "2 x Burger (extra cheese), 1 x Fries". WhatsApp takes no line breaks inside a value, and a message has a maximum length. */
+function foodItems(x: FoodRef) {
+  const all = x.items.map((i) => `${i.qty} x ${i.name}${i.extras ? ` (${i.extras})` : ''}`.replace(/\s+/g, ' ')), out: string[] = [];
+  for (const [n, t] of all.entries()) {
+    if (out.join(', ').length + t.length > 400) return n ? `${out.join(', ')} and ${all.length - n} more` : `${t.slice(0, 399)}…`;
+    out.push(t);
+  }
+  return out.join(', ');
+}
+
+/** The same three lines on every message about an order. */
+const foodRows = (x: FoodRef): [string, string][] => [['Order number', x.code], ['Vendor', x.vendor], ['Items', foodItems(x)]];
+const foodText = (rows: [string, string][]) => rows.map(([k, t]) => `${k}: ${t}`).join('\n');
+
+/** The order is in. One message for each vendor. */
+export function foodReceived(v: VenueLike, g: Person, x: FoodRef & { total: number; paid: boolean }): GuestMessage {
+  const url = `${app()}/${foodPath(x)}`;
+  const total = !x.total ? 'Free' : `${egp(x.total)}, ${x.paid ? 'paid' : x.table ? 'pay when it arrives' : 'pay when you pick it up'}`;
+  const rows: [string, string][] = [...foodRows(x), ['Total', total]];
   return {
-    kind: 'food_received', subject: `Order ${x.orders.map((o) => o.code).join(', ')} · ${x.event}`,
-    body: `Hi ${g.firstName}, we received your order ${list} at ${x.event}. We will message you when it is ready: ${url}`,
-    wa: { name: 'xtra_food_received', header: v.name, params: [g.firstName, list, x.event], button: foodPath(x) },
+    kind: 'food_received', subject: `Order ${x.code} from ${x.vendor} · ${x.event}`,
+    body: `Hi ${g.firstName}, your order is confirmed.\n\n${foodText(rows)}\n\nWe will message you as soon as it is ready. ${url}`,
+    wa: waOn('xtra_food_order_received')
+      ? { name: 'xtra_food_order_received', header: v.name, params: [g.firstName, ...rows.map(([, t]) => t)], button: foodPath(x) }
+      : { name: 'xtra_food_received', header: v.name, params: [g.firstName, `${x.code} (${x.vendor})`, x.event], button: foodPath(x) },
     mail: { venue: v, doc: {
-      preheader: 'We message you when it is ready.', title: 'We got your order.',
+      preheader: 'We message you when it is ready.', title: 'Your order is confirmed.',
       intro: `Hi ${g.firstName}, your order at ${x.event} is in. We message you as soon as it is ready.`,
-      rows: [...x.orders.map((o) => [o.vendor, `Order ${o.code}`] as [string, string]), ...(x.total ? [['Total', egp(x.total)] as [string, string]] : [])],
-      button: { label: 'Follow my order', url },
+      rows, button: { label: 'Follow my order', url },
     } },
   };
 }
 
-/** One vendor's part is ready. */
-export function foodReady(v: VenueLike, g: Person, x: FoodRef & { code: string; vendor: string; table: string | null }): GuestMessage {
-  const how = x.table ? `It is on its way to table ${x.table}.` : 'Please show this number at the stand to pick it up.', url = `${app()}/${foodPath(x)}`;
+/** One vendor's order is ready. */
+export function foodReady(v: VenueLike, g: Person, x: FoodRef): GuestMessage {
+  const how = x.table ? `It is on its way to table ${x.table}.` : 'Please show this number at the stand to pick it up.', url = `${app()}/${foodPath(x)}`, rows = foodRows(x);
   return {
     kind: 'food_ready', subject: `Order ${x.code} is ready · ${x.vendor}`,
-    body: `Hi ${g.firstName}, your order ${x.code} from ${x.vendor} is ready. ${how} ${url}`,
-    wa: { name: 'xtra_food_ready', header: v.name, params: [g.firstName, x.code, x.vendor, how], button: foodPath(x) },
+    body: `Hi ${g.firstName}, your order is ready.\n\n${foodText(rows)}\n\n${how} ${url}`,
+    wa: waOn('xtra_food_order_ready')
+      ? { name: 'xtra_food_order_ready', header: v.name, params: [g.firstName, ...rows.map(([, t]) => t), how], button: foodPath(x) }
+      : { name: 'xtra_food_ready', header: v.name, params: [g.firstName, x.code, x.vendor, how], button: foodPath(x) },
     mail: { venue: v, doc: {
       preheader: how, title: `Order ${x.code} is ready.`, intro: `Hi ${g.firstName}, your order from ${x.vendor} is ready. ${how}`,
-      button: { label: 'Open my order', url },
+      rows, button: { label: 'Open my order', url },
     } },
   };
 }
 
 /** The vendor could not make it. Money paid online goes back by itself. */
-export function foodCancelled(v: VenueLike, g: Person, x: FoodRef & { code: string; vendor: string; reason: string; refund: number; free: boolean }): GuestMessage {
-  const url = `${app()}/${foodPath(x)}`, reason = x.reason && !/[.!?]$/.test(x.reason) ? `${x.reason}.` : x.reason;
-  const line = [reason, x.refund ? `Your ${egp(x.refund)} goes back to the card or wallet you paid with, usually within 14 days.` : x.free ? 'You can pick something else instead.' : 'You have not been charged.'].filter(Boolean).join(' ');
+export function foodCancelled(v: VenueLike, g: Person, x: FoodRef & { reason: string; refund: number; free: boolean }): GuestMessage {
+  const url = `${app()}/${foodPath(x)}`, reason = x.reason && !/[.!?]$/.test(x.reason) ? `${x.reason}.` : x.reason, rows = foodRows(x);
+  const line = [reason, x.refund ? `Your ${egp(x.refund)} goes back to the card or wallet you paid with, usually within 14 days.` : x.free ? 'You can pick something else instead.' : 'You have not been charged.'].filter(Boolean).join(' ').replace(/\s+/g, ' ');
   return {
     kind: 'food_cancelled', subject: `Order ${x.code} was cancelled · ${x.vendor}`,
-    body: `Hi ${g.firstName}, ${x.vendor} had to cancel your order ${x.code}. ${line} ${url}`,
-    wa: { name: 'xtra_food_cancelled', header: v.name, params: [g.firstName, x.vendor, x.code, line], button: foodPath(x) },
+    body: `Hi ${g.firstName}, we are sorry, your order was cancelled.\n\n${foodText(rows)}\n\n${line} ${url}`,
+    wa: waOn('xtra_food_order_cancelled')
+      ? { name: 'xtra_food_order_cancelled', header: v.name, params: [g.firstName, ...rows.map(([, t]) => t), line], button: foodPath(x) }
+      : { name: 'xtra_food_cancelled', header: v.name, params: [g.firstName, x.vendor, x.code, line], button: foodPath(x) },
     mail: { venue: v, doc: {
       preheader: line, title: `Order ${x.code} was cancelled.`, intro: `Hi ${g.firstName}, sorry, ${x.vendor} had to cancel your order. ${line}`,
-      button: { label: 'Order something else', url },
+      rows, button: { label: 'Order something else', url },
     } },
   };
 }
