@@ -63,7 +63,7 @@ function joinView(){return cover()+`<div class="join">${J.sent?`<h2>Check your W
   :`<h2>Skip the queue</h2><p class="mute">Order from your phone. ${D.whatsapp?'We send you a WhatsApp when your food is ready.':'This page tells you when your food is ready.'}</p>
   <form id="numf"><label class="fld">Your WhatsApp number<input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="010 1234 5678" value="${esc(J.phone?nicePhone(J.phone):'')}"><small>Not an Egyptian number? Start with + and your country code.</small></label>
   <label class="fld">Your name<input id="name" autocomplete="name" maxlength="60" placeholder="Nour Adel" value="${esc(J.name)}" enterkeyhint="go"></label>
-  <div class="stack"><button class="btn" type="submit" ${J.busy?'disabled':''}>${J.busy?'Sending…':'Send me a code'}</button></div></form>`}</div>`}
+  <div class="stack"><button class="btn" type="submit" ${J.busy?'disabled':''}>${J.busy?'Sending…':'Send me a code'}</button></div></form>`}</div><footer class="foot">${POWERED}</footer>`}
 const phoneOf=raw=>{let d=raw.replace(/[^\d+]/g,'');if(d.startsWith('00'))d='+'+d.slice(2);if(d.startsWith('+'))return /^\+20/.test(d)?(/^\+200?1\d{9}$/.test(d)?d.replace('+200','+20'):null):/^\+\d{8,15}$/.test(d)?d:null;
   d=d.replace(/^20(?=1\d{9}$)/,'').replace(/^0/,'');return /^1\d{9}$/.test(d)?'+20'+d:null};
 
@@ -75,7 +75,7 @@ const notOpen=()=>D.event.open?'':`<div class="note" role="status"><div><b>Order
 function homeView(){const L=D.vendors.filter(v=>D.menu.some(m=>m.vendorId===v.id));
   return cover(1)+liveBar()+notOpen()+allowance()+`<main class="stands">${L.map(v=>{const n=cart.filter(c=>item(c.id).vendorId===v.id).reduce((s,c)=>s+c.qty,0),M=D.menu.filter(m=>m.vendorId===v.id),img=v.photoUrl||M.find(m=>m.photoUrl)?.photoUrl;
     return `<button class="stand ${v.status}" data-a="go" data-v="v-${v.id}"><span class="ph">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:esc([...v.name][0].toUpperCase())}</span><span class="tx"><b dir="auto">${esc(v.name)}</b>${WORD[v.status]?`<span class="st ${v.status}">${WORD[v.status]}</span>`:''}<small dir="auto">${esc(v.about||[...new Set(M.map(m=>m.category))].slice(0,3).join(', '))}</small>${leftTag(vendorCap(v),' for you')}</span>${n?`<span class="n num" aria-label="${n} in your order">${n}</span>`:''}</button>`}).join('')||'<p class="none">The vendors are still setting up. Come back in a little while.</p>'}</main>
-  <footer class="foot">Allergies? Ask at the stand before you order.<br>${J.phone?`Ordering as ${esc(J.name||'you')}, ${esc(nicePhone(J.phone))}. <button class="lnk" data-a="out">Not you?</button><br>`:''}Powered by XTRA</footer>`}
+  <footer class="foot">Allergies? Ask at the stand before you order.<br>${J.phone?`Ordering as ${esc(J.name||'you')}, ${esc(nicePhone(J.phone))}. <button class="lnk" data-a="out">Not you?</button>`:''}${POWERED}</footer>`}
 
 /* ---------- 3. one vendor's menu ---------- */
 const norm=s=>s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f]/g,'').replace(/[أإآ]/g,'ا');

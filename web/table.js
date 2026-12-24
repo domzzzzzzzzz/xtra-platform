@@ -9,6 +9,7 @@ const time=d=>new Date(d).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-d
 const I={plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',find:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   menu:'<path d="M5 4h14v16H5zM9 8.5h6M9 12h6M9 15.5h3"/>',bill:'<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2zM9.5 8.5h5M9.5 12h5"/>',bell:'<path d="M5 17h14M6.5 17v-4.5a5.5 5.5 0 0 1 11 0V17M12 7V4.5M10 20h4"/>',ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>'};
 const ic=k=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const POWERED='<div class="powered"><span>Powered by</span><img src="/web/brand/xtra-gray.png" alt="XTRA" width="45" height="10"></div>';
 const TAG={recommended:'Recommended',new:'New',spicy:'Spicy',vegetarian:'Vegetarian',vegan:'Vegan',nuts:'Contains nuts',gluten_free:'Gluten free'};
 const mem={get(k){try{return JSON.parse(sessionStorage.getItem(k+TOK))}catch(_){return null}},set(k,v){try{v==null?sessionStorage.removeItem(k+TOK):sessionStorage.setItem(k+TOK,JSON.stringify(v))}catch(_){}}};
 
@@ -79,7 +80,7 @@ function list(){
     +cats().map((c,i)=>`<section class="sec" id="c${i}"><h2 dir="auto">${esc(c)}</h2><div class="items">${shown().filter(m=>m.category===c).map(row).join('')}</div></section>`).join('')}
 function bar(){if(!D.menu.length)return '';if(U.q!=null)return `<div class="bar"><span class="find">${ic('find')}</span><input id="q" type="search" placeholder="Search the menu" aria-label="Search the menu" value="${esc(U.q)}" autocomplete="off" enterkeyhint="search"><button class="x" data-a="unfind">Cancel</button></div>`;
   return `<div class="bar"><button class="find" data-a="find" aria-label="Search the menu">${ic('find')}</button><div class="chips">${cats().map((c,i)=>`<button data-a="cat" data-v="${i}" class="${U.cat===i?'on':''}" dir="auto">${esc(c)}</button>`).join('')}</div></div>`}
-function foot(){return `<footer class="foot">${D.venue.serviceRate||D.venue.vatRate?`Prices are before ${[D.venue.serviceRate?`${D.venue.serviceRate}% service`:'',D.venue.vatRate?`${D.venue.vatRate}% VAT`:''].filter(Boolean).join(' and ')}.<br>`:''}Allergies? Tell your waiter before you order.<br>Powered by XTRA</footer>`}
+function foot(){return `<footer class="foot">${D.venue.serviceRate||D.venue.vatRate?`Prices are before ${[D.venue.serviceRate?`${D.venue.serviceRate}% service`:'',D.venue.vatRate?`${D.venue.vatRate}% VAT`:''].filter(Boolean).join(' and ')}.<br>`:''}Allergies? Tell your waiter before you order.${POWERED}</footer>`}
 const menuView=()=>cover()+seatNote()+flash()+vendorsRow()+bar()+`<main id="list">${list()}</main>`+foot();
 
 /* ---------- orders and bill ---------- */
