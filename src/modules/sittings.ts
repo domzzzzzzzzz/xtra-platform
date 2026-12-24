@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
-import { db, schema } from '../db/index.js';
+import { db, schema, type Conn } from '../db/index.js';
 import { parse, venueAccess, MANAGERS } from '../lib/http.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { byNight, nightMinutes, nightOf, weekdayOf } from '../lib/dates.js';
@@ -32,7 +32,7 @@ const slotsOf = (venueId: string) => db.select().from(schema.timeSlots).where(an
 const lastUsualNight = (v: Venue) => addDays(nightOf(new Date(), v.timezone), (v.settings.bookAhead ?? BOOK_AHEAD) - 1);
 
 /** The times of one night: its sittings when it has any, else the usual slots. Staff may book past the guests' limit. */
-export async function openSlots(v: Venue, date: string, byStaff = false) {
+export async function openSlots(v: Venue, date: string, byStaff = false, conn: Conn = db) {
   const all = (await slotsOf(v.id)).sort(byNight), last = lastUsualNight(v);
   const sittings = all.filter((s) => s.name && runsOn(s, date));
   if (sittings.length) return byStaff ? sittings : sittings.filter((s) => opensNight(s, date, last));
@@ -57,8 +57,8 @@ export function sittingNow(sittings: Slot[], at: Date | null, tz: string): Slot 
 }
 
 /** The sitting a walk-in came in for. */
-export async function sittingAt(v: Venue, at: Date) {
-  return sittingNow((await openSlots(v, nightOf(at, v.timezone), true)).filter((s) => s.name), at, v.timezone);
+export async function sittingAt(v: Venue, at: Date, conn: Conn = db) {
+  return sittingNow((await openSlots(v, nightOf(at, v.timezone), true, conn)).filter((s) => s.name), at, v.timezone);
 }
 
 export const menusOf = (venueId: string) => db.select().from(schema.setMenus)

@@ -64,7 +64,8 @@ export type VenueSettings = {
   /** Printed on bills and receipts: tax registration number, commercial register, a closing line. */
   receipt?: { taxId?: string; crNo?: string; footer?: string };
   /** Guests order (and, with `pay`, pay) from their phone by the QR on their table. Off unless switched on. */
-  tableOrdering?: { on: boolean; pay: boolean };
+  /** confirm = a waiter sends each guest order to the kitchen instead of it going straight there. */
+  tableOrdering?: { on: boolean; pay: boolean; confirm?: boolean };
   /** Tag guests VIP by themselves once they reach `visits` visits or `spend` piastres (0 = that rule is not used). On unless switched off. */
   vip?: { on: boolean; visits: number; spend: number };
   /** Table waitlist when the venue is full, with a WhatsApp when a table frees. Off unless switched on. */
@@ -341,6 +342,25 @@ export const reservationGuests = pgTable('reservation_guests', {
 
 /* ---------------------------------------------------------------- ordering */
 
+/** Who cooks it, when a venue or a tent has more than one: a restaurant, a shisha corner, a coffee cart. */
+export const VENDOR_STATUS = ['open', 'busy', 'closed'] as const;
+export const vendors = pgTable('vendors', {
+  id: id(),
+  venueId: venueRef(),
+  name: text('name').notNull(),
+  about: text('about').notNull().default(''),
+  logoUrl: text('logo_url'),
+  photoUrl: text('photo_url'),
+  /** busy still takes orders and tells guests it is slower; closed stops guest orders. */
+  status: text('status').$type<(typeof VENDOR_STATUS)[number]>().notNull().default('open'),
+  sort: integer('sort').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [index('vendors_venue_idx').on(t.venueId)]);
+
+/** What a guest can tell from the menu at a glance. */
+export const MENU_TAGS = ['recommended', 'new', 'spicy', 'vegetarian', 'vegan', 'nuts', 'gluten_free'] as const;
+export type MenuTag = (typeof MENU_TAGS)[number];
+
 export const menuItems = pgTable('menu_items', {
   id: id(),
   venueId: venueRef(),
@@ -358,6 +378,9 @@ export const menuItems = pgTable('menu_items', {
   stock: integer('stock'),
   /** Counted as a bottle in the bottles report. */
   bottle: boolean('bottle').notNull().default(false),
+  photoUrl: text('photo_url'),
+  tags: jsonb('tags').$type<MenuTag[]>().notNull().default([]),
+  vendorId: uuid('vendor_id').references(() => vendors.id, { onDelete: 'set null' }),
 });
 
 /** Stock added or counted by staff (sales are read from the bills). */
@@ -421,6 +444,8 @@ export const tabItems = pgTable('tab_items', {
   /** unitPrice already includes these. */
   options: jsonb('options').$type<PickedOption[]>().notNull().default([]),
   station: text('station').$type<Station>().notNull().default('bar'),
+  /** Copied from the item, so a ticket stays with the vendor that cooks it. */
+  vendorId: uuid('vendor_id').references(() => vendors.id, { onDelete: 'set null' }),
   /** status: new (not sent), sent (on the kitchen/bar screen), served (marked ready there), void. */
   status: tabItemStatus('status').notNull().default('new'),
   /** One number per "Send": what the kitchen and bar call the ticket. */
@@ -452,6 +477,24 @@ export const tabPayments = pgTable('tab_payments', {
   takenBy: uuid('taken_by'),
   createdAt: createdAt(),
 }, (t) => [index('tab_payments_tab_idx').on(t.tabId), index('tab_payments_venue_idx').on(t.venueId, t.createdAt)]);
+
+/**
+ * A table asking for something from the QR page. Shows on every staff screen
+ * until someone taps Done.
+ */
+export const CALL_KINDS = ['seat', 'waiter', 'bill', 'order', 'refund'] as const;
+export const tableCalls = pgTable('table_calls', {
+  id: id(),
+  venueId: venueRef(),
+  tableId: uuid('table_id').notNull(),
+  tabId: uuid('tab_id').references(() => tabs.id, { onDelete: 'cascade' }),
+  /** seat = we sat down, waiter = come over, bill = bring the bill, order = confirm a guest's order, refund = paid online more than the bill. */
+  kind: text('kind').$type<(typeof CALL_KINDS)[number]>().notNull(),
+  note: text('note').notNull().default(''),
+  doneAt: timestamp('done_at', { withTimezone: true }),
+  doneBy: uuid('done_by'),
+  createdAt: createdAt(),
+}, (t) => [index('table_calls_venue_idx').on(t.venueId, t.doneAt)]);
 
 /** End of night: what the till should hold against what was counted. */
 export const shiftCloses = pgTable('shift_closes', {
@@ -693,6 +736,8 @@ export const payments = pgTable('payments', {
   purpose: paymentPurpose('purpose').notNull(),
   refId: uuid('ref_id').notNull(),
   amount: integer('amount').notNull(),
+  /** Table bills: how much of `amount` is for the bill. The rest is the tip. */
+  billAmount: integer('bill_amount'),
   provider: text('provider').notNull(),
   providerRef: text('provider_ref'),
   providerTxnId: text('provider_txn_id'),

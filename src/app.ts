@@ -31,6 +31,7 @@ import promoters from './modules/promoters.js';
 import reminders from './modules/reminders.js';
 import receipts from './modules/receipts.js';
 import service from './modules/service.js';
+import tableMenu, { tableMeta } from './modules/table-menu.js';
 import billing from './modules/billing.js';
 import door from './modules/door.js';
 import tableWaitlist from './modules/table-waitlist.js';
@@ -63,7 +64,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, ticketRequests]) await api.register(m);
+    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, ticketRequests]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);
@@ -76,9 +77,18 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   await app.register(fastifyStatic, { root: webRoot, prefix: '/web/', wildcard: false, index: false });
   // Each start gets a new asset version, so browsers and Cloudflare pick up new CSS/JS after a deploy.
   const version = Date.now().toString(36);
-  const html = (await readFile(path.join(webRoot, 'index.html'), 'utf8')).replace(/(\/web\/[\w./-]+\.(?:css|js))"/g, `$1?v=${version}"`);
+  const load = async (file: string) => (await readFile(path.join(webRoot, file), 'utf8')).replace(/(\/web\/[\w./-]+\.(?:css|js))"/g, `$1?v=${version}"`);
+  const html = await load('index.html');
   const page = async (_req: unknown, reply: any) => reply.header('Cache-Control', 'no-cache').type('text/html').send(html);
-  for (const route of ['/', '/b/:code', '/p/:token', '/t/:token', '/w/:token', '/o/:code', '/me', '/paid', '/pl/:token', '/r/:token', '/q/:token']) app.get(route, page);
+  for (const route of ['/', '/b/:code', '/p/:token', '/t/:token', '/w/:token', '/o/:code', '/me', '/paid', '/pl/:token', '/r/:token']) app.get(route, page);
+  // The QR on a table opens its own light page, so the menu is quick on a phone.
+  const tableHtml = await load('table.html');
+  app.get('/q/:token', async (req: any, reply) => {
+    const m = await tableMeta(req.params.token).catch(() => null);
+    const safe = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    return reply.header('Cache-Control', 'no-cache').type('text/html')
+      .send(m ? tableHtml.replace('<title>Menu</title>', () => `<title>${safe(m.title)}</title>`).replace('content="#12153f"', () => `content="${safe(m.color)}"`) : tableHtml);
+  });
   // Offline mode: the service worker keeps the staff app working when the connection drops.
   app.get('/sw.js', async (_req, reply) => reply.header('Cache-Control', 'no-cache').header('Service-Worker-Allowed', '/').type('application/javascript')
     .send((await readFile(path.join(webRoot, 'sw.js'), 'utf8')).replace('__VERSION__', version)));

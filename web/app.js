@@ -1719,7 +1719,6 @@ loadVenue=async(vi,keep)=>{await _loadVenue(vi,keep);if(!keep){readerSetup();awa
 
 /* ---------- start ---------- */
 (()=>{const p=location.pathname;
-  if(/^\/q\/[^/]+$/.test(p))return addEventListener('DOMContentLoaded',()=>bootTable(p));
   if(/^\/(book|b|e|o|t|p|w|pl|r)\/[^/]+$/.test(p)||p==='/me'||p==='/paid')return addEventListener('DOMContentLoaded',()=>bootGuest(p));
   if(TOKEN)bootStaff();else loginScreen()})();
 
@@ -2037,18 +2036,18 @@ menu:'<path d="M5 3.5h11.5a2 2 0 0 1 2 2V20.5H7a2 2 0 0 1-2-2z"/><path d="M5 17.
 const KIT={st:store.get('xtra.kst')||'all',data:null,seen:null,busy:false,auto:store.get('xtra.autoprint')==='1',confirm:null};
 const ago=t=>Math.max(0,Math.floor((Date.now()-new Date(t))/60000));
 async function kitLoad(){if(KIT.busy||!S)return;KIT.busy=true;
-  try{const r=await GET(vurl(`/kitchen?station=${KIT.st}`));const keys=r.open.map(t=>t.key);
+  try{const r=await GET(vurl(`/kitchen?station=${KIT.st}${kitVendor()}`));const keys=r.open.map(t=>t.key);
     if(KIT.seen&&KIT.auto)r.open.filter(t=>!KIT.seen.has(t.key)).forEach(kitPrint);
     KIT.seen=new Set([...(KIT.seen||[]),...keys]);KIT.data=r}catch(e){if(e.status===401)signOut()}
   KIT.busy=false;if(VIEW==='kitchen'&&!S.sheet)render()}
 function kitTicket(t,done){const m=ago(done?t.readyAt:t.sentAt),late=m>=20?'late':m>=10?'slow':'';
   return `<article class="ktk ${done?'done':late}"><header><b class="num">#${t.ticketNo}</b><span class="kwhere">${t.table?'Table '+esc(t.table):esc(t.guest||'Bar')}</span><span class="ktime num">${done?'ready':m+' min'}</span></header>
-  ${KIT.st==='all'?`<span class="kst">${t.station==='kitchen'?'Kitchen':'Bar'}</span>`:''}
+  ${KIT.st==='all'||t.vendor?`<span class="kst">${[t.vendor?esc(t.vendor):'',KIT.st==='all'?(t.station==='kitchen'?'Kitchen':'Bar'):''].filter(Boolean).join(' · ')}</span>`:''}
   <ul>${t.items.map(i=>`<li><b class="num">${i.qty}×</b><span>${esc(i.name)}${i.options?.length?`<small>${esc(optTxt(i.options))}</small>`:''}${i.note?`<em>${esc(i.note)}</em>`:''}</span></li>`).join('')}</ul>
-  <footer><span class="mute">${esc(t.waiter||'')}</span>${done?`<button class="btn ghost sm" data-a="kundo" data-v="${t.ticketNo}:${t.station}">Not ready</button>`:`<button class="kpr" data-a="kprint" data-v="${t.key}" aria-label="Print ticket ${t.ticketNo}">Print</button><button class="btn teal" data-a="kready" data-v="${t.ticketNo}:${t.station}">Ready</button>`}</footer></article>`}
+  <footer><span class="mute">${esc(t.waiter||(t.byGuest?'Ordered by the guest':''))}</span>${done?`<button class="btn ghost sm" data-a="kundo" data-v="${t.ticketNo}:${t.station}:${t.vendorId||''}">Not ready</button>`:`<button class="kpr" data-a="kprint" data-v="${t.key}" aria-label="Print ticket ${t.ticketNo}">Print</button><button class="btn teal" data-a="kready" data-v="${t.ticketNo}:${t.station}:${t.vendorId||''}">Ready</button>`}</footer></article>`}
 function vKitchen(){if(!KIT.data&&!KIT.busy)kitLoad();const D=KIT.data||{open:[],done:[]};
   const seg=`<div class="seg">${[['all','All'],['kitchen','Kitchen'],['bar','Bar']].map(([k,l])=>`<button class="${KIT.st===k?'on':''}" data-a="kst" data-v="${k}">${l}</button>`).join('')}</div>`;
-  return head('Kitchen',D.open.length?`${D.open.length} open ticket${D.open.length===1?'':'s'} · oldest first`:'No open tickets',`<div class="ktools">${seg}<label class="kauto"><button class="toggle ${KIT.auto?'on':''}" data-a="kauto" aria-pressed="${KIT.auto}" aria-label="Print new tickets"></button>Print new tickets</label></div>`)+
+  return head('Kitchen',D.open.length?`${D.open.length} open ticket${D.open.length===1?'':'s'} · oldest first`:'No open tickets',`<div class="ktools">${seg}<label class="kauto"><button class="toggle ${KIT.auto?'on':''}" data-a="kauto" aria-pressed="${KIT.auto}" aria-label="Print new tickets"></button>Print new tickets</label></div>`)+kitVendorBar()+
   (D.open.length?`<div class="kgrid">${D.open.map(t=>kitTicket(t)).join('')}</div>`:`<div class="bigbox empty">${KIT.data?'All clear. New orders show here the moment a waiter sends them.':'Loading…'}</div>`)+
   (D.done.length?`<h3 class="kdoneh">Ready in the last 20 minutes</h3><div class="kgrid">${D.done.map(t=>kitTicket(t,true)).join('')}</div>`:'')}
 function kitPrint(t){printPaper(`#${t.ticketNo}`,kitchenSlip(t))}
@@ -2058,10 +2057,10 @@ Object.assign(ACT,{
 kst:v=>{KIT.st=v;KIT.data=null;KIT.seen=null;store.set('xtra.kst',v);render();kitLoad()},
 kauto:()=>{KIT.auto=!KIT.auto;store.set('xtra.autoprint',KIT.auto?'1':null);toast(KIT.auto?'New tickets print on this device':'Printing off');render()},
 kprint:v=>{const t=KIT.data?.open.find(x=>x.key===v);if(t)kitPrint(t)},
-kready:async v=>{const [n,st]=v.split(':');const t=KIT.data?.open.find(x=>x.ticketNo===+n&&x.station===st);
+kready:async v=>{const [n,st,vd]=v.split(':');const t=KIT.data?.open.find(x=>x.ticketNo===+n&&x.station===st&&(x.vendorId||'')===vd);
   if(t){KIT.data.open=KIT.data.open.filter(x=>x!==t);KIT.data.done.unshift({...t,readyAt:new Date().toISOString()});render()}
-  try{await POST(vurl(`/kitchen/${n}/ready`),{station:st})}catch(e){toast(e.message)}kitLoad()},
-kundo:async v=>{const [n,st]=v.split(':');try{await POST(vurl(`/kitchen/${n}/ready`),{station:st,ready:false});toast(`#${n} is back on the screen`)}catch(e){toast(e.message)}kitLoad()},
+  try{await POST(vurl(`/kitchen/${n}/ready`),{station:st,vendorId:vd||null})}catch(e){toast(e.message)}kitLoad()},
+kundo:async v=>{const [n,st,vd]=v.split(':');try{await POST(vurl(`/kitchen/${n}/ready`),{station:st,vendorId:vd||null,ready:false});toast(`#${n} is back on the screen`)}catch(e){toast(e.message)}kitLoad()},
 });
 
 /* ---------- menu ---------- */
@@ -2069,7 +2068,7 @@ const MEN={cat:null};
 function vMenu(){const cats=[...new Set(MENU_ALL.map(m=>m.category))];
   if(!cats.length)return head('Menu','What waiters tap when they take an order',`<button class="btn" data-a="mnew">Add item</button>`)+`<div class="bigbox empty">No items yet. Add your first drink or dish, choose whether it goes to the kitchen or the bar, and add extras like size or sauce.</div>`;
   return head('Menu',`${MENU_ALL.filter(m=>m.active).length} items on the menu · tap one to change it`,`<button class="btn" data-a="mnew">Add item</button>`)+
-  cats.map(c=>`<section class="mcat"><h3>${esc(c)}</h3>${MENU_ALL.filter(m=>m.category===c).map(m=>`<div class="mrow ${m.active?'':'off'}" data-a="medit" data-v="${m.id}" tabindex="0" role="button"><div><b>${esc(m.name)}</b><span class="mute">${m.station==='kitchen'?'Kitchen':'Bar'}${(m.options||[]).length?' · '+(m.options||[]).map(g=>esc(g.name)).join(', '):''}${m.active?'':' · hidden'}</span></div>${stockTag(m)}<span class="num">${egp(P2E(m.price))}</span></div>`).join('')}</section>`).join('')}
+  cats.map(c=>`<section class="mcat"><h3>${esc(c)}</h3>${MENU_ALL.filter(m=>m.category===c).map(m=>`<div class="mrow ${m.active?'':'off'}" data-a="medit" data-v="${m.id}" tabindex="0" role="button">${menuPic(m)}<div><b>${esc(m.name)}</b><span class="mute">${m.station==='kitchen'?'Kitchen':'Bar'}${(m.options||[]).length?' · '+(m.options||[]).map(g=>esc(g.name)).join(', '):''}${m.active?'':' · hidden'}</span></div>${stockTag(m)}<span class="num">${egp(P2E(m.price))}</span></div>`).join('')}</section>`).join('')}
 const blankGroup=()=>({name:'',required:false,multi:false,choices:[{name:'',price:0},{name:'',price:0}]});
 function orderSheet(d){
   if(d.k==='opts'){const P=S.opk,i=ITEMS[P.id];if(!i)return null;const extra=i.opts.reduce((s,g)=>s+(P.pick[g.name]||[]).reduce((a,n)=>a+P2E(g.choices.find(c=>c.name===n)?.price||0),0),0);
@@ -2079,6 +2078,7 @@ function orderSheet(d){
   if(d.k==='mitem'){const E=S.medit;const cats=[...new Set(MENU_ALL.map(m=>m.category))];
     return [E.id?'Change item':'New item',`<div class="stack" style="margin-top:0"><label class="f">Name<input data-me="name" maxlength="80" value="${esc(E.name)}" placeholder="Truffle fries" autocomplete="off"></label>
     <div class="two"><label class="f">Category<input data-me="category" list="mcats" maxlength="40" value="${esc(E.category)}" placeholder="Food" autocomplete="off"><datalist id="mcats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label><label class="f">Price (EGP)<input data-me="price" type="number" min="0" step="1" inputmode="decimal" value="${E.price}"></label></div>
+    ${menuMore(E)}
     <div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600">Ticket goes to<div class="seg" style="align-self:flex-start">${[['kitchen','Kitchen'],['bar','Bar']].map(([k,l])=>`<button type="button" class="${E.station===k?'on':''}" data-a="mstation" data-v="${k}">${l}</button>`).join('')}</div></div>
     <h3 style="margin:10px 0 0">Extras</h3><p class="mute" style="margin:0;font-size:14px">Size, sauce, cooking, add-ons. The waiter picks them when ordering, prices add to the item.</p>
     ${E.options.map((g,gi)=>`<div class="mgrp"><div class="mgh"><input data-me="g:${gi}" maxlength="40" value="${esc(g.name)}" placeholder="Size" aria-label="Extras name"><button class="x" type="button" data-a="mgdel" data-v="${gi}" aria-label="Remove ${esc(g.name||'extras')}">×</button></div>
@@ -2090,7 +2090,7 @@ function orderSheet(d){
     ${E.id?`<label class="conn" style="cursor:pointer"><span><b>On the menu</b><br><span class="mute" style="font-size:14px">${E.active?'Waiters can order it':'Hidden from waiters'}</span></span><button type="button" class="toggle ${E.active?'on':''}" data-a="mactive" aria-pressed="${E.active}" aria-label="On the menu"></button></label>`:''}
     <button class="btn teal" data-a="msave">${E.id?'Save':'Add to menu'}</button></div>`]}
   return null}
-const mOpen=m=>{S.medit=m?{id:m.id,name:m.name,category:m.category,price:P2E(m.price),station:m.station||'bar',active:m.active,options:JSON.parse(JSON.stringify(m.options||[])),count:m.stock!=null,stock:m.stock??'',stock0:m.stock,bottle:!!m.bottle}:{name:'',category:MEN.cat||'',price:'',station:'bar',active:true,options:[],count:false,stock:'',stock0:null,bottle:false};openSheet({k:'mitem'})};
+const mOpen=m=>{S.medit=m?{id:m.id,name:m.name,category:m.category,price:P2E(m.price),station:m.station||'bar',active:m.active,options:JSON.parse(JSON.stringify(m.options||[])),count:m.stock!=null,stock:m.stock??'',stock0:m.stock,bottle:!!m.bottle,photoUrl:m.photoUrl||null,description:m.description||'',tags:[...(m.tags||[])],vendorId:m.vendorId||''}:{name:'',category:MEN.cat||'',price:'',station:'bar',active:true,options:[],count:false,stock:'',stock0:null,bottle:false,photoUrl:null,description:'',tags:[],vendorId:''};openSheet({k:'mitem'})};
 const mRe=()=>openSheet(S.sheet,true);
 Object.assign(ACT,{
 mnew:()=>mOpen(null),
@@ -2107,7 +2107,7 @@ msave:async()=>{const E=S.medit,price=Math.round(parseFloat(E.price)*100);
   const options=E.options.map(g=>({name:g.name.trim(),required:g.required,multi:g.multi,choices:g.choices.filter(c=>c.name.trim()).map(c=>({name:c.name.trim(),price:c.price||0}))})).filter(g=>g.choices.length);
   if(options.some(g=>!g.name))return toast('Give each set of extras a name, like Size');
   const st=E.count?Math.max(0,parseInt(E.stock,10)||0):null;
-  const body={name:E.name.trim(),category:E.category.trim(),price,station:E.station,options,bottle:E.bottle,...(E.id?{active:E.active}:{stock:st})};MEN.cat=body.category;
+  const body={name:E.name.trim(),category:E.category.trim(),price,station:E.station,options,bottle:E.bottle,photoUrl:E.photoUrl||null,description:E.description.trim(),tags:E.tags,vendorId:E.vendorId||null,...(E.id?{active:E.active}:{stock:st})};MEN.cat=body.category;
   const r=await act(async()=>{const m=E.id?await PATCH(vurl(`/menu/${E.id}`),body):await POST(vurl('/menu'),body);
     // Stock changes go through the stock log, so a count made while waiters order is not lost.
     if(E.id&&st!==E.stock0)await POST(vurl(`/menu/${E.id}/stock`),{set:st});return m},E.id?'Saved':`${body.name} is on the menu`);if(r)closeSheet()},

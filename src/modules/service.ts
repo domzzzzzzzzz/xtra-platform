@@ -2,18 +2,14 @@
  * Service on the floor:
  * - stock: counted items (bottles) come off the menu at 0; restock and the bottles report
  * - team: bills, sales and tips per waiter
- * - table ordering: the QR on each table opens a page where the guest orders and pays
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
-import { config } from '../config.js';
 import { parse, venueAccess } from '../lib/http.js';
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { notFound } from '../lib/errors.js';
 import { nightOf } from '../lib/dates.js';
-import { addItems, alreadyDone, available, billFor, markDone, orderLine, payOnline, sendTab } from './tabs.js';
 
 type P = { venueId: string };
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -24,44 +20,6 @@ function range(q: { from?: string; to?: string }) {
   const to = parse(ymd.optional(), q.to) ?? nightOf();
   const from = parse(ymd.optional(), q.from) ?? to;
   return from <= to ? { from, to } : { from: to, to: from };
-}
-
-/* ---------------------------------------------------------------- table QR links */
-
-const sign = (tableId: string) => createHmac('sha256', config.jwtSecret).update(`table:${tableId}`).digest('base64url').slice(0, 12);
-export const tableToken = (tableId: string) => `${tableId}.${sign(tableId)}`;
-export const tableUrl = (tableId: string) => `${config.publicAppUrl}/q/${tableToken(tableId)}`;
-function readTableToken(token: string) {
-  const [id, sig] = String(token).split('.');
-  if (!id || !sig || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const want = Buffer.from(sign(id)), got = Buffer.from(sig);
-  return want.length === got.length && timingSafeEqual(want, got) ? id : null;
-}
-
-async function tableFromToken(token: string) {
-  const id = readTableToken(token);
-  const [t] = id ? await db.select().from(schema.floorItems).where(eq(schema.floorItems.id, id)) : [];
-  if (!t) throw notFound('This table link is not valid');
-  const [v] = await db.select().from(schema.venues).where(eq(schema.venues.id, t.venueId));
-  if (!v?.active || !v.features.includes('ordering')) throw notFound('This venue does not take orders here');
-  const opts = v.settings.tableOrdering ?? { on: false, pay: false };
-  const [tab] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.tableId, t.id), eq(schema.tabs.status, 'open')));
-  return { table: t, venue: v, on: !!opts.on, pay: !!opts.on && !!opts.pay, tab: tab ?? null };
-}
-
-/** What the guest sees of their bill: lines, totals and whether it is being paid. */
-async function guestBill(tab: typeof schema.tabs.$inferSelect | null) {
-  if (!tab) return null;
-  const { items, bill } = await billFor(tab);
-  const lines: { name: string; extras: string; qty: number; total: number; status: string }[] = [];
-  for (const i of items) {
-    if (i.status === 'void') continue;
-    const extras = (i.options ?? []).map((o) => o.name).join(', ');
-    const st = i.status === 'served' ? 'ready' : i.status === 'sent' ? 'preparing' : 'with your waiter';
-    const same = lines.find((l) => l.name === i.name && l.extras === extras && l.status === st);
-    if (same) { same.qty += i.qty; same.total += i.qty * i.unitPrice; } else lines.push({ name: i.name, extras, qty: i.qty, total: i.qty * i.unitPrice, status: st });
-  }
-  return { lines, bill, billAsked: !!tab.billRequestedAt };
 }
 
 export default async function service(app: FastifyInstance) {
@@ -149,66 +107,5 @@ export default async function service(app: FastifyInstance) {
       from, to, everyone, rows,
       totals: { bills: rows.reduce((s, r) => s + r.bills, 0), sales: rows.reduce((s, r) => s + r.sales, 0), tips: rows.reduce((s, r) => s + r.tips, 0) },
     };
-  });
-
-  /* ---------- table QR codes, for staff to print */
-  app.get<{ Params: P }>('/venues/:venueId/table-qr', async (req) => {
-    await venueAccess(req, req.params.venueId);
-    const tables = await db.select().from(schema.floorItems)
-      .where(and(eq(schema.floorItems.venueId, req.params.venueId), eq(schema.floorItems.kind, 'table'), eq(schema.floorItems.enabled, true)))
-      .orderBy(asc(schema.floorItems.label));
-    const sofas = await db.select().from(schema.floorItems)
-      .where(and(eq(schema.floorItems.venueId, req.params.venueId), eq(schema.floorItems.kind, 'sofa'), eq(schema.floorItems.enabled, true)));
-    return [...tables, ...sofas].filter((t) => t.label).sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }))
-      .map((t) => ({ tableId: t.id, name: t.label, url: tableUrl(t.id) }));
-  });
-
-  /* ---------- the guest at the table */
-  app.get<{ Params: { token: string } }>('/public/table/:token', async (req) => {
-    const { table, venue, on, pay, tab } = await tableFromToken(req.params.token);
-    const menu = on ? await db.select().from(schema.menuItems).where(eq(schema.menuItems.venueId, venue.id))
-      .orderBy(asc(schema.menuItems.category), asc(schema.menuItems.sort), asc(schema.menuItems.name)) : [];
-    return {
-      venue: { name: venue.name, logoUrl: venue.logoUrl, color: venue.settings.color ?? null, serviceRate: venue.serviceBps / 100, vatRate: venue.vatBps / 100 },
-      table: { name: table.label },
-      on, pay, seated: !!tab,
-      menu: menu.filter(available).map((m) => ({ id: m.id, category: m.category, name: m.name, description: m.description, price: m.price, options: m.options })),
-      bill: on ? await guestBill(tab) : null,
-    };
-  });
-
-  /* The guest's order goes straight to the kitchen and bar, on the table's open bill. */
-  app.post<{ Params: { token: string } }>('/public/table/:token/order', async (req) => {
-    const { on, tab } = await tableFromToken(req.params.token);
-    if (!on) throw forbidden('Ordering from the table is off. Ask your waiter.');
-    if (!tab) throw conflict('Your table is not open yet. Ask a waiter to seat you, then order here.', 'not_seated');
-    const b = parse(z.object({ items: z.array(orderLine.extend({ qty: z.number().int().min(1).max(20) })).min(1).max(30) }), req.body);
-    if (b.items.reduce((s, i) => s + i.qty, 0) > 60) throw badRequest('That is a big order. Ask your waiter.');
-    if (!(await alreadyDone(req, tab.venueId))) {
-      await addItems(tab, b.items, { userId: null, byGuest: true });
-      const sent = await sendTab(tab);
-      await markDone(req, tab.venueId);
-      return { ticketNo: sent[0]?.ticketNo ?? null, bill: await guestBill(tab) };
-    }
-    return { ticketNo: null, bill: await guestBill(tab) };
-  });
-
-  /* "Bring the bill": shows on the floor map like a waiter asked for it. */
-  app.post<{ Params: { token: string } }>('/public/table/:token/bill', async (req) => {
-    const { on, tab } = await tableFromToken(req.params.token);
-    if (!on || !tab) throw conflict('Ask your waiter for the bill', 'not_seated');
-    const [u] = await db.update(schema.tabs).set({ billRequestedAt: new Date() }).where(eq(schema.tabs.id, tab.id)).returning();
-    return { bill: await guestBill(u) };
-  });
-
-  /* Pay the rest of the bill from the phone (Paymob), with an optional tip for the waiter. */
-  app.post<{ Params: { token: string } }>('/public/table/:token/pay', async (req) => {
-    const { pay, tab } = await tableFromToken(req.params.token);
-    if (!pay) throw forbidden('Paying from the table is off. Ask your waiter.');
-    if (!tab) throw conflict('There is no open bill on this table', 'not_seated');
-    const { tip } = parse(z.object({ tip: z.number().int().min(0).max(5_000_000).default(0) }), req.body ?? {});
-    const { bill } = await billFor(tab);
-    if (bill.remaining <= 0) throw conflict('This bill is already paid', 'tab_closed');
-    return { amount: bill.remaining + tip, ...(await payOnline(tab, bill.remaining, tip, `${config.publicAppUrl}/q/${req.params.token}?paid=1`)) };
   });
 }
