@@ -148,11 +148,11 @@ document.addEventListener('submit',async ev=>{if(ev.target.id!=='rvform')return;
 document.addEventListener('mousedown',x=>{if(x.target.closest('[data-a=rvvar]'))x.preventDefault()});
 
 /* ================= WhatsApp replies (XTRA admin) ================= */
-const WR={d:null,busy:false,ask:false};
+const WR={d:null,loading:false,busy:false,ask:false};
 const wrLoad=()=>GET('/admin/whatsapp-replies').then(d=>{WR.d=d;if(VIEW==='admin'&&!S.sheet)render()}).catch(()=>{});
 const wrHost=u=>{try{return new URL(u).host}catch(_){return u||''}};
 /** Where guests' replies on our number go, and the one button that brings them here. */
-function waReplyBox(){const d=WR.d;if(!d){if(!WR.busy){WR.busy=true;wrLoad().finally(()=>{WR.busy=false})}return ''}
+function waReplyBox(){const d=WR.d;if(!d){if(!WR.loading){WR.loading=true;wrLoad().finally(()=>{WR.loading=false})}return ''}
   if(!d.ready)return '';
   const row=(t,p,c='')=>`<div class="conn rvrow wrap"><div><h3>${t}</h3><div class="mute">${p}</div></div>${c}</div>`,num=esc([d.name,d.number].filter(Boolean).join(' '));
   let body;
