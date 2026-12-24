@@ -78,6 +78,9 @@
 .bk .f input,.bk .f textarea{padding:13px 14px}
 .bk .f textarea{resize:vertical;min-height:76px}
 .bk .f .tel{align-self:stretch}
+.bk .f i,.bk-gender legend i{font-style:normal;font-weight:400;color:var(--mute)}
+.bk-fields .linkbtn{justify-self:start;padding:4px 0}
+.bk-now p b{color:var(--ink)}
 .bk-gender{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
 .bk-gender legend{font-size:14px;font-weight:600;padding:0;margin-bottom:7px}
 .bk-gender>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}

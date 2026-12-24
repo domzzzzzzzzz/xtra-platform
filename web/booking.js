@@ -12,19 +12,19 @@ const inkOn=c=>{const m=/^#([0-9a-f]{6})$/i.exec(c||'');if(!m)return '#fff';cons
 
 /* ---------- steps and checks ---------- */
 function wsteps(){const a=[{k:'main',t:'Your booking'}];if(S.gp.party>1&&PUB.info.askNames)a.push({k:'guests',t:'Your guests'});a.push({k:'review',t:PUB.info.instant?'Review and book':'Review and send'});return a}
-/** What is missing for one person, by field. */
-function personErrs(o){const e={};
+/** What is missing for one person, by field. Whoever comes along only needs a name; the rest is checked if they fill it. */
+function personErrs(o,plus){const e={},ask=v=>!plus||!!v;
   if(o.name.trim().length<2)e.name='Add the full name.';
-  if(!telOk(o.phone))e.phone='Add a valid WhatsApp number. For Egypt: 10 1234 5678.';
-  if(!/^\S+@\S+\.\S+$/.test(o.email.trim()))e.email='Add a valid email.';
-  if(!o.ig.trim())e.ig='Add the Instagram handle.';
-  if(!o.gender)e.gender='Choose one.';return e}
+  if(ask(o.phone)&&!telOk(o.phone))e.phone='Add a valid WhatsApp number. For Egypt: 10 1234 5678.';
+  if(ask(o.email.trim())&&!/^\S+@\S+\.\S+$/.test(o.email.trim()))e.email='Add a valid email.';
+  if(!plus&&!o.ig.trim())e.ig='Add the Instagram handle.';
+  if(!plus&&!o.gender)e.gender='Choose one.';return e}
 function stepErrs(k){const gp=S.gp,e={};
   if(k==='main'){const sl=PUB.days[PDAYS[gp.day][3]]?.slots;if(gp.slot==null)e.slot=isSit(sl)?'Pick one of these.':'Pick an arrival time.';
     const me=gMenuErr(pubSlot(gp.slot),gp);if(me)e.menus=me;
     if(PUB.info.mapPick&&PUB.layout.length&&!gp.table)e.table='Pick your table on the map.';
     Object.assign(e,personErrs(gp.f))}
-  if(k==='guests')gp.others.forEach((o,i)=>Object.entries(personErrs(o)).forEach(([f,m])=>{e[i+':'+f]=m}));
+  if(k==='guests')gp.others.forEach((o,i)=>Object.entries(personErrs(o,true)).forEach(([f,m])=>{e[i+':'+f]=m}));
   return e}
 const errLine=k=>S.gp.errs[k]?`<span class="bk-err" role="alert">${esc(S.gp.errs[k])}</span>`:'';
 function toFirstErr(){const el=document.querySelector('.bk [data-bad]');if(!el)return;el.scrollIntoView({block:'center'});el.querySelector('input,select,button:not(:disabled)')?.focus({preventScroll:true})}
@@ -48,12 +48,14 @@ function formRows(){const gp=S.gp,s=pubSlot(gp.slot),A=pubAR(gp.area),t=gp.table
 /* ---------- form pieces ---------- */
 const bkSec=(title,body,{hint='',err='',id=''}={})=>`<section class="bk-sec" ${err&&S.gp.errs[err]?'data-bad':''} ${id?`id="${id}"`:''}><h2>${title}</h2>${hint?`<p class="bk-hint">${hint}</p>`:''}${body}${err?errLine(err):''}</section>`;
 function bkPerson(attr,pre,o,me){const E=S.gp.errs,bad=k=>E[pre+k]?'data-bad':'';
-  const inp=(k,l,ph,type,extra)=>`<label class="f" ${bad(k)}>${l}<input ${attr}="${pre}${k}" type="${type}" value="${esc(o[k])}" placeholder="${ph}" ${extra} ${E[pre+k]?'aria-invalid="true"':''}>${errLine(pre+k)}</label>`;
+  const inp=(k,l,ph,type,extra)=>`<label class="f" ${bad(k)}><span>${l}</span><input ${attr}="${pre}${k}" type="${type}" value="${esc(o[k])}" placeholder="${ph}" ${extra} ${E[pre+k]?'aria-invalid="true"':''}>${errLine(pre+k)}</label>`;
+  // Guests who come along: a name is enough, the rest opens when someone wants to add it.
+  const more=me||o.more||[o.email,o.ig,o.gender].some(Boolean),opt=me?'':' <i>(optional)</i>';
   return `<div class="bk-fields">${inp('name','Full name','As on ID','text',`autocomplete="${me?'name':'off'}"`)}
-    <div class="f telf" ${bad('phone')}>WhatsApp number${telField({bind:`${attr}="${pre}phone"`,value:o.phone,label:'WhatsApp number'})}${errLine(pre+'phone')}</div>
-    ${inp('email','Email','name@example.com','email',`autocomplete="${me?'email':'off'}"`)}
-    ${inp('ig','Instagram','@handle','text','autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"')}
-    <fieldset class="bk-gender" ${bad('gender')}><legend>Gender</legend><div>${['Female','Male'].map(x=>`<label><input type="radio" name="g${esc(pre)||'me'}" ${attr}="${pre}gender" value="${x}" ${o.gender===x?'checked':''}><span>${x}</span></label>`).join('')}</div>${errLine(pre+'gender')}</fieldset></div>`}
+    <div class="f telf" ${bad('phone')}><span>WhatsApp number${opt}</span>${telField({bind:`${attr}="${pre}phone"`,value:o.phone,label:'WhatsApp number'})}${errLine(pre+'phone')}</div>
+    ${more?`${inp('email','Email'+opt,'name@example.com','email',`autocomplete="${me?'email':'off'}"`)}
+    ${inp('ig','Instagram'+opt,'@handle','text','autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"')}
+    <fieldset class="bk-gender" ${bad('gender')}><legend>Gender${opt}</legend><div>${['Female','Male'].map(x=>`<label><input type="radio" name="g${esc(pre)||'me'}" ${attr}="${pre}gender" value="${x}" ${o.gender===x?'checked':''}><span>${x}</span></label>`).join('')}</div>${errLine(pre+'gender')}</fieldset>`:`<button class="linkbtn" data-a="gpmore" data-v="${parseInt(pre)}">Add email, Instagram and gender</button>`}</div>`}
 function bkNights(){const gp=S.gp,L=PUB.info.nights?PDAYS:PDAYS.slice(0,Math.max(PUB.info.bookAhead||4,gp.day+1)),n=L.length,today=nightYmd();
   // Far ahead, month buttons jump along the strip.
   const months=n>14?L.map((d,i)=>[d[2],i]).filter(([m],i)=>!i||L[i-1][2]!==m):[];
@@ -71,7 +73,7 @@ function bkTimes(day){const gp=S.gp;
 /** On a night with sittings the prices depend on the sitting, so they wait for that pick. */
 function bkAreas(){const wait=isSit(PUB.days[PDAYS[S.gp.day][3]]?.slots)&&!pubSlot(S.gp.slot);return `<div class="bk-areas">${PUB.areas.map(a=>{const on=S.gp.area===a.id;return `<button class="${on?'on':''}" aria-pressed="${on}" data-a="gparea" data-v="${a.id}"><b>${esc(a.name)}</b>${wait?'':`<span>${mainMin(a)?`Minimum spend <em class="num">${egp(mainMin(a))}</em>`:'No minimum spend'}</span><span>${mainDep(a)?`Deposit <em class="num">${egp(mainDep(a))}</em>`:'No deposit'}</span>`}</button>`}).join('')}</div>`}
 function bkReview(){const gp=S.gp,f=gp.f,A=pubAR(gp.area),dep=mainDep(A),min=mainMin(A),I=PUB.info,PV=I.venue;
-  const who=(o,l)=>`<li><b>${esc(o.name)}</b>${l?` <span>${l}</span>`:''}<small>${esc([fmtPhone(o.phone),o.email.trim(),'@'+o.ig.trim().replace(/^@/,''),o.gender].join(', '))}</small></li>`;
+  const who=(o,l)=>`<li><b>${esc(o.name)}</b>${l?` <span>${l}</span>`:''}<small>${esc([o.phone&&fmtPhone(o.phone),o.email.trim(),o.ig.trim()&&'@'+o.ig.trim().replace(/^@/,''),o.gender].filter(Boolean).join(', '))}</small></li>`;
   return `<div class="bk-revpass">${bkPass(PV,formRows())}</div>
   ${bkSec('What it costs',`<dl class="bk-cost"><div><dt>To ${I.instant?'book':'send this request'}</dt><dd>Free</dd></div>${dep?`<div><dt>Deposit${I.instant?', to confirm your table':`, once ${esc(PV.name)} accepts`}<small>Comes off your bill</small></dt><dd class="num">${egp(dep)}</dd></div>`:''}${gMenuCost(pubSlot(gp.slot),gp)}${min?`<div><dt>Minimum spend for the table</dt><dd class="num">${egp(min)}</dd></div>`:''}</dl>`)}
   ${bkSec(PUB.info.askNames&&gp.party>1?'Who is coming':'Your details',`<ul class="bk-who">${who(f,gp.party>1?'(you)':'')}${PUB.info.askNames?gp.others.map(o=>who(o)).join(''):''}</ul>${f.note.trim()?`<p class="bk-note"><b>Your note</b>${esc(f.note.trim())}</p>`:''}`)}
@@ -97,7 +99,7 @@ function guestPhone(){
       inner=bkSec('Which night?',bkNights())+bkSec('How many guests?',bkParty(),{hint:'Count yourself too.'})+bkSec(isSit(day?.slots)?'Which one?':'When will you arrive?',bkTimes(day),{err:'slot'})+gMenus(pubSlot(gp.slot),gp)
         +(PUB.areas.length?bkSec('Where would you like to sit?',bkAreas()):'')+map
         +bkSec('Your details',bkPerson('data-gp','',gp.f,true)+`<label class="f bk-wide">Anything we should know?<textarea data-gp="note" rows="2" maxlength="500" placeholder="Birthday, allergies, step-free access (optional)">${esc(gp.f.note)}</textarea></label><label class="chk"><input type="checkbox" data-gp="consent" ${gp.f.consent?'checked':''}>Send me offers and events from ${esc(PV.name)} on WhatsApp and email</label>`)}
-    if(cur.k==='guests')inner=`<p class="bk-hint">Everyone gets their own pass, on their own WhatsApp number.</p>`+gp.others.map((o,i)=>bkSec(esc(o.name.trim())||'Guest '+(i+2),bkPerson('data-gpo',i+':',o))).join('');
+    if(cur.k==='guests')inner=`<p class="bk-hint">Only names are needed. Add a WhatsApp number and that guest gets their own pass on it.</p>`+gp.others.map((o,i)=>bkSec(esc(o.name.trim())||'Guest '+(i+2),bkPerson('data-gpo',i+':',o))).join('');
     if(cur.k==='review')inner=bkReview();
     const s=pubSlot(gp.slot),n=Object.keys(gp.errs).length;
     main=`<header class="bk-prog">${gp.w?'<button class="bk-back" data-a="gpprev" aria-label="Back to the step before"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>':''}<div><div class="wbar">${ST.map((_,i)=>`<i class="${i<=gp.w?'on':''}"></i>`).join('')}</div><div class="wlbl">Step ${gp.w+1} of ${ST.length}: <b>${cur.t}</b></div></div></header>
@@ -119,13 +121,14 @@ const PILL={in_review:'request',accepted:'accepted',confirmed:'confirmed',arrive
 function bkStatus(st){
   const order=['in_review','accepted','confirmed','arrived','completed'],idx=order.indexOf(st.status),s=st.status,V=esc(st.venue.name);
   const off=['declined','cancelled','no_show'].includes(s),dep=P2E(st.deposit.amount),min=P2E(st.minSpend);
+  const paidOff=st.deposit.paid&&dep?(st.deposit.refunded?`Your ${egp(dep)} deposit was refunded.`:`We got your ${egp(dep)} deposit, and it will be refunded to you.`):'';
   // A booking with no deposit skips the paying step.
   const list=STEPS.filter(([k])=>k!=='accepted'||s==='in_review'||dep>0);
-  const steps=off?`<div class="done">Request sent</div><div class="now bad">${s==='declined'?'Declined by the venue':s==='no_show'?'Marked as no-show':'Cancelled'}</div>`
+  const steps=off?`<div class="done">Request sent</div><div class="now bad">${s==='declined'?'Declined by the venue':s==='no_show'?'Marked as no-show':st.deposit.expired?'Deposit not paid in time':'Cancelled'}</div>`
     :`<div class="done">Request sent</div>`+list.map(([k,l])=>{const si=order.indexOf(k);return `<div class="${idx>si||(k==='arrived'&&idx>=3)?'done':idx===si?'now':''}">${k==='accepted'&&s==='in_review'?'Accepted':l}</div>`}).join('');
   const T={in_review:['Request sent',`${V} will reply by ${{both:'WhatsApp and email',whatsapp:'WhatsApp',email:'email'}[st.notifyChannel]||'message'}. This page updates by itself.`],
-    accepted:[`${V} said yes`,st.deposit.due?'Pay the deposit to confirm your table.':''],confirmed:["You're booked",'Show your QR pass at the door.'],arrived:['Welcome in','Enjoy your night.'],completed:['Thanks for coming',`We hope to see you at ${V} again.`],
-    declined:[`${V} can't take this booking`,`${st.declineReason?esc(st.declineReason)+' ':''}You were not charged.`],cancelled:['This booking is cancelled',''],no_show:['This booking has passed','']}[s]||['Your booking',''];
+    accepted:[`${V} said yes`,st.deposit.due?(st.deposit.dueAt?`Pay the deposit by <b class="num">${momentTxt(st.deposit.dueAt)}</b> to keep your table. After that it goes to someone else.`:'Pay the deposit to confirm your table.'):''],confirmed:["You're booked",'Show your QR pass at the door.'],arrived:['Welcome in','Enjoy your night.'],completed:['Thanks for coming',`We hope to see you at ${V} again.`],
+    declined:[`${V} can't take this booking`,`${st.declineReason?esc(st.declineReason)+' ':''}${paidOff||'You were not charged.'}`],cancelled:st.deposit.expired?['Your table was released',`The deposit was not paid in time. ${paidOff||'You were not charged.'}`]:['This booking is cancelled',paidOff],no_show:['This booking has passed','']}[s]||['Your booking',''];
   let act='';
   if(s==='accepted'&&st.deposit.due)act=`<div class="bk-pay"><dl class="bk-cost"><div><dt>Deposit to pay now<small>Comes off your bill</small></dt><dd class="num">${egp(dep)}</dd></div>${min?`<div><dt>Minimum spend for the table</dt><dd class="num">${egp(min)}</dd></div>`:''}</dl><button class="gbtn" data-a="gppay" ${S.gp.busy?'disabled':''}>${S.gp.busy?'Opening payment…':'Pay '+egp(dep)}</button><p class="bk-hint">Card, Meeza, wallets, InstaPay or valU. Secure payment by Paymob.</p></div>`;
   if(['confirmed','arrived','completed'].includes(s)&&st.passUrl){const rest=st.party.filter(p=>!p.isBooker);
@@ -148,6 +151,7 @@ const gpFix=(...ks)=>{ks.forEach(k=>delete S.gp.errs[k]);S.gp.err=''};
 Object.assign(ACT,{
 gpday:v=>{S.gp.day=+v;S.gp.slot=null;S.gp.table=null;S.gp.wl=null;render()},
 gpmonth:v=>{const n=$('#bknights'),b=n?.children[+v];if(b)n.scrollTo({left:b.offsetLeft-n.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},
+gpmore:v=>{S.gp.others[+v].more=true;render();document.querySelector(`[data-gpo="${v}:email"]`)?.focus()},
 gpprev:()=>{S.gp.err='';S.gp.errs={};S.gp.w=Math.max(0,S.gp.w-1);render();toTop()},
 gpnext:()=>{const gp=S.gp;gp.err='';gp.errs=stepErrs(wsteps()[gp.w].k);const ok=!Object.keys(gp.errs).length;if(ok)gp.w++;render();ok?toTop():toFirstErr()},
 gpslot:v=>{S.gp.slot=v;gMenuTrim(S.gp);gpFix('slot','menus');render()},

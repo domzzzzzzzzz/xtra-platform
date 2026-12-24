@@ -57,6 +57,8 @@ export type VenueSettings = {
   automations?: Record<string, boolean>;
   /** Morning summary of last night for the owner. Off unless switched on. */
   dailyReport?: { on: boolean; channel?: 'email' | 'whatsapp' | 'both'; emails: string[]; phones: string[] };
+  /** Hours a guest has to pay the deposit before the table is released. 0 = no limit. Not set = 12. */
+  depositHours?: number;
   /** Day-of reminder, `hours` before the booking time. Off unless switched on. */
   reminder?: { on: boolean; hours: number };
   /** Morning after: confirmed bookings nobody checked in for become no-shows; block a guest after `blockAfter` (0 = never). */
@@ -310,6 +312,10 @@ export const reservations = pgTable('reservations', {
   /** Deposit due once accepted. 0 = none, the booking is confirmed on accept. */
   depositAmount: integer('deposit_amount').notNull().default(0),
   depositPaidAt: timestamp('deposit_paid_at', { withTimezone: true }),
+  /** Pay by then or the table is released. Null = no deadline. */
+  depositDueAt: timestamp('deposit_due_at', { withTimezone: true }),
+  /** Cancelled because that time ran out. */
+  depositExpiredAt: timestamp('deposit_expired_at', { withTimezone: true }),
   /** The deposit went back to the guest: it no longer comes off the bill. */
   depositRefundedAt: timestamp('deposit_refunded_at', { withTimezone: true }),
   minSpend: integer('min_spend').notNull().default(0),

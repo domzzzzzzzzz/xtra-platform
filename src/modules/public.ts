@@ -133,7 +133,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       code: r.code, status: r.status, date: r.date, time: r.slotLabel, sitting: r.sitting, menus: r.menus, partySize: r.partySize, area, table, minSpend: r.minSpend,
       // Links only: each pass opens for its own guest after a WhatsApp sign in.
       passUrl: showPasses ? passLink(party.find((p) => p.isBooker)?.link) : null,
-      deposit: { amount: r.depositAmount, paid: Boolean(r.depositPaidAt), due: r.status === 'accepted' && r.depositAmount > 0 },
+      deposit: { amount: r.depositAmount, paid: Boolean(r.depositPaidAt), due: r.status === 'accepted' && r.depositAmount > 0, dueAt: r.status === 'accepted' ? r.depositDueAt : null, expired: r.status === 'cancelled' && Boolean(r.depositExpiredAt), refunded: Boolean(r.depositRefundedAt) },
       declineReason: r.status === 'declined' ? r.declineReason : null,
       venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, phone: v.phone, instagram: v.instagram, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null },
       notifyChannel: 'both',
@@ -146,6 +146,7 @@ export default async function publicRoutes(app: FastifyInstance) {
     const [r] = await db.select().from(schema.reservations).where(eq(schema.reservations.code, req.params.code.toUpperCase()));
     if (!r) throw notFound('Booking not found');
     if (r.status !== 'accepted' || r.depositAmount === 0) throw conflict('Nothing to pay for this booking', 'nothing_due');
+    if (r.depositDueAt && r.depositDueAt <= new Date()) throw conflict('The time to pay this deposit has passed. Please book again.', 'deposit_late');
     const [g] = await db.select().from(schema.guests).where(eq(schema.guests.id, r.guestId));
     return startPayment({
       venueId: r.venueId, purpose: 'deposit', refId: r.id, amount: r.depositAmount, description: 'Booking deposit',
