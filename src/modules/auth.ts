@@ -12,6 +12,13 @@ import { send } from '../integrations/notify.js';
 import { upsertGuest } from './guests-service.js';
 import { config } from '../config.js';
 
+/** Guests of an open food event sign in all at once, many behind the event's one Wi-Fi address. */
+async function crowd(slug?: string) {
+  if (!slug) return false;
+  const [e] = await db.select({ open: schema.foodEvents.open }).from(schema.foodEvents).where(eq(schema.foodEvents.slug, slug));
+  return !!e?.open;
+}
+
 export default async function auth(app: FastifyInstance) {
   /* Staff sign in (venue owners, managers, door, waiters, XTRA admins). */
   app.post('/auth/login', async (req) => {
@@ -42,10 +49,10 @@ export default async function auth(app: FastifyInstance) {
 
   /* Guest sign in with a one-time code sent by WhatsApp. */
   app.post('/guest/otp', async (req) => {
-    const b = parse(z.object({ phone: z.string().min(8) }), req.body);
+    const b = parse(z.object({ phone: z.string().min(8), food: z.string().max(80).optional() }), req.body);
     const phone = normalizePhone(b.phone);
     // At most 5 codes a phone and 60 an address (many guests share one at a venue or on mobile data) in 10 minutes.
-    limit(`otp:${clientIp(req)}`, 60, 10 * 60_000);
+    limit(`otp:${clientIp(req)}`, await crowd(b.food) ? 1500 : 60, 10 * 60_000);
     const [recent] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.guestOtps)
       .where(and(eq(schema.guestOtps.phone, phone), gt(schema.guestOtps.createdAt, new Date(Date.now() - 10 * 60_000))));
     if (recent.n >= 5) throw new AppError(429, 'too_many', 'Too many codes. Try again in a few minutes.');
@@ -60,9 +67,9 @@ export default async function auth(app: FastifyInstance) {
   });
 
   app.post('/guest/verify', async (req) => {
-    const b = parse(z.object({ phone: z.string().min(8), code: z.string().length(6), firstName: z.string().optional() }), req.body);
+    const b = parse(z.object({ phone: z.string().min(8), code: z.string().length(6), firstName: z.string().optional(), food: z.string().max(80).optional() }), req.body);
     const phone = normalizePhone(b.phone);
-    limit(`verify:${clientIp(req)}`, 120, 10 * 60_000);
+    limit(`verify:${clientIp(req)}`, await crowd(b.food) ? 3000 : 120, 10 * 60_000);
     const [otp] = await db.select().from(schema.guestOtps)
       .where(and(eq(schema.guestOtps.phone, phone), isNull(schema.guestOtps.usedAt), gt(schema.guestOtps.expiresAt, new Date())))
       .orderBy(desc(schema.guestOtps.createdAt)).limit(1);

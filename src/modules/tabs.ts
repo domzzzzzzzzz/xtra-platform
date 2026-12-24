@@ -68,7 +68,7 @@ async function loadTab(venueId: string, tabId: string) {
 }
 
 /** Check the waiter's picks against the item's extras and price them from the menu. */
-export function pickOptions(m: typeof schema.menuItems.$inferSelect, picks: { group: string; name: string }[]): schema.PickedOption[] {
+export function pickOptions(m: { name: string; options: schema.MenuOptionGroup[] }, picks: { group: string; name: string }[]): schema.PickedOption[] {
   const out: schema.PickedOption[] = [];
   for (const g of m.options ?? []) {
     const mine = picks.filter((p) => p.group === g.name);

@@ -175,7 +175,7 @@ export async function totals(v: string, from: string, to: string) {
           where o2.venue_id = ${v} and o2.status = 'paid' and o2.kind = 'invite' and ${night(sql`o2.paid_at`)} between ${from} and ${to}) as invited
       from ticket_orders o where o.venue_id = ${v} and o.status in ('paid','refunded') and ${night(sql`o.paid_at`)} between ${from} and ${to}`),
     db.execute(sql`select count(*) as n, coalesce(sum(venue_amount),0) as total, coalesce(sum(venue_amount) filter (where purpose = 'deposit'),0) as deposits, coalesce(sum(amount - venue_amount),0) as fees
-      from refunds where venue_id = ${v} and ${night(sql`created_at`)} between ${from} and ${to}`),
+      from refunds where venue_id = ${v} and purpose <> 'food' and ${night(sql`created_at`)} between ${from} and ${to}`),
   ]);
   const b = bills.rows[0] ?? {}, t = tix.rows[0] ?? {}, d = deposits.rows[0] ?? {}, rf = refunds.rows[0] ?? {};
   const st = Object.fromEntries(bookings.rows.map((r) => [String(r.status), { n: n(r.n), people: n(r.people) }]));

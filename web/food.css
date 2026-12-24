@@ -1,0 +1,59 @@
+/* Event F&B, on top of table.css: the guest's page (food.js) and the ticket both sides share.
+   The pick-up number is the loudest thing on every order: it is what gets called out. */
+.cover.tall{min-height:38vh}
+.join{max-width:480px;margin:0 auto;padding:28px var(--gut) 0}
+.join h2{font-size:28px;line-height:1.08;font-weight:800;font-stretch:114%;letter-spacing:-.02em}
+.join h2+p{margin-top:8px}
+.fld small{display:block;font-weight:400;font-size:14px;color:var(--mute);margin-top:7px}
+.fld .code{font-size:28px;font-weight:700;letter-spacing:.3em;font-variant-numeric:tabular-nums;min-height:60px}
+.fld input::placeholder{color:var(--mute);opacity:.6}
+.test{margin-top:10px;font-size:15px}
+.lnk{text-decoration:underline;text-underline-offset:3px;padding:10px 4px;color:var(--ink)}
+.small{font-size:14px;margin-top:12px}
+
+/* the stands */
+.live{display:flex;align-items:center;justify-content:space-between;gap:12px;width:calc(100% - var(--gut)*2);margin:16px var(--gut) 0;padding:13px 16px;border-radius:14px;background:var(--soft);min-height:60px}
+.live b,.live small{display:block}.live b{font-size:17px}.live small{font-size:14px;color:var(--mute)}
+.live em{font-style:normal;font-weight:700}
+.live.ready{background:var(--ok);color:var(--bg)}.live.ready small{color:inherit}
+.stands{padding:10px var(--gut) 0;display:grid;grid-template-columns:minmax(0,1fr);column-gap:32px}
+.stand{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line);width:100%}
+.stand .ph{flex:none;width:92px;height:92px;border-radius:14px;overflow:hidden;background:var(--brand);color:var(--onbrand);display:grid;place-items:center;font-size:38px;font-weight:800;font-stretch:120%}
+.stand .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.stand .tx{flex:1;min-width:0}.stand .tx>*{display:block}
+.stand b{font-size:20px;line-height:1.15;font-weight:800;font-stretch:110%;letter-spacing:-.01em}
+.stand small{font-size:15px;color:var(--mute);margin-top:4px}.stand .st{margin-top:4px}
+.stand .n{flex:none;min-width:30px;height:30px;border-radius:15px;padding:0 8px;background:var(--act);color:var(--onact);display:grid;place-items:center;font-weight:700;font-size:15px}
+.stand.closed .ph{filter:grayscale(1);opacity:.5}
+
+/* one stand */
+.vtop{position:relative;display:flex;align-items:flex-end;gap:14px;padding:16px var(--gut) 10px;overflow:hidden}
+.vtop h1{font-size:30px;line-height:1.05;font-weight:800;font-stretch:116%;letter-spacing:-.02em}.vtop p{color:var(--mute);margin-top:4px;font-size:15px}
+.vtop .round{flex:none;width:44px;height:44px;border-radius:50%;background:var(--soft);display:grid;place-items:center;align-self:flex-start}
+.vtop.pic{min-height:min(48vw,280px);color:#fff}
+.vtop.pic>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.vtop.pic::after{content:"";position:absolute;inset:0;background:linear-gradient(#0000 25%,#000c)}
+.vtop.pic>div{position:relative;z-index:1}.vtop.pic p{color:inherit;opacity:.85}
+.vtop.pic .round{position:absolute;z-index:2;left:var(--gut);top:14px;background:var(--lift);color:var(--ink)}
+.vh{font-size:15px;font-weight:700;color:var(--mute);padding-top:16px}
+#dock .tabs.two{grid-template-columns:1fr 1fr}
+
+/* an order */
+.ord .note{margin:14px 0 0}
+.tkt{display:grid;grid-template-columns:118px minmax(0,1fr);margin-top:14px;border-radius:16px;background:var(--soft);overflow:hidden}
+.tkt .no{padding:16px 10px;text-align:center;border-right:2px dashed var(--bg);display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0}
+.tkt .no b{font-size:40px;line-height:1;font-weight:800;font-stretch:88%;letter-spacing:-.01em}
+.tkt .no span{font-size:14px;font-weight:600;line-height:1.2}
+.tkt .bd{padding:14px 16px 16px;min-width:0}
+.tkt .stt{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:700;font-size:18px}.tkt .stt small{font-weight:400;font-size:14px;color:var(--mute)}
+.tkt .how{margin-top:2px}
+.tkt ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;font-size:15px}
+.tkt li{display:flex;gap:8px}.tkt li>span{min-width:22px;color:var(--mute)}.tkt li small{display:block;color:var(--mute);font-size:14px}
+.tkt .due{margin-top:10px;font-weight:700;font-size:15px}
+.tkt .track{margin:10px 0 0}
+.tkt.ready .no{background:var(--ok);color:var(--bg)}
+.tkt.ready .stt{color:var(--ok)}
+.tkt.unpaid .no b,.tkt.done .no,.tkt.cancelled .no{color:var(--mute)}
+.tkt.cancelled .stt{color:var(--bad)}
+@media(max-width:350px){.tkt{grid-template-columns:92px minmax(0,1fr)}.tkt .no b{font-size:32px}}
+@media(min-width:760px){.stands{grid-template-columns:repeat(2,minmax(0,1fr))}}

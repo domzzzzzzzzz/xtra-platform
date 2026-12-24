@@ -442,3 +442,53 @@ export function ticketRequestDeclined(v: VenueLike, g: Person, x: TicketAsk & { 
     } },
   };
 }
+
+/* ---------- event F&B ---------- */
+
+type FoodRef = { event: string; slug: string; token: string };
+const foodPath = (x: FoodRef) => `f/${x.slug}?o=${x.token}`;
+
+/** The order is in: with every vendor it was split between, and the number of each. */
+export function foodReceived(v: VenueLike, g: Person, x: FoodRef & { orders: { code: string; vendor: string }[]; total: number }): GuestMessage {
+  const list = x.orders.map((o) => `${o.code} (${o.vendor})`).join(', '), url = `${app()}/${foodPath(x)}`;
+  return {
+    kind: 'food_received', subject: `Order ${x.orders.map((o) => o.code).join(', ')} · ${x.event}`,
+    body: `Hi ${g.firstName}, we received your order ${list} at ${x.event}. We will message you when it is ready: ${url}`,
+    wa: { name: 'xtra_food_received', header: v.name, params: [g.firstName, list, x.event], button: foodPath(x) },
+    mail: { venue: v, doc: {
+      preheader: 'We message you when it is ready.', title: 'We got your order.',
+      intro: `Hi ${g.firstName}, your order at ${x.event} is in. We message you as soon as it is ready.`,
+      rows: [...x.orders.map((o) => [o.vendor, `Order ${o.code}`] as [string, string]), ['Total', egp(x.total)]],
+      button: { label: 'Follow my order', url },
+    } },
+  };
+}
+
+/** One vendor's part is ready. */
+export function foodReady(v: VenueLike, g: Person, x: FoodRef & { code: string; vendor: string; table: string | null }): GuestMessage {
+  const how = x.table ? `It is on its way to table ${x.table}.` : 'Please show this number at the stand to pick it up.', url = `${app()}/${foodPath(x)}`;
+  return {
+    kind: 'food_ready', subject: `Order ${x.code} is ready · ${x.vendor}`,
+    body: `Hi ${g.firstName}, your order ${x.code} from ${x.vendor} is ready. ${how} ${url}`,
+    wa: { name: 'xtra_food_ready', header: v.name, params: [g.firstName, x.code, x.vendor, how], button: foodPath(x) },
+    mail: { venue: v, doc: {
+      preheader: how, title: `Order ${x.code} is ready.`, intro: `Hi ${g.firstName}, your order from ${x.vendor} is ready. ${how}`,
+      button: { label: 'Open my order', url },
+    } },
+  };
+}
+
+/** The vendor could not make it. Money paid online goes back by itself. */
+export function foodCancelled(v: VenueLike, g: Person, x: FoodRef & { code: string; vendor: string; reason: string; refund: number }): GuestMessage {
+  const url = `${app()}/${foodPath(x)}`, reason = x.reason && !/[.!?]$/.test(x.reason) ? `${x.reason}.` : x.reason;
+  const line = [reason, x.refund ? `Your ${egp(x.refund)} goes back to the card or wallet you paid with, usually within 14 days.` : 'You have not been charged.'].filter(Boolean).join(' ');
+  return {
+    kind: 'food_cancelled', subject: `Order ${x.code} was cancelled · ${x.vendor}`,
+    body: `Hi ${g.firstName}, ${x.vendor} had to cancel your order ${x.code}. ${line} ${url}`,
+    wa: { name: 'xtra_food_cancelled', header: v.name, params: [g.firstName, x.vendor, x.code, line], button: foodPath(x) },
+    mail: { venue: v, doc: {
+      preheader: line, title: `Order ${x.code} was cancelled.`, intro: `Hi ${g.firstName}, sorry, ${x.vendor} had to cancel your order. ${line}`,
+      button: { label: 'Order something else', url },
+    } },
+  };
+}

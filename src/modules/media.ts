@@ -15,6 +15,16 @@ const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 /** Invitation videos: WhatsApp takes MP4 up to 16 MB. */
 const VIDEO_MAX = 16 * 1024 * 1024;
 
+/** Keeps one JPG, PNG or WebP (a data: URL) and returns its /media link. */
+export async function saveImage(venueId: string, data: string) {
+  const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(data);
+  if (!m || !TYPES.includes(m[1])) throw badRequest('Upload a JPG, PNG or WebP image');
+  const bytes = Buffer.from(m[2], 'base64');
+  if (bytes.length > MAX_BYTES) throw badRequest('Image is too big (3 MB max)');
+  const [row] = await db.insert(schema.media).values({ venueId, mime: m[1], bytes }).returning({ id: schema.media.id });
+  return `/media/${row.id}`;
+}
+
 export default async function media(app: FastifyInstance) {
   app.post<{ Params: { venueId: string } }>('/venues/:venueId/media', { bodyLimit: 23 * 1024 * 1024 }, async (req, reply) => {
     await venueAccess(req, req.params.venueId, []);

@@ -9,6 +9,7 @@ import { onDepositPaid } from './reservations.js';
 import { onTicketsPaid } from './ticketing-service.js';
 import { onTabPaid, onTabPart } from './tabs.js';
 import { onSaasPaid } from './billing.js';
+import { onFoodPaid } from './event-food.js';
 
 type Purpose = (typeof schema.paymentPurpose.enumValues)[number];
 
@@ -40,6 +41,7 @@ export async function markPaid(paymentId: string, txnId: string | null, raw: unk
     if (done.billAmount != null) await onTabPart(done.refId, done.billAmount, done.amount - done.billAmount);
     else await onTabPaid(done.refId, 'paymob', { paidAmount: done.amount });
   }
+  if (done.purpose === 'food') await onFoodPaid(done.refId, done.amount);
   if (done.purpose === 'saas') await onSaasPaid(done.refId);
   return true;
 }
