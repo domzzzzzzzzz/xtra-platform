@@ -41,6 +41,7 @@ import transfers from './modules/transfers.js';
 import { embedScript, metaFor, withMeta } from './modules/share.js';
 import accounts from './modules/accounts.js';
 import legal from './modules/legal.js';
+import waRepliesRoutes from './modules/wa-replies.js';
 import rsvp, { inviteMeta } from './modules/rsvp.js';
 import inbox, { unsubscribePage, whatsappWebhook } from './modules/inbox.js';
 
@@ -67,7 +68,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, eventFood, ticketRequests, rsvp]) await api.register(m);
+    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, eventFood, ticketRequests, rsvp, waRepliesRoutes]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);

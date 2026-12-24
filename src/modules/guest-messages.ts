@@ -198,14 +198,18 @@ export function inviteWa(v: VenueLike, m: { kind: 'image' | 'video'; url: string
  * guest's own page (/i/...). Templates xtra_rsvp, or xtra_rsvp_image / xtra_rsvp_video with the
  * picture or video on top. {{4}} carries the venue's own message.
  */
-export function rsvpInvite(v: VenueLike, x: { firstName: string; event: string; when: string; token: string; note?: string | null; media?: { kind: 'image' | 'video'; url: string } | null; again?: boolean; askPlus: boolean }): GuestMessage {
+export function rsvpInvite(v: VenueLike, x: { firstName: string; event: string; when: string; token: string; note?: string | null; media?: { kind: 'image' | 'video'; url: string } | null; again?: boolean; askPlus: boolean; /** The buttons answer in the chat (templates xtra_rsvp_chat, _image, _video) instead of opening the page. */ chat?: boolean }): GuestMessage {
   const first = x.firstName || 'there', yes = `i/${x.token}/yes`, no = `i/${x.token}/no`;
   const note = x.note?.trim();
-  const media = x.media && waOn(`xtra_rsvp_${x.media.kind}`) ? x.media : null;
+  const base = x.chat ? 'xtra_rsvp_chat' : 'xtra_rsvp';
+  const media = x.media && (!config.whatsapp.token || waOn(`${base}_${x.media.kind}`)) ? x.media : null;
+  const chatWa = { ...(media ? { name: `${base}_${media.kind}`, headerMedia: { type: media.kind, link: media.url } } : { name: base, header: v.name }),
+    params: [first, v.name, x.event, x.when, v.address?.trim() || v.name, note || 'We would love to see you there.'], replies: [`rsvp:${x.token}:yes`, `rsvp:${x.token}:no`] };
   return {
     kind: 'invite_rsvp', subject: `${x.again ? 'Are you coming?' : 'You\'re invited'} · ${x.event} · ${x.when}`,
-    body: `Hi ${first}, ${v.name} invited you to ${x.event}, ${x.when}.${note ? ` ${note}` : ''} Attending: ${app()}/${yes} Not attending: ${app()}/${no}`,
-    wa: {
+    body: x.chat ? `Dear ${first},\n\n${v.name} reserved a place for you at ${x.event}.\n\nWhen: ${x.when}\nWhere: ${v.address?.trim() || v.name}${note ? `\n\n${note}` : ''}\n\nPlease let us know if you are attending.\n[Attending] [Not attending]`
+      : `Hi ${first}, ${v.name} invited you to ${x.event}, ${x.when}.${note ? ` ${note}` : ''} Attending: ${app()}/${yes} Not attending: ${app()}/${no}`,
+    wa: x.chat ? chatWa : {
       ...(media ? { name: `xtra_rsvp_${media.kind}`, headerMedia: { type: media.kind, link: media.url }, params: [first, v.name, x.event, x.when, note || 'Your place is free.'] }
         : { name: 'xtra_rsvp', header: v.name, params: [first, x.event, x.when, note || 'Your place is free.'] }),
       button: [yes, no],

@@ -1,4 +1,5 @@
 import { promoterByRef } from './promoters-service.js';
+import { chatOpen, chatWords } from './rsvp-words.js';
 import { z } from 'zod';
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { db, schema, type Conn } from '../db/index.js';
@@ -410,10 +411,12 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[]; /** On
       const qrUrl = `${config.publicAppUrl}/api/public/qr/${x.t.linkToken}.${event.ticketDesign ? 'jpg' : 'png'}`;
       await send({ channel: 'whatsapp', to, kind: 'ticket_qr', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
         body: `QR code for ${nameOf(x)}, ${event.title}, ${when} (${typeOf(x)}): ${qrUrl}`,
-        whatsappTemplate: qrWa({ firstName: nameOf(x), qrUrl, event: event.title, when, type: typeOf(x) }) });
+        whatsappTemplate: qrWa({ firstName: x.t.plusOne && nameOf(x).startsWith('Guest of ') ? '' : nameOf(x), qrUrl, event: event.title, when, type: typeOf(x) }) });
     }
   };
   const buyerPhone = useWa && o.buyerPhone ? normalizePhone(o.buyerPhone) : null;
+  // They answered in the chat, so it is open: the pass goes there in the venue's own words, on their picture.
+  const inChat = o.rsvp === 'yes' && chatOpen(o.rsvpChat);
   const mine: typeof list = [];
   for (const x of list) {
     const phone = x.t.phone ? normalizePhone(x.t.phone) : null;
@@ -427,7 +430,14 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[]; /** On
   // Guests who replied already saw it on the invitation, so their ticket goes alone.
   const media = invite && !o.rsvp && o.inviteMedia && (o.inviteMediaKind === 'image' || o.inviteMediaKind === 'video') ? { kind: o.inviteMediaKind, url: o.inviteMedia } as const : null;
   const mediaWa = media && waOn(`xtra_invite_${media.kind}`) ? media : null;
-  if (buyerPhone && mine.length && mediaWa) {
+  if (buyerPhone && inChat) {
+    for (const x of mine) {
+      const picture = event.entry !== 'nfc' && event.qrDelivery !== 'link';
+      await send({ channel: 'whatsapp', to: buyerPhone, kind: 'ticket_qr', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
+        body: chatWords('pass', event.rsvp, { first: x.t.firstName, event: event.title, venue: venue.name, date: when, place: typeOf(x), link: ticketUrl(x.t.linkToken) }),
+        chat: picture ? { image: `/api/public/qr/${x.t.linkToken}.${event.ticketDesign ? 'jpg' : 'png'}` } : null });
+    }
+  } else if (buyerPhone && mine.length && mediaWa) {
     const link = mine.length === 1 ? `t/${mine[0].t.linkToken}` : `o/${o.code}`;
     await send({ channel: 'whatsapp', to: buyerPhone, kind: mine.length === 1 ? 'ticket' : 'ticket_order', venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`,
       body: `Hi ${buyerName}, ${venue.name} invited you to ${event.title}, ${when}.${o.note ? ` ${o.note}` : ''} Your free ticket: ${config.publicAppUrl}/${link}`,
@@ -446,7 +456,7 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[]; /** On
         : `Hi ${buyerName}, your ${mine.length} tickets for ${event.title} at ${venue.name}, ${when} are ready: ${config.publicAppUrl}/o/${o.code}`,
       whatsappTemplate: { name: 'xtra_ticket_order', header: venue.name, params: [buyerName, String(mine.length), event.title, when], button: `o/${o.code}` } });
   }
-  if (buyerPhone) await sendQr(buyerPhone, mine);
+  if (buyerPhone && !inChat) await sendQr(buyerPhone, mine);
 
   // Email: the buyer gets one email with every ticket and the receipt; a holder with
   // a different email gets an email with just their own ticket.

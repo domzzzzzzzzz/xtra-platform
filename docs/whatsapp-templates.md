@@ -55,9 +55,39 @@ These three have a **media header** instead of the venue-name text header. When 
 - `xtra_ticket_qr` goes after the ticket message on events set to *QR in chat* or *Both* (Event → Tickets on WhatsApp). Its picture is `/api/public/qr/<link token>.png`, which answers only for those events.
 - Until each one is approved and listed in `WHATSAPP_NEW_TEMPLATES`, the old messages go instead: invitations go without the picture (the email still shows it), and *QR in chat* events still send the link so no guest is left without a ticket.
 
-## Invitations that ask for a reply (added 2026-12-24)
+## Invitations answered inside the chat
 
-For events with *Ask guests to reply first* on (Invites → Replies). Each has **two buttons**, both Visit website, Dynamic, URL `https://hospitality.xtratickets.com/{{1}}`: 1. *Attending*, 2. *Not attending*. A tap opens the guest's reply page and answers straight away; the page then asks about a +1. No webhook is needed.
+Used once replies are connected (above) and `xtra_rsvp_chat` is listed in `WHATSAPP_NEW_TEMPLATES`. Each has **two Custom (quick reply) buttons**: 1. *Attending*, 2. *Not attending*. Body, the same for all three:
+
+```
+Dear {{1}},
+
+*{{2}}* reserved a place for you at *{{3}}*.
+
+When: {{4}}
+Where: {{5}}
+
+{{6}}
+
+Please let us know if you are attending.
+```
+
+Samples: Nour · Lumen Rooftop · Sahel Closing Night · Mon 21 Dec, 9:00 pm · North Coast, Km 125 · Dress code is all white.
+
+| Name | Category | Header |
+|---|---|---|
+| `xtra_rsvp_chat` | Utility | Text `{{1}}` (venue) |
+| `xtra_rsvp_chat_image` | Utility | Image |
+| `xtra_rsvp_chat_video` | Utility | Video |
+
+What follows (the +1 question, the number, the guest's pass, the goodbye) are free messages, because the guest just wrote to us. Venues word them in Invites → Replies, with no approval. The +1 has not written to us, so their pass is `xtra_ticket_qr`.
+
+## Invitations answered on a page (added 2026-12-24)
+
+Used while replies are not connected, and by email always.
+
+
+For events with *Ask guests to reply first* on (Invites → Replies). Each has **two buttons**, both Visit website, Dynamic, URL `https://hospitality.xtratickets.com/{{1}}`: 1. *Attending*, 2. *Not attending*. A tap opens the guest's reply page and answers straight away; the page then asks about a +1.
 
 | Name | Category | Header | Body | Body samples | Button samples |
 |---|---|---|---|---|---|
@@ -130,14 +160,15 @@ Items: {{4}}
 
 Add the names to `WHATSAPP_NEW_TEMPLATES` once approved. Until then guests follow the order on the page (and by email when we have one), and the sign-in code still comes by WhatsApp with `xtra_login_code`.
 
-## Webhook (replies and read receipts)
+## Replies and read receipts
 
-The Meta app and the WhatsApp account are shared with other brands, so do not change the app's webhook in the developer dashboard. Point only our number at this system instead:
+An XTRA admin connects them on the XTRA admin screen (*Answer invitations inside WhatsApp* → *Connect replies*). Nothing is set in the Meta dashboard and no App secret is needed.
 
-1. In Dokploy set `WHATSAPP_VERIFY_TOKEN` (any word) and `WHATSAPP_APP_SECRET` (the Meta app's App secret, from the app admin: App settings, Basic). Redeploy.
-2. As super admin, `POST /api/admin/whatsapp-webhook`. It sets the phone number's `webhook_configuration.override_callback_uri` to `https://hospitality.xtratickets.com/webhooks/whatsapp`. Meta checks the verify token first. `GET` on the same path shows the current setting.
-
-Without `WHATSAPP_APP_SECRET` the webhook refuses every call.
+- Connecting sets the address of **our phone number only** (`webhook_configuration.override_callback_uri`) to `/webhooks/whatsapp/<secret>`. The Meta app and the WhatsApp account are shared with other brands, so their address is never changed.
+- The address that got the number's events before is kept, and everything that is not an answer to one of our invitations, or a receipt for one of our messages, is passed on to it unchanged, with Meta's own signature. If that system is down we ask Meta to send the call again.
+- Messages from people we never wrote to are passed on and not stored here.
+- *Disconnect* removes the number's address, so events go back to the shared one.
+- With `WHATSAPP_APP_SECRET` set, the signature is checked too.
 
 `xtra_ticket_approved` and `xtra_ticket_declined` are for events with *Approve guests before they pay* on. Until Meta approves them, approved and declined guests are told by email only (the request-received message is always email only). Add both names to `WHATSAPP_NEW_TEMPLATES` once approved.
 

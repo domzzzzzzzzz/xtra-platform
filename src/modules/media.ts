@@ -4,6 +4,7 @@
  * The web app shrinks images before upload, so rows stay small.
  */
 import type { FastifyInstance } from 'fastify';
+import sharp from 'sharp';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
@@ -15,13 +16,27 @@ const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 /** Invitation videos: WhatsApp takes MP4 up to 16 MB. */
 const VIDEO_MAX = 16 * 1024 * 1024;
 
+/**
+ * Phone photos are often stored sideways with a note saying how to turn them.
+ * WhatsApp ignores the note, so the picture itself is turned. It also takes no WebP.
+ */
+async function upright(mime: string, bytes: Buffer) {
+  try {
+    const m = await sharp(bytes).metadata();
+    if ((m.orientation ?? 1) === 1 && mime !== 'image/webp') return { mime, bytes };
+    const png = mime !== 'image/jpeg' && m.hasAlpha;
+    const img = sharp(bytes).rotate();
+    return { mime: png ? 'image/png' : 'image/jpeg', bytes: await (png ? img.png() : img.jpeg({ quality: 88 })).toBuffer() };
+  } catch { return { mime, bytes }; }
+}
+
 /** Keeps one JPG, PNG or WebP (a data: URL) and returns its /media link. */
 export async function saveImage(venueId: string, data: string) {
   const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(data);
   if (!m || !TYPES.includes(m[1])) throw badRequest('Upload a JPG, PNG or WebP image');
   const bytes = Buffer.from(m[2], 'base64');
   if (bytes.length > MAX_BYTES) throw badRequest('Image is too big (3 MB max)');
-  const [row] = await db.insert(schema.media).values({ venueId, mime: m[1], bytes }).returning({ id: schema.media.id });
+  const [row] = await db.insert(schema.media).values({ venueId, ...(await upright(m[1], bytes)) }).returning({ id: schema.media.id });
   return `/media/${row.id}`;
 }
 
@@ -35,7 +50,7 @@ export default async function media(app: FastifyInstance) {
     const bytes = Buffer.from(m[2], 'base64');
     if (video && bytes.length > VIDEO_MAX) throw badRequest('Video is too big. WhatsApp takes up to 16 MB.');
     if (!video && bytes.length > MAX_BYTES) throw badRequest('Image is too big (3 MB max)');
-    const [row] = await db.insert(schema.media).values({ venueId: req.params.venueId, mime: m[1], bytes }).returning({ id: schema.media.id });
+    const [row] = await db.insert(schema.media).values({ venueId: req.params.venueId, ...(video ? { mime: m[1], bytes } : await upright(m[1], bytes)) }).returning({ id: schema.media.id });
     return reply.code(201).send({ url: `/media/${row.id}` });
   });
 }
