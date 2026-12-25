@@ -1972,36 +1972,13 @@ document.addEventListener('change',e=>{if(!S||VIEW!=='reports')return;const el=e
   REP.range='custom';render()});
 
 /* ================= messages and WhatsApp inbox ================= */
-const MSG={tab:'chats',convos:null,sel:null,thread:null,draft:{},log:null,f:{q:'',status:'',channel:''},busy:false,sending:false,vid:null};
+/* The chats themselves are in chat.js. */
+const MSG={tab:'chats',log:null,f:{q:'',status:'',channel:''}};
 const KIND={booking_received:'Booking request',booking_accepted:'Deposit to pay',booking_confirmed:'Booking confirmed',deposit_paid:'Deposit receipt',refund:'Refund',waitlist_open:'Waitlist',booking_declined:'Booking declined',booking_cancelled:'Booking cancelled',booking_pass:'Guest pass',booking_reminder:'Reminder',ticket:'Ticket',ticket_order:'Ticket order',otp:'Login code',campaign:'Campaign',reply:'Reply',inbound:'Guest message',test:'Test',visit_thanks:'Thank you',birthday:'Birthday',winback:'We miss you'};
 const kindName=(k='')=>KIND[k]||(k.startsWith('receipt:')?'Receipt':k.startsWith('auto:remind')?'Reminder':k.startsWith('auto:thanks')?'Thank you':k.startsWith('auto:bday')?'Birthday':k.startsWith('auto:winback')?'We miss you':k.replace(/_/g,' '));
 const tzTime=d=>new Date(d).toLocaleTimeString('en-GB',{timeZone:TZ,hour:'numeric',minute:'2-digit',hour12:true});
 const tzDay=d=>new Date(d).toLocaleDateString('en-GB',{timeZone:TZ,day:'numeric',month:'short'});
 const when=d=>{const t=new Date(d),now=new Date();return t.toDateString()===now.toDateString()?tzTime(d):`${tzDay(d)}, ${tzTime(d)}`};
-const msgUnread=()=>(MSG.convos||[]).reduce((s,c)=>s+c.unread,0);
-function msgReset(){const id=VENUES[S.vi].id;if(MSG.vid!==id){Object.assign(MSG,{convos:null,sel:null,thread:null,log:null,vid:id})}}
-function msgLoad(force){msgReset();if(MSG.busy)return;if(!force&&(MSG.tab==='chats'?MSG.convos:MSG.log))return;MSG.busy=true;
-  const f=MSG.f,q=new URLSearchParams(Object.entries({q:f.q,status:f.status,channel:f.channel}).filter(([,v])=>v)).toString();
-  const jobs=[GET(vurl('/inbox')).then(r=>{MSG.convos=r})];
-  if(MSG.tab==='log')jobs.push(GET(vurl('/messages'+(q?'?'+q:''))).then(r=>{MSG.log=r}));
-  if(MSG.tab==='chats'&&MSG.sel)jobs.push(GET(vurl('/inbox/'+encodeURIComponent(MSG.sel))).then(r=>{MSG.thread=r}));
-  Promise.all(jobs).then(()=>{const c=MSG.sel&&MSG.convos?.find(x=>x.phone===MSG.sel);if(c&&MSG.tab==='chats')c.unread=0});
-  Promise.all(jobs).catch(e=>toast(e.message)).finally(()=>{MSG.busy=false;if(VIEW==='messages'&&!S.sheet)msgPaint()})}
-/** Re-render but keep the composer text, focus and the chat scrolled to the newest message. */
-function msgPaint(){const ta=$('#mcompose'),had=document.activeElement===ta,pos=ta?.selectionStart,box=$('#mthread'),atEnd=!box||box.scrollHeight-box.scrollTop-box.clientHeight<40;render();
-  const t=$('#mcompose');if(t&&had){t.focus();try{t.setSelectionRange(pos,pos)}catch(_){}}const b=$('#mthread');if(b&&atEnd)b.scrollTop=b.scrollHeight}
-const tick=m=>m.direction==='in'?'':m.status==='failed'?`<span class="tk bad" title="${esc(m.error||'Failed')}">Failed</span>`:m.status==='read'?'<span class="tk read" title="Read">✓✓</span>':m.status==='delivered'?'<span class="tk" title="Delivered">✓✓</span>':m.status==='sent'?'<span class="tk" title="Sent">✓</span>':'<span class="tk" title="Saved, not sent (test mode)">•</span>';
-function vChats(){const C=MSG.convos;if(!C)return '<div class="loading">Loading…</div>';
-  if(!C.length)return `<div class="bigbox"><div class="empty"><b>No chats yet.</b><br>When a guest replies to a booking or ticket message on WhatsApp, the chat shows up here and you can answer it.</div></div>`;
-  const list=`<div class="chatlist">${C.map(c=>`<button class="chatrow ${MSG.sel===c.phone?'on':''}" data-a="mchat" data-v="${esc(c.phone)}"><span class="av">${esc((c.name||'#').trim()[0].toUpperCase())}</span><span class="cx"><span class="cn"><b>${esc(c.name||c.phone)}</b><time>${esc(when(c.lastAt))}</time></span><span class="cl cll">${c.lastFromGuest?'':'<span class="mute">You: </span>'}${esc((c.lastBody||'').slice(0,90))}</span></span>${c.unread?`<span class="ct">${c.unread}</span>`:''}</button>`).join('')}</div>`;
-  const T=MSG.thread&&MSG.thread.phone===MSG.sel?MSG.thread:null;
-  const pane=!MSG.sel?`<div class="chatpane empty-pane"><div class="mute">Pick a chat to read it and reply.</div></div>`:!T?`<div class="chatpane"><div class="loading">Loading…</div></div>`:
-   `<div class="chatpane"><div class="chathead"><button class="btn ghost sm back" data-a="mback" aria-label="Back to chats">←</button><div><b>${esc(T.guest?.name||C.find(c=>c.phone===T.phone)?.name||T.phone)}</b><div class="mute" style="font-size:13px">${esc(T.phone)}${T.guest&&S.guests?.some(x=>x.id===T.guest.id)?` · <a href="#" data-a="guest" data-v="${T.guest.id}">Guest profile</a>`:''}</div></div>
-     <span class="win ${T.open?'open':''}">${T.open?`Open · ${Math.max(1,Math.round((new Date(T.closesAt)-Date.now())/36e5))} h left`:'Closed'}</span></div>
-    <div class="thread" id="mthread">${T.messages.map((m,i,a)=>{const day=tzDay(m.createdAt),prev=i?tzDay(a[i-1].createdAt):'';return `${day!==prev?`<div class="dayline"><span>${esc(day)}</span></div>`:''}<div class="bub ${m.direction==='in'?'in':'out'}${m.status==='failed'?' fail':''}">${m.direction==='out'&&m.kind!=='reply'?`<div class="bk">${esc(kindName(m.kind))}</div>`:''}<div class="bt">${esc(m.body)}</div><div class="bm">${esc(tzTime(m.createdAt))} ${tick(m)}</div></div>`}).join('')}</div>
-    ${T.open?`<form class="composer" data-f="mreply"><textarea id="mcompose" rows="1" placeholder="Write a reply" maxlength="4000">${esc(MSG.draft[T.phone]||'')}</textarea><button class="btn" ${MSG.sending?'disabled':''}>${MSG.sending?'Sending…':'Send'}</button></form>`
-     :`<div class="closednote">WhatsApp lets you reply for 24 hours after the guest's last message. This chat opens again when they write to you.</div>`}</div>`;
-  return `<div class="inbox ${MSG.sel?'has-sel':''}">${list}${pane}</div>`}
 function vMsgLog(){const L=MSG.log,f=MSG.f;
   const bar=`<div class="mfilters"><input id="msearch" type="search" placeholder="Search name, number, email or text" value="${esc(f.q)}" aria-label="Search messages"><div class="seg">${[['','All'],['failed','Failed'],['in','From guests']].map(([k,l])=>`<button class="${f.status===k?'on':''}" data-a="mstatus" data-v="${k}">${l}</button>`).join('')}</div><select id="mchannel" aria-label="Channel"><option value="">WhatsApp and email</option><option value="whatsapp" ${f.channel==='whatsapp'?'selected':''}>WhatsApp</option><option value="email" ${f.channel==='email'?'selected':''}>Email</option></select></div>`;
   if(!L)return bar+'<div class="loading">Loading…</div>';
@@ -2010,22 +1987,12 @@ function vMsgLog(){const L=MSG.log,f=MSG.f;
 function vMessages(){msgLoad();const n=msgUnread(),seg=`<div class="seg"><button class="${MSG.tab==='chats'?'on':''}" data-a="mtab" data-v="chats">WhatsApp chats${n?` <span class="ct">${n}</span>`:''}</button><button class="${MSG.tab==='log'?'on':''}" data-a="mtab" data-v="log">All messages</button></div>`;
   return head('Messages','Guest replies on WhatsApp, and every message and email sent',seg)+(MSG.tab==='chats'?vChats():vMsgLog())}
 Object.assign(ACT,{
-  mtab:v=>{MSG.tab=v;msgLoad(true);render()},
-  mchat:v=>{MSG.sel=v;MSG.thread=null;render();msgLoad(true)},
-  mopen:v=>{MSG.tab='chats';MSG.sel=v;MSG.thread=null;render();msgLoad(true)},
-  mback:()=>{MSG.sel=null;render()},
   mstatus:v=>{MSG.f.status=v;MSG.log=null;render();msgLoad(true)},
   mresend:async(v,b)=>{b.disabled=true;try{const r=await POST(vurl(`/messages/${v}/resend`));toast(r.status==='failed'?`Still failing: ${r.error||''}`.slice(0,140):'Sent again')}catch(e){toast(e.message)}msgLoad(true)},
 });
 document.addEventListener('input',e=>{const el=e.target;if(!S||VIEW!=='messages')return;
-  if(el.id==='mcompose'&&MSG.sel){MSG.draft[MSG.sel]=el.value;el.style.height='auto';el.style.height=Math.min(el.scrollHeight,160)+'px'}
   if(el.id==='msearch'){MSG.f.q=el.value;later('msearch',()=>{MSG.log=null;msgLoad(true)})}});
 document.addEventListener('change',e=>{if(!S||VIEW!=='messages')return;if(e.target.id==='mchannel'){MSG.f.channel=e.target.value;MSG.log=null;render();msgLoad(true)}});
-document.addEventListener('keydown',e=>{if(e.target.id==='mcompose'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();e.target.form?.requestSubmit()}});
-document.addEventListener('submit',async e=>{const f=e.target;if(!S||f.dataset.f!=='mreply')return;e.preventDefault();const phone=MSG.sel,text=(MSG.draft[phone]||'').trim();if(!text||MSG.sending)return;
-  MSG.sending=true;msgPaint();try{const m=await POST(vurl('/inbox/'+encodeURIComponent(phone)),{text});MSG.draft[phone]='';if(MSG.thread?.phone===phone)MSG.thread.messages.push(m);if(m.status==='failed')toast(`Not sent: ${m.error||''}`.slice(0,160))}catch(err){toast(err.message)}MSG.sending=false;msgPaint();msgLoad(true)});
-// New guest replies: check often while Messages is open, and now and then elsewhere for the badge.
-setInterval(()=>{if(!S||!ME||!CAN('messages')||document.visibilityState!=='visible')return;if(VIEW==='messages')msgLoad(true);else{msgReset();GET(vurl('/inbox')).then(r=>{const before=msgUnread();MSG.convos=r;if(msgUnread()!==before&&!S.sheet&&!document.activeElement?.matches('input,textarea,select'))render()}).catch(()=>{})}},8000);
 
 /* ---------- kitchen and bar screen ---------- */
 Object.assign(ICON,{

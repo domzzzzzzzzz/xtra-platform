@@ -1,0 +1,75 @@
+/* WhatsApp chats (Messages). Laid out like WhatsApp itself, so staff know it already. */
+.chat{--ch:light-dark(#f0f2f5,#1a1f23);--cl:light-dark(#ffffff,#111416);--cg:light-dark(#008069,#21c063);--cgi:light-dark(#ffffff,#08130d);--cs:light-dark(#d9fdd3,#103529);--csi:light-dark(#0b5f4c,#8fe3b5);--cbg:light-dark(#efeae2,#0c1013);
+display:grid;grid-template-columns:340px minmax(0,1fr);height:calc(100vh - 210px);height:calc(100dvh - 210px);min-height:480px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--cl)}
+.clist{display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
+.cscope{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:12px 12px 0;background:var(--ch);border-radius:12px;padding:3px}
+.cscope button{border:0;background:none;border-radius:9px;padding:8px 6px;font-size:13px;font-weight:600;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cscope button.on{background:var(--cl);color:var(--ink);box-shadow:0 1px 2px #0002}
+.csearch{display:flex;align-items:center;gap:10px;margin:12px 12px 0;background:var(--ch);border-radius:12px;padding:0 12px}
+.csearch svg{width:18px;height:18px;flex:none;color:var(--mute)}
+.csearch input{flex:1;border:0;background:none;outline:0;min-height:44px;font-size:15px}
+.csearch:focus-within{box-shadow:inset 0 0 0 2px var(--cg)}
+.cchips{display:flex;gap:8px;padding:10px 12px}
+.cchips button{border:0;border-radius:20px;background:var(--ch);color:var(--mute);font-size:14px;font-weight:600;padding:7px 14px;min-height:34px}
+.cchips button.on{background:var(--cs);color:var(--csi)}
+.crows{flex:1;overflow-y:auto;min-height:0}
+.crow{display:flex;gap:12px;align-items:center;width:100%;border:0;background:none;text-align:left;padding:0 14px}
+.crow:hover{background:color-mix(in srgb,var(--ch) 60%,transparent)}.crow.on{background:var(--ch)}
+.crow:focus-visible,.chat button:focus-visible{outline:2px solid var(--cg);outline-offset:-2px}
+.cav{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:light-dark(#dfe5e7,#2b3338);color:light-dark(#54656f,#aebac1);font-weight:700;font-size:18px}
+.cav svg{width:24px;height:24px}
+.ctx{flex:1;padding:13px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:3px}
+.cl1,.cl2{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.cl1 b{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl1 time{flex:none;font-size:12px;color:var(--mute)}.cl1 time.new{color:var(--cg);font-weight:700}
+.cl2 .snip{flex:1;color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl2 .ctk{margin-right:5px;vertical-align:-1px}
+.cun{flex:none;min-width:21px;text-align:center;background:var(--cg);color:var(--cgi);font-size:12px;font-weight:800;border-radius:20px;padding:1px 6px}
+.cven{font-size:12px;color:var(--mute)}
+.cmore{display:block;width:100%;border:0;background:none;padding:16px;font-weight:600;color:var(--cg)}
+.cpane{display:flex;flex-direction:column;min-height:0;position:relative}
+.cpane.none{align-items:center;justify-content:center;gap:4px;background:var(--ch);color:var(--mute);text-align:center;padding:24px}
+.cpane.none svg{width:44px;height:44px;margin-bottom:8px}.cpane.none b{color:var(--ink);font-size:18px}
+.chd{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--ch);min-height:66px}
+.chd .cav{width:42px;height:42px}
+.cwho{flex:1;display:flex;flex-direction:column;align-items:flex-start}
+.cwho b,.cwho button{font-weight:700;font-size:16px;border:0;background:none;padding:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cwho button:hover{text-decoration:underline}
+.cwho small{color:var(--mute);font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cleft{flex:none;display:flex;align-items:center;gap:6px;background:var(--cs);color:var(--csi);font-size:13px;font-weight:700;border-radius:20px;padding:6px 12px;font-variant-numeric:tabular-nums}
+.cleft svg{width:16px;height:16px}
+.cib{flex:none;border:0;background:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
+.cib:hover,.cib.on{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}.cib svg{width:25px;height:25px}
+.chd .back{display:none;margin:0 -6px 0 -10px}
+.cthread{flex:1;min-height:0;overflow-y:auto;padding:14px clamp(14px,5%,60px) 18px;display:flex;flex-direction:column;gap:4px;background-color:var(--cbg);
+background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='180' fill='none' stroke='%23857a68' stroke-opacity='.16' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 30h26v14a4 4 0 0 0 0 8v14H18V52a4 4 0 0 0 0-8zM92 24c8-8 22-3 22 8 0 12-14 20-22 26-8-6-22-14-22-26 0-11 14-16 22-8M150 60l14-34 14 34M155 50h18M28 112c8 10 24 10 32 0M36 98v1M52 98v1M104 100l24 24M128 100l-24 24M172 98h28l-14 18zM186 116v18M178 134h16M70 150c6-8 12 8 18 0s12 8 18 0M146 158a7 7 0 1 0 14 0 7 7 0 1 0-14 0'/%3E%3C/svg%3E")}
+.cday{text-align:center;margin:12px 0 8px}.cday span{background:var(--cl);color:var(--mute);font-size:12px;font-weight:600;border-radius:8px;padding:5px 12px;box-shadow:0 1px 1px #0001}
+.wm{max-width:min(76%,540px);padding:7px 10px 6px;border-radius:10px;font-size:15px;line-height:1.42;box-shadow:0 1px 1px #0002}
+.wm.in{align-self:flex-start;background:light-dark(#fff,#22292e);border-top-left-radius:0}
+.wm.out{align-self:flex-end;background:var(--cs);border-top-right-radius:0}
+.in+.out,.out+.in{margin-top:8px}
+.wm.fail{background:light-dark(#fde8e8,#3a1b22)}
+.wl{font-size:13px;font-weight:700;color:var(--csi)}
+.wt{white-space:pre-wrap;overflow-wrap:anywhere}.wt a{color:light-dark(#027eb5,#53bdeb)}
+.wb{display:flex;gap:5px;justify-content:flex-end;align-items:center;font-size:11.5px;line-height:1.3;color:light-dark(#5a6a72,#9aa7ae);margin:2px 0 0 40px}
+.ctk{font-weight:600}svg.ctk{width:17px;height:11px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;display:inline-block}
+.ctk svg{width:13px;height:13px;display:block}.ctk.read{color:light-dark(#0a93d1,#53bdeb)}.ctk.bad{color:var(--red);font-weight:700}
+.wmedia{margin:2px 0 4px}.wmedia img,.wmedia video{display:block;max-width:100%;max-height:320px;border-radius:8px}.wmedia.sticker img{max-height:140px}
+.wmedia audio{display:block;width:min(280px,60vw);height:42px}
+.nofile{font-size:14px;color:var(--mute)}
+.wfile{display:flex;gap:10px;align-items:center;border:0;border-radius:8px;background:color-mix(in srgb,var(--ink) 6%,transparent);padding:10px 12px;margin:2px 0 4px;font-weight:600;font-size:14px;text-align:left;max-width:100%}.wfile svg{width:22px;height:22px;flex:none}.wfile span{overflow:hidden;text-overflow:ellipsis}
+.cemoji{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));background:var(--ch);padding:8px 12px 0;max-height:190px;overflow-y:auto}
+.cemoji button{border:0;background:none;font-size:23px;line-height:1;height:42px;border-radius:10px}.cemoji button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.ccomp{display:flex;gap:8px;align-items:flex-end;background:var(--ch);padding:10px 14px}
+.ccomp textarea{flex:1;resize:none;border:0;outline:0;background:var(--cl);border-radius:12px;padding:11px 14px;line-height:1.4;min-height:44px;max-height:150px}
+.ccomp textarea:focus-visible{box-shadow:inset 0 0 0 2px var(--cg)}
+.csend{flex:none;width:44px;height:44px;border:0;border-radius:50%;display:grid;place-items:center;background:var(--cg);color:var(--cgi)}.csend svg{width:23px;height:23px}
+.cclosed{background:var(--ch);color:var(--mute);font-size:14px;text-align:center;padding:16px 22px}
+@media(max-width:900px){
+  .chat{grid-template-columns:minmax(0,1fr);height:calc(100dvh - 250px)}
+  .clist{border-right:0}.chat:not(.has) .cpane{display:none}
+  /* An open chat takes the whole phone, like WhatsApp. */
+  .chat.has .cpane{position:fixed;inset:0;z-index:25;background:var(--cl)}
+  .chd .back{display:grid}.chd{padding-top:max(10px,env(safe-area-inset-top))}.ccomp{padding:8px 8px max(8px,env(safe-area-inset-bottom))}
+  .wm{max-width:86%}.cleft{font-size:12px;padding:5px 9px}
+}

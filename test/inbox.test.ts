@@ -79,11 +79,62 @@ describe('WhatsApp webhook and inbox', () => {
 
     const reply = await api.post(`${v()}/inbox/${encodeURIComponent(PHONE)}`, { text: 'Of course, see you at 11.' });
     expect(reply.status).toBe(200);
-    expect(reply.body).toMatchObject({ direction: 'out', status: 'logged' });
+    expect(reply.body).toMatchObject({ direction: 'out', status: 'logged', sentBy: 'Owner' });
+    expect((await api.get(`${v()}/inbox/${encodeURIComponent(PHONE)}`)).body.messages.at(-1)).toMatchObject({ body: 'Of course, see you at 11.', sentBy: 'Owner' });
+  });
+
+  it('lists every chat, and finds one by name or by any way of writing the number', async () => {
+    await db.insert(schema.messages).values([
+      { venueId, channel: 'whatsapp', to: '+201009998877', kind: 'ticket', body: 'Your ticket', status: 'delivered' },
+      { venueId, channel: 'whatsapp', to: '+201009998866', kind: 'otp', body: 'Your XTRA code is 123456', status: 'sent' },
+    ]);
+    const phones = async (q: string) => (await api.get(`${v()}/inbox?${q}`)).body.map((c: any) => c.phone);
+    expect(await phones('')).toEqual(['+201009998877', PHONE]); // no login codes
+    expect(await phones('q=nour')).toEqual([PHONE]);
+    expect(await phones('q=100%25')).toEqual([]);
+    expect(await phones(`q=${encodeURIComponent('0100 999')}`)).toEqual(['+201009998877']);
+    expect(await phones('show=open')).toEqual([PHONE]);
+    expect(await phones('show=unread')).toEqual([]);
+    // Nobody can be written to first: only templates open a chat.
+    expect((await api.post(`${v()}/inbox/${encodeURIComponent('+201009998877')}`, { text: 'Hi' })).status).toBe(409);
+  });
+
+  it('keeps a voice note or a photo, and fetches it from Meta for signed-in staff only', async () => {
+    await hook(wrap({ messages: [{ from: '201001112233', id: 'wamid.VOICE', type: 'audio', audio: { id: 'MEDIA1', mime_type: 'audio/ogg; codecs=opus', voice: true } }, { from: '201001112233', id: 'wamid.DOC', type: 'document', document: { id: 'MEDIA2', mime_type: 'text/html', filename: 'menu.html' } }] }));
+    expect((await api.get(`${v()}/inbox/unread`)).body).toEqual({ chats: 1 });
+    const msgs = (await api.get(`${v()}/inbox/${encodeURIComponent(PHONE)}`)).body.messages;
+    const voice = msgs.find((m: any) => m.media?.type === 'audio'), doc = msgs.find((m: any) => m.media?.type === 'document');
+    expect(voice.body).toBe('[Voice message]'); expect(doc.media.name).toBe('menu.html');
+    expect(JSON.stringify(msgs)).not.toContain('MEDIA1');
+    const real = globalThis.fetch; config.whatsapp.token = 'tok';
+    globalThis.fetch = (async (u: string) => u.includes('graph.facebook.com') ? Response.json({ url: 'https://files.example/x', mime_type: u.endsWith('MEDIA1') ? 'audio/ogg; codecs=opus' : 'text/html' }) : new Response('bytes')) as typeof fetch;
+    try {
+      const { token } = (await api.login('owner@lumen.eg', 'password1')).body;
+      const get = (id: string, auth = true) => app.inject({ url: `${v()}/inbox/media/${id}`, headers: auth ? { authorization: `Bearer ${token}` } : {} });
+      const a = await get(voice.id);
+      expect(a.body).toBe('bytes'); expect(a.headers['content-type']).toBe('audio/ogg');
+      expect((await get(doc.id)).headers).toMatchObject({ 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' });
+      expect((await get(voice.id, false)).statusCode).toBe(401);
+    } finally { globalThis.fetch = real; config.whatsapp.token = ''; }
+  });
+
+  it('only XTRA admins see the whole number', async () => {
+    await hook(wrap({ contacts: [{ wa_id: '201112223344', profile: { name: 'Karim' } }], messages: [{ from: '201112223344', id: 'wamid.SITE', type: 'text', text: { body: 'Is my ticket confirmed?' } }] }));
+    expect((await api.get('/api/admin/inbox')).status).toBe(403);
+    expect((await api.get(`${v()}/inbox?q=karim`)).body).toEqual([]);
+    await api.login('admin@xtra.eg', 'admin1234');
+    const all = (await api.get('/api/admin/inbox')).body;
+    expect(all[0]).toMatchObject({ name: 'Karim', venue: null, unread: 1, open: true });
+    expect(all.find((c: any) => c.phone === PHONE).venue).toBe('Lumen Rooftop');
+    expect((await api.post(`/api/admin/inbox/${encodeURIComponent('+201112223344')}`, { text: 'Yes, it is.' })).body.sentBy).toBe('Admin');
+    // An answer from here to a venue's guest stays in that venue's chat.
+    await api.post(`/api/admin/inbox/${encodeURIComponent(PHONE)}`, { text: 'XTRA here' });
+    await api.login('owner@lumen.eg', 'password1');
+    expect((await api.get(`${v()}/inbox/${encodeURIComponent(PHONE)}`)).body.messages.at(-1).body).toBe('XTRA here');
   });
 
   it('after 24 hours the chat is closed for free text', async () => {
-    await db.update(schema.messages).set({ createdAt: new Date(Date.now() - 25 * 3600_000) }).where(eq(schema.messages.providerId, 'wamid.IN1'));
+    await db.update(schema.messages).set({ createdAt: new Date(Date.now() - 25 * 3600_000) }).where(eq(schema.messages.direction, 'in'));
     const r = await api.post(`${v()}/inbox/${encodeURIComponent(PHONE)}`, { text: 'Hello?' });
     expect(r.status).toBe(409);
     expect(r.body.error).toBe('window_closed');
