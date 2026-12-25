@@ -59,6 +59,11 @@ built-in test checkout at `/dev/pay/:id`, and messages are saved to the
 - **Table bill**: items, plus a top-up to the area's minimum spend, plus service (12% default) on that, plus VAT (14%) on base + service, minus the paid deposit.
 - **Tickets**: promo % comes off the ticket price, the booking fee (platform default 5%, editable by XTRA admins, can be overridden per venue or event) is on the discounted price, and 14% VAT is on the fee only. A 100% code makes the order free.
 - **Holds**: the first seat a guest taps holds it for 10 minutes; adding or dropping seats keeps the same clock. Other guests see held seats as "on hold". Expired holds free the seats and the promo use (a sweeper runs every 20 seconds).
+- **Prices that change by themselves** (an event's Tickets tab, *Early price*): each ticket type can have up to 6 prices before the regular one. Each ends on a date, after a number is sold, or whichever comes first. The number counts orders bought or being paid for, not invitations. An order that crosses a price pays each ticket at its own price, and a refund can bring an earlier price back (`priceNow` and `priceRuns` in `src/lib/pricing.ts`).
+- **Add-ons** (Tickets tab): parking, drinks, anything sold with the ticket, with an optional stock. They carry the booking fee but no promo discount, count as the venue's sales, and show at the door as *Hand over* until someone presses *Given*.
+- **Sell at the door** (an event's Settings, off by default): anyone with the Door screen sells tickets for cash, card machine or InstaPay. No booking fee, and no `payments` row, so the money is not in what XTRA owes the venue.
+- **Unfinished orders** (an event's Settings, off by default): a guest who reached the payment page and left gets one message, 30 minutes or more after the hold ended, between 10 AM and 11 PM, and only if they agreed to offers (`src/modules/unfinished.ts`).
+- **Ad tracking** (Settings → Venue): the venue's own Meta and TikTok pixels run on its `/e/` and `/o/` pages only (`web/pixels.js`). PageView, ViewContent, InitiateCheckout and Purchase with the amount; no personal details.
 - **Corporate / private events**: switch an event to *Invitation only* and nothing is sold. Sections can be *free seating* (sit anywhere in the section) or own seats. Invite one person to a zone or a seat picked on the map, or paste a list: own-seat sections hand out the next free seats row by row (`POST /venues/:id/events/:eventId/invites/bulk`).
 - **The menu**: screens that belong together share one item and show as tabs under its heading (`HUBS` and `SETS` in `web/app.js`): *Guests* holds Promoters and Community, *Messages* holds Marketing, *Settings* holds the venue's settings, Booking page and Floor map. Each tab still needs its own permission.
 - **One page per event**: Overview, Guests (buyers, requests, waitlist), Invites, Food, Tickets and Settings are tabs of the event. *Invites* and *Event F&B* stay in the menu too and open the same things. Food set up in Event F&B is tied to an event with `eventId` (`PATCH /venues/:id/food-events/:id`).
@@ -125,6 +130,7 @@ All under `/api`. Staff send `Authorization: Bearer <token>` from `/auth/login`.
 
 ## Next
 
+- Instalments (valU, Souhoola, Sympl...): once Paymob enables a provider on the live account, add its integration id to `PAYMOB_INTEGRATION_IDS` and it shows on Paymob's payment page. No code change.
 - Paymob split payouts to each venue's sub-account.
 - Hosting (e.g. Railway / Render / AWS Bahrain) and a real domain for guest links.
 
