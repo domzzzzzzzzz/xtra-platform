@@ -66,15 +66,33 @@ function efSide(){const D=EF.d,e=D.event;
   return `<section class="bigbox efqr"><div class="efopen"><div><b>${e.open?'Guests can order':'Orders are closed'}</b><span class="mute">${e.open?'Close it when the event ends':'Open it when the stands are ready'}</span></div><button class="toggle ${e.open?'on':''}" data-a="efset" data-v="open" role="switch" aria-checked="${e.open}" aria-label="Guests can order"></button></div>
   <a href="${esc(e.url)}" target="_blank" rel="noopener" class="qrw" aria-label="Open the guest page">${qrSVG(e.url)}</a><p class="mute">One QR for the whole event. Put it at the entrance, on the tables and at each stand.</p>
   <div class="stack"><button class="btn teal" data-a="efprint">${ic('print')}Print QR poster</button><button class="btn ghost" data-a="efcopy" data-v="guest">Copy link</button></div></section>`}
-function efOne(){const D=EF.d,back='<button class="btn ghost sm efback" data-a="efback">All events</button>';if(!D){if(!EF.busy&&!EF.err)efLoad();return back+efFail()}
+function efOne(){const D=EF.d,ev=D?.event.eventId&&EVL(D.event.eventId),back=`<div class="efbacks"><button class="btn ghost sm efback" data-a="efback">All events</button>${ev?`<button class="btn ghost sm efback" data-a="evfoodback" data-v="${ev.id}">${ic('events')}${esc(ev.name)}</button>`:''}</div>`;if(!D){if(!EF.busy&&!EF.err)efLoad();return back+efFail()}
   const e=D.event,T=D.totals;return back+head(esc(e.name),`${efDay(e.startsAt)} at ${tm(e.startsAt)}`)+efNotes()+(e.free?`<div class="facts fbf"><div><span>Items ordered</span><b class="num">${T.items}</b></div><div><span>Orders</span><b class="num">${T.orders}</b></div><div><span>Guests</span><b class="num">${T.guests}</b></div><div><span>Average time to ready</span><b class="num">${T.minutes==null?'—':T.minutes<1?'Under 1 min':mins(T.minutes)}</b></div></div>`:`<div class="facts fbf"><div><span>Sold</span><b class="num">${egp(T.sales/100)}</b></div><div><span>Orders</span><b class="num">${T.orders}</b></div><div><span>Paid online</span><b class="num">${egp(T.online/100)}</b></div><div><span>${T.fees?'Service fees':'Average time to ready'}</span><b class="num">${T.fees?egp(T.fees/100):T.minutes==null?'—':T.minutes<1?'Under 1 min':mins(T.minutes)}</b></div></div>`)+`
   <div class="fbgrid"><div><div class="fbtabs" style="margin-top:0"><div class="seg" role="group" aria-label="This event">${EFT.map(([k,l])=>{const n=k==='orders'?D.orders.filter(efLive).length:0;return `<button class="${EF.tab===k?'on':''}" data-a="eftab" data-v="${k}" aria-pressed="${EF.tab===k}">${l}${n?` <span class="ct">${n}</span>`:''}</button>`}).join('')}</div></div>${{vendors:efVendors,orders:efOrders,limits:efLimits,settings:efSettings}[EF.tab]()}</div><div class="fbside">${efSide()}</div></div>`}
 function vEvFood(){efFor();return EF.sel?efOne():efList()}
 
+/* ---------- the Food tab of an event ---------- */
+const EFE={vi:null,busy:false,at:0};
+/** Event F&B set up for this event. The list loads by itself and is kept fresh while the event is open. */
+function efLinked(e){if(!CAN('event_food'))return [];efFor();const id=VENUES[S.vi].id;
+  if(!EFE.busy&&(EFE.vi!==id||Date.now()-EFE.at>10000)){EFE.busy=true;GET(efUrl()).then(L=>{const same=EFE.vi===id&&JSON.stringify(L)===JSON.stringify(EF.list);if(VENUES[S.vi].id!==id)return;EFE.vi=id;if(!same){EF.list=L;if(VIEW==='events'&&S.evSel&&!S.sheet&&!document.activeElement?.matches('#main input,#main textarea,#main select'))render()}}).catch(()=>{EFE.vi=id}).finally(()=>{EFE.busy=false;EFE.at=Date.now()})}
+  return (EF.list||[]).filter(x=>x.eventId===e.id)}
+function evFoodTab(e){const L=efLinked(e),free=(EF.list||[]).filter(x=>!x.eventId);
+  if(!EF.list)return '<div class="loading">Loading…</div>';
+  if(L.length)return `<div class="evcol">${L.map(x=>`<div class="bigbox evfood"><div class="conn" style="border:0;padding:0"><div><h3>${esc(x.name)}</h3><div class="mute" style="font-size:14px">${x.vendors} vendor${x.vendors===1?'':'s'} · ${x.free?'free for guests':'guests pay'}</div></div><span class="pill ${x.open?'p-arrived':'p-free'}">${x.open?'Guests can order':'Orders are closed'}</span></div>
+    <div class="facts"><div><span>Orders</span><b class="num">${x.orders}</b></div>${x.free?'':`<div><span>Sold</span><b class="num">${egp(x.sales/100)}</b></div>`}</div><button class="btn" data-a="evfoodopen" data-v="${x.id}">Vendors, orders and QR</button></div>`).join('')}</div>`;
+  return `<div class="evcol"><div class="bigbox empty"><h3>No food at this event yet</h3><p class="mute" style="margin:6px auto 16px;max-width:44ch">Guests scan one QR and order from any vendor. Each vendor runs its stand from its own phone.</p><button class="btn" data-a="evfoodnew" data-v="${e.id}">Add food and drinks</button>
+    ${free.length?`<label class="f evlink">Already set it up in Event F&amp;B?<select data-evlink="${e.id}"><option value="">Pick it here</option>${free.map(x=>`<option value="${x.id}">${esc(x.name)} · ${efDay(x.startsAt)}</option>`).join('')}</select></label>`:''}</div></div>`}
+Object.assign(ACT,{
+evfoodopen:v=>{ACT.go('evfood');ACT.efopen(v)},
+evfoodback:v=>{ACT.go('events');ACT.ev(v);ACT.evtab('food')},
+evfoodnew:v=>{const e=EVL(v);efFor();ACT.efnew();Object.assign(EF.ed,{name:e.name,day:tzYmd(e.startsAt),time:tzHm(e.startsAt),photoUrl:e.poster||null,eventId:e.id});openSheet({k:'efev'},true)},
+});
+document.addEventListener('change',async x=>{const el=x.target;if(!el.dataset?.evlink||!el.value)return;await act(()=>PATCH(efUrl(el.value),{eventId:el.dataset.evlink}),'Food added to this event',{reload:false});EFE.at=0;EF.list=null;EFE.vi=null;render()});
 /* ---------- sheets ---------- */
 function efSheet(d){
   if(d.k==='efev'){const E=EF.ed,evs=E.id?[]:(S.events||[]).filter(x=>x.startsAt&&new Date(x.startsAt)>Date.now()-864e5),old=E.id?[]:(EF.list||[]).filter(x=>x.vendors);
-    return [E.id?'Change event':'New event',`<form id="efform" class="stack" style="margin-top:0">${evs.length?`<label class="f">Fill in from one of your events<select id="effrom"><option value="">Not one of them</option>${evs.map(x=>`<option value="${x.id}" ${E.eventId===x.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select></label>`:''}
+    return [E.id?'Change event':'New event',`<form id="efform" class="stack" style="margin-top:0">${evs.length?`<label class="f">Fill in from one of your events<select id="effrom"><option value="">Not one of them</option>${evs.map(x=>`<option value="${x.id}" ${E.eventId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
     ${picField(E.photoUrl,'efphoto','efnopic','Add photo')}<label class="f">Name<input data-efe="name" maxlength="80" value="${esc(E.name)}" placeholder="Sahel Food Festival" autocomplete="off"></label>
     <div class="two"><label class="f">Date<input type="date" data-efe="day" value="${esc(E.day)}"></label><label class="f">Starts at<input type="time" data-efe="time" value="${esc(E.time)}"></label></div>
     <div class="efpay" role="group" aria-label="Who pays"><span>Who pays?</span><div class="seg">${[[false,'Guests pay'],[true,'Free for guests']].map(([v,l])=>`<button type="button" class="${E.free===v?'on':''}" data-a="effree" data-v="${v}" aria-pressed="${E.free===v}">${l}</button>`).join('')}</div></div>
@@ -132,7 +150,7 @@ ACT.go=v=>{if(v==='evfood')Object.assign(EF,{sel:null,d:null,list:null,err:false
 document.addEventListener('input',e=>{const k=e.target.dataset||{};if(k.efe&&EF.ed)EF.ed[k.efe]=e.target.value;if(k.eflm&&EF.lm){const [t,a,...c]=k.eflm.split('|'),x=e.target.value;if(t==='ev')EF.lm.ev[a]=x;else if(t==='v')EF.lm.v[a].total=x;else EF.lm.v[a].c[c.join('|')]=x}if(k.eflim&&EF.ed)EF.ed.lim[k.eflim]=e.target.value;if(k.efv&&EF.vd)EF.vd[k.efv]=e.target.value;if(e.target.id==='efwhy')EF.cx={...EF.cx,why:e.target.value}});
 document.addEventListener('change',async e=>{const el=e.target;
   if(el.dataset?.eflm)return efLmSave();
-  if(el.id==='effrom'){const x=(S.events||[]).find(y=>y.id===el.value);EF.ed.eventId=el.value;if(x)Object.assign(EF.ed,{name:x.title,day:tzYmd(x.startsAt),time:tzHm(x.startsAt),photoUrl:x.poster||EF.ed.photoUrl});return openSheet(S.sheet,true)}
+  if(el.id==='effrom'){const x=(S.events||[]).find(y=>y.id===el.value);EF.ed.eventId=el.value;if(x)Object.assign(EF.ed,{name:x.name,day:tzYmd(x.startsAt),time:tzHm(x.startsAt),photoUrl:x.poster||EF.ed.photoUrl});return openSheet(S.sheet,true)}
   if(el.id!=='efphoto'&&el.id!=='efvphoto'||!el.files[0])return;const E=el.id==='efphoto'?EF.ed:EF.vd;toast('Uploading…');try{E.photoUrl=await upImage(el.files[0],1400);toast('Photo added. Save to keep it.');if(S.sheet)openSheet(S.sheet,true)}catch(x){toast(x.message)}});
 document.addEventListener('submit',async e=>{const id=e.target.id;if(!['efform','efvform','effee'].includes(id))return;e.preventDefault();const go=e.target.querySelector('[type=submit]');
   if(id==='effee'){const n=Number($('#effeev').value);if(!Number.isFinite(n)||n<0||n>30)return toast('The fee is between 0 and 30%');document.activeElement?.blur();if(await efSave({feeBps:Math.round(n*100)},'Fee saved'))efLoad();return}
@@ -144,4 +162,4 @@ document.addEventListener('submit',async e=>{const id=e.target.id;if(!['efform',
   if(E.free&&E.id){if(!EF.d.event.free&&!Object.keys(EF.d.event.limits).length)b.limits={food:1,drink:2,dessert:1}}
   else if(E.free){b.limits={};for(const [k,l] of EFK){const v=String(E.lim[k]).trim();if(v==='')continue;if(!/^\d+$/.test(v)||+v>100)return toast(`${l}: type a number up to 100, or leave it empty`);b.limits[k]=+v}}
   if(!E.id)Object.assign(b,{eventId:E.eventId||null,copyFrom:E.copyFrom||null});go.disabled=true;
-  const r=await act(()=>E.id?PATCH(efUrl(E.id),b):POST(efUrl(),b),E.id?'Saved':'Event created. Add its vendors.',{reload:false});go.disabled=false;if(!r)return;closeSheet();E.id?efLoad():ACT.efopen(r.id)});
+  const r=await act(()=>E.id?PATCH(efUrl(E.id),b):POST(efUrl(),b),E.id?'Saved':'Event created. Add its vendors.',{reload:false});go.disabled=false;if(!r)return;closeSheet();if(E.id)return efLoad();EFE.at=0;if(VIEW!=='evfood')ACT.go('evfood');ACT.efopen(r.id)});

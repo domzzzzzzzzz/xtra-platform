@@ -103,16 +103,16 @@ function guestMore(g){if(!HAS('guests')||!CAN('guests')||g.walkin)return '';cons
   ${p.ticketOrders.length?`<h3 style="margin-top:16px">Tickets</h3>${p.ticketOrders.slice(0,6).map(t=>`<div class="conn"><span>${esc(t.event)} · ${shortDate(t.startsAt)} · ${t.n} ticket${t.n===1?'':'s'}</span><b class="num">${t.kind==='invite'?'Invited':egp(P2E(t.total))}</b></div>`).join('')}`:''}`}
 
 /* ---------- venue setup: VIP, door, waitlist ---------- */
-function hostCards(){if(!CAN('setup'))return '';const v=VIPSET(),dr=DOORSET(),wl=RAWSET().tableWaitlist?.on===true;
-  const tg=(a,on,l,s)=>`<div class="conn"><div><b>${l}</b><div class="mute" style="font-size:14px">${s}</div></div><button class="toggle ${on?'on':''}" data-a="${a}" role="switch" aria-checked="${on}" aria-label="${l}"></button></div>`;
+const hostTg=(a,on,l,s)=>`<div class="conn"><div><b>${l}</b><div class="mute" style="font-size:14px">${s}</div></div><button class="toggle ${on?'on':''}" data-a="${a}" role="switch" aria-checked="${on}" aria-label="${l}"></button></div>`;
+function waitCard(){const wl=WLON(),tg=hostTg;return `<div class="bigbox"><h3 style="margin-bottom:4px">Waitlist</h3>${tg('wlon',wl,'Waitlist when you are full',wl?'Full nights show "Join the waitlist" on your booking page, and the door can add walk-ins. When a table frees, the first guest who fits gets a WhatsApp.':'Off. Full nights just show as full.')}</div>`}
+function hostCards(){if(!CAN('setup'))return '';const v=VIPSET(),dr=DOORSET(),tg=hostTg;
   return `<div class="bigbox"><h3 style="margin-bottom:4px">VIP guests</h3><p class="mute" style="font-size:14px;margin:0 0 6px">Regulars get the VIP tag by themselves. Take it off a guest and it stays off.</p>
   ${tg('vipon',v.on,'Tag VIPs automatically',v.on?'When a guest reaches either number below.':'Off. You tag VIPs by hand.')}
   ${v.on?`<div class="two" style="margin-top:10px"><label class="f">After visits<select data-hvip="visits">${[[0,'Not by visits'],...[...new Set([5,10,15,20,30,v.visits].filter(Boolean))].sort((a,b)=>a-b).map(n=>[n,n+' visits'])].map(([n,l])=>`<option value="${n}" ${v.visits===n?'selected':''}>${l}</option>`).join('')}</select></label><label class="f">Or after spending (EGP)<input type="number" min="0" step="1000" inputmode="numeric" data-hvip="spend" value="${P2E(v.spend)||''}" placeholder="Not by spend"></label></div>`:''}</div>
   ${HAS('reservations')?`<div class="bigbox"><h3 style="margin-bottom:4px">Door</h3>
   ${tg('idon',dr.idCheck,'Check ID at the door',dr.idCheck?`Every scan asks the door to check the ID first. Guests under ${dr.minAge} are flagged.`:'Off. A valid QR lets the guest in straight away.')}
   ${dr.idCheck?`<div class="seg" style="margin:10px 0 2px">${[18,21,25].map(n=>`<button class="${dr.minAge===n?'on':''}" data-a="idage" data-v="${n}">${n}+</button>`).join('')}</div>`:''}
-  <label class="f" style="margin-top:12px">People the venue holds<input type="number" min="0" step="10" inputmode="numeric" data-hdoor="capacity" value="${dr.capacity||''}" placeholder="No limit"></label><p class="mute" style="font-size:13px;margin:6px 0 0">The door shows how many are inside against this number, live on every phone.</p></div>
-  <div class="bigbox"><h3 style="margin-bottom:4px">Waitlist</h3>${tg('wlon',wl,'Waitlist when you are full',wl?'Full nights show "Join the waitlist" on your booking page, and the door can add walk-ins. When a table frees, the first guest who fits gets a WhatsApp.':'Off. Full nights just show as full.')}</div>`:''}`}
+  <label class="f" style="margin-top:12px">People the venue holds<input type="number" min="0" step="10" inputmode="numeric" data-hdoor="capacity" value="${dr.capacity||''}" placeholder="No limit"></label><p class="mute" style="font-size:13px;margin:6px 0 0">The door shows how many are inside against this number, live on every phone.</p></div>`:''}`}
 const hostSave=(k,v)=>{saveSettings({[k]:v},'h'+k);render()};
 Object.assign(ACT,{
 vipon:()=>hostSave('vip',{...VIPSET(),on:!VIPSET().on}),

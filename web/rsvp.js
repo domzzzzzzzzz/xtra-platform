@@ -129,7 +129,7 @@ Object.assign(ACT,{
   dzsave:async()=>{const e=invEv();RV.busy=true;render();const r=await act(()=>PATCH(vurl(`/events/${e.id}`),{ticketDesign:RV.d}),'Design saved. New QR codes go out on it.');RV.busy=false;if(r)RV.ev=null;render()},
   dzoff:async()=>{const e=invEv();if(!e.raw.ticketDesign){RV.d=null;return render()}if(await act(()=>PATCH(vurl(`/events/${e.id}`),{ticketDesign:null}),'Back to a plain QR code'))RV.ev=null;render()},
 });
-document.addEventListener('change',ev=>{const el=ev.target;if(!S||VIEW!=='invites')return;const e=invEv();if(!e)return;
+document.addEventListener('change',ev=>{const el=ev.target;if(!S||!invOpen())return;const e=invEv();if(!e)return;
   if(el.dataset.rvw){const r=rsvpOf(e);rsvpSave(e,{texts:{...r.texts,[el.dataset.rvw]:el.value.trim()}})}
   if(el.dataset.rvc){const k=el.dataset.rvc,r=rsvpOf(e),c={...r.chat},v=el.value.trim();if(!v||v===CWORDS.find(x=>x[0]===k)[2])delete c[k];else c[k]=v;if((r.chat[k]||'')!==(c[k]||''))rsvpSave(e,{chat:c})}
   if(el.dataset.rvby){const d=$('[data-rvby="d"]').value,t=$('[data-rvby="t"]').value;if(!d)return;const at=cairoISO(d,hmMin(t||'23:59'));if(at!==rsvpOf(e).closesAt)rsvpSave(e,{closesAt:at},'Reply limit saved')}

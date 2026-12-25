@@ -116,7 +116,7 @@ export const venues = pgTable('venues', {
   /** 1 community point for every `pointsPerAmount` piastres spent. Default: 1 point per EGP 100. */
   pointsPerAmount: integer('points_per_amount').notNull().default(10000),
   paymobSubaccount: text('paymob_subaccount'),
-  /** Screen settings the venue edits in Venue setup (slots grid, toggles, socials, automations). */
+  /** Screen settings the venue edits in Settings (slots grid, toggles, socials, automations). */
   settings: jsonb('settings').$type<VenueSettings>().notNull().default({}),
   /** Modules XTRA switched on for this venue (see lib/access.ts FEATURES). */
   plan: jsonb('plan').$type<VenuePlan>().notNull().default({ price: 0, status: 'trial' }),

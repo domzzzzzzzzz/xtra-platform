@@ -1,6 +1,6 @@
 /**
  * The morning summary: at 10 AM Cairo, last night's numbers go to the people
- * the venue chose in Venue setup, by email, WhatsApp or both (their choice).
+ * the venue chose in Settings, by email, WhatsApp or both (their choice).
  * Off until the owner switches it on. Sent once per venue and night.
  */
 import type { FastifyInstance } from 'fastify';
@@ -72,7 +72,7 @@ export async function buildDailyReport(v: Venue, day: string) {
     preheader: `${egp(M.total)} in, ${B.covers} guests served.`, title: `Last night at ${v.name}`,
     intro: `Your summary for ${weekday}, ${date}. A night runs until 6 AM.`,
     rows, button: { label: 'Open reports', url: `${config.publicAppUrl}/` },
-    note: 'You get this every morning at 10. Turn it off or change who gets it in Venue setup.',
+    note: 'You get this every morning at 10. Turn it off or change who gets it in Settings.',
   };
   return { quiet, subject, body, doc, wa: { name: 'xtra_daily_report', header: v.name, params: [date, egp(M.total), String(B.covers), String(t.tickets.sold)] } };
 }

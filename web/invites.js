@@ -104,14 +104,15 @@ const invDelivered=x=>x.status==='active'&&Object.values(x.delivery||{}).some(d=
 
 /** This page lists invited guests only: point to the people who paid. */
 const buyersLine=e=>e.orders?`<p class="hint" style="margin:0 0 12px">${e.orders} ticket order${e.orders===1?'':'s'} bought for this event, not listed here. <button class="linkbtn" data-a="buyers" data-v="${e.id}">See who bought</button></p>`:'';
-function vInvites(){const e=invEv();
+/** `inEvent`: the Invites tab of an event page, which has its own heading and needs no event picker. */
+function vInvites(inEvent){const e=inEvent?EVL(S.evSel):invEv();
   if(INV.imp&&e)return vImport(e);
   const add=e&&e.status!=='ended';
-  const top=head('Invites','Free tickets by WhatsApp and email. Add guests one by one, or import an Excel or CSV sheet.',add?`<div class="topacts"><button class="btn ghost" data-a="impopen">${ic('upload')}Import a sheet</button><button class="btn" data-a="invadd">Add a guest</button></div>`:'');
+  const top=(inEvent?(_,__,x)=>x:head)('Invites','Free tickets by WhatsApp and email. Add guests one by one, or import an Excel or CSV sheet.',add?`<div class="topacts"><button class="btn ghost" data-a="impopen">${ic('upload')}Import a sheet</button><button class="btn" data-a="invadd">Add a guest</button></div>`:'');
   if(!S.events)return top+'<div class="loading">Loading…</div>';
   if(!e)return top+`<div class="bigbox empty">No events yet. Create an event first, then invite guests to it.<div style="margin-top:14px"><button class="btn" data-a="go" data-v="events">Go to Events</button></div></div>`;
   const L=S.invites?.[e.id];if(!L&&!INV.loading){INV.loading=true;loadInvites(e.id).finally(()=>{INV.loading=false})}
-  const pick=`<div class="invbar"><label class="invev"><span>Event</span><select data-invf="ev" aria-label="Event">${invEvents().map(x=>`<option value="${x.id}" ${x.id===e.id?'selected':''}>${esc(x.name)} · ${esc(x.night.replace('Tonight · ','Tonight, '))}${x.status==='ended'?' (over)':''}</option>`).join('')}</select></label>${invTabs(e)}</div>`;
+  const pick=`<div class="invbar">${inEvent?'':`<label class="invev"><span>Event</span><select data-invf="ev" aria-label="Event">${invEvents().map(x=>`<option value="${x.id}" ${x.id===e.id?'selected':''}>${esc(x.name)} · ${esc(x.night.replace('Tonight · ','Tonight, '))}${x.status==='ended'?' (over)':''}</option>`).join('')}</select></label>`}${invTabs(e)}</div>`;
   if(RV.tab==='reply')return top+pick+vReplies(e);
   if(RV.tab==='design')return top+pick+vDesign(e);
   const R=asks(e)||(S.invites?.[e.id]||[]).some(x=>x.rsvp);
@@ -182,7 +183,7 @@ function impUse(rows){const I=INV.imp;if(!rows.length){I.err='This sheet is empt
   render();$('#main').scrollTop=0}
 
 Object.assign(ACT,{
-  buyers:v=>{ACT.go('events');ACT.ev(v)},
+  buyers:v=>{ACT.go('events');ACT.ev(v);ACT.evtab('guests')},
   invadd:()=>{const e=invEv();if(!e)return;if(!S.inv||S.inv.ev!==e.id)S.inv=newInv(e);S.inv.bulk=false;openSheet({k:'invite'})},
   invf:v=>{INV.f=v;render()},
   invkill:v=>{if(INV.kill!==v){INV.kill=v;render();setTimeout(()=>{if(INV.kill===v){INV.kill=null;render()}},4000);return}
@@ -203,10 +204,8 @@ Object.assign(ACT,{
     I.busy=false;
     if(sent){toast(`${sent} invitation${sent===1?'':'s'} on the way${skipped?` · ${skipped} already invited`:''}`);INV.imp=null;INV.f='all';await refresh();await loadInvites(e.id)}else render()},
 });
-// The event page links here.
-ACT.invimport=v=>{INV.ev=v;store.set('xtra.invev',v);VIEW='invites';INV.imp=newImp(EVL(v));closeSheet();render();$('#main').scrollTop=0};
 
-document.addEventListener('change',e=>{const el=e.target;if(!S||VIEW!=='invites')return;
+document.addEventListener('change',e=>{const el=e.target;if(!S||!invOpen())return;
   if(el.dataset.invf==='ev'){INV.ev=el.value;store.set('xtra.invev',el.value);INV.f='all';INV.kill=null;render();loadInvites(el.value)}
   if(el.dataset.impfile&&el.files[0])impLoad(el.files[0]);
   const I=INV.imp;if(!I)return;
@@ -215,7 +214,7 @@ document.addEventListener('change',e=>{const el=e.target;if(!S||VIEW!=='invites'
   if(el.dataset.impon){const i=+el.dataset.impon;el.checked?I.off.delete(i):I.off.add(i);render()}
   if(el.dataset.impall){checkRows(I).filter(r=>r.ok).forEach(r=>el.checked?I.off.delete(r.i):I.off.add(r.i));render()}
   if(el.dataset.impcell){const [i,k]=el.dataset.impcell.split(':');(I.edits[i]=I.edits[i]||{})[k]=el.value.trim();render()}});
-document.addEventListener('input',e=>{const el=e.target;if(!S||VIEW!=='invites')return;
+document.addEventListener('input',e=>{const el=e.target;if(!S||!invOpen())return;
   if(el.dataset.invf==='q'){INV.q=el.value;later('invq',async()=>{const p=el.selectionStart;render();const n=$('[data-invf="q"]');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}},250)}
   if(INV.imp&&el.dataset.impf==='paste'){INV.imp.paste=el.value;const b=$('[data-a="imppaste"]');if(b)b.disabled=!el.value.trim()}
 });
@@ -225,8 +224,8 @@ document.addEventListener('dragleave',e=>{const d=e.target.closest?.('[data-drop
 document.addEventListener('drop',e=>{const d=e.target.closest?.('[data-drop]');if(!d||!INV.imp)return;e.preventDefault();const f=e.dataTransfer.files[0];if(f)impLoad(f)});
 
 // Fresh delivery ticks while the list is open (WhatsApp reports delivered and read a little later).
-setInterval(()=>{if(!S||!ME||VIEW!=='invites'||INV.imp||S.sheet||document.visibilityState!=='visible'||!INV.ev)return;if(document.activeElement?.matches('input,textarea,select'))return;
-  const before=JSON.stringify(S.invites?.[INV.ev]||null);GET(vurl(`/events/${INV.ev}/invites`)).then(r=>{if(JSON.stringify(r)!==before){S.invites=S.invites||{};S.invites[INV.ev]=r;if(VIEW==='invites'&&!INV.imp&&!S.sheet)render()}}).catch(()=>{})},7000);
+setInterval(()=>{if(!S||!ME||!invOpen()||INV.imp||S.sheet||document.visibilityState!=='visible'||!INV.ev)return;if(document.activeElement?.matches('input,textarea,select'))return;
+  const before=JSON.stringify(S.invites?.[INV.ev]||null);GET(vurl(`/events/${INV.ev}/invites`)).then(r=>{if(JSON.stringify(r)!==before){S.invites=S.invites||{};S.invites[INV.ev]=r;if(invOpen()&&!INV.imp&&!S.sheet)render()}}).catch(()=>{})},7000);
 
 /* ================= the message: a picture or video, and the venue's own words ================= */
 const imsgObj=ctx=>ctx==='imp'?INV.imp:S.inv;

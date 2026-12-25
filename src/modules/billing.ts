@@ -81,7 +81,7 @@ async function emailInvoice(v: typeof schema.venues.$inferSelect, inv: typeof sc
   const parts = emailParts(xtra, {
     preheader: `${egp(inv.total)} for ${monthName(inv.period)}, due ${prettyDate(inv.dueDate)}.`,
     title: `Your XTRA invoice for ${monthName(inv.period)}`,
-    intro: `Here is ${v.name}'s XTRA invoice. Pay online from Venue setup → Billing, or by InstaPay or bank transfer and we mark it paid.`,
+    intro: `Here is ${v.name}'s XTRA invoice. Pay online from Settings → Billing, or by InstaPay or bank transfer and we mark it paid.`,
     rows: [['Invoice', inv.number], ['Venue', v.name], ['Due', prettyDate(inv.dueDate)]],
     receipt: [['XTRA platform, monthly', egp(inv.amount)], ['VAT 14%', egp(inv.vat)], ['Total', egp(inv.total)]],
     button: { label: 'Pay invoice', url: `${config.publicAppUrl}/` },

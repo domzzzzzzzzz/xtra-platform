@@ -9,7 +9,7 @@ import * as M from './guest-messages.js';
 import { passTokens, walletChanged } from './passes.js';
 
 /**
- * Fewer no-shows. All of it is off until a venue switches it on in Venue setup:
+ * Fewer no-shows. All of it is off until a venue switches it on in Settings:
  * - a reminder on the day, some hours before the booking,
  * - the morning after, confirmed bookings nobody checked in for become no-shows,
  * - a guest with too many no-shows is blocked from booking online.

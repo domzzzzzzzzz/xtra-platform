@@ -24,5 +24,16 @@ export function limit(key: string, max: number, windowMs: number, message = 'Too
   if (hits.size > 50_000) for (const [k, v] of hits) if (!v.some((t) => now - t < windowMs)) hits.delete(k);
 }
 
+/** Counts one try without checking, for things where only failures count. */
+export const miss = (key: string) => { hits.set(key, [...(hits.get(key) ?? []), Date.now()]); };
+/** Throws 429 when `key` already has `max` tries in the last `windowMs`, without adding one. */
+export function blocked(key: string, max: number, windowMs: number, message?: string) {
+  const list = (hits.get(key) ?? []).filter((t) => Date.now() - t < windowMs);
+  if (list.length) hits.set(key, list); else hits.delete(key);
+  if (list.length >= max) throw new AppError(429, 'too_many', message ?? 'Too many tries. Try again in a few minutes.');
+}
+/** Takes back the last try, or all of them. */
+export const forgive = (key: string, every = false) => { const list = hits.get(key); list?.pop(); if (every || !list?.length) hits.delete(key); };
+
 /** For tests. */
 export const resetLimits = () => hits.clear();

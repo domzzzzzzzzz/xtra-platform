@@ -578,6 +578,12 @@ export default async function eventFood(app: FastifyInstance) {
     return e;
   };
 
+  /** The event under Events that this food belongs to: it must be the same venue's. */
+  const ticketEvent = async (venueId: string, id: string) => {
+    const [ev] = await db.select({ id: schema.events.id }).from(schema.events).where(and(eq(schema.events.id, id), eq(schema.events.venueId, venueId)));
+    if (!ev) throw badRequest('Unknown event');
+  };
+
   const cap = z.number().int().min(0).max(100);
   const limitsBody = z.object({ food: cap, drink: cap, dessert: cap, total: cap }).partial().strict();
   const eventBody = z.object({
@@ -601,10 +607,7 @@ export default async function eventFood(app: FastifyInstance) {
     const b = parse(eventBody.required({ name: true, startsAt: true }).extend({ eventId: z.string().uuid().nullish(), copyFrom: z.string().uuid().nullish() }), req.body);
     const { copyFrom, eventId, ...rest } = b;
     if (copyFrom) await own({ venueId: req.params.venueId, id: copyFrom });
-    if (eventId) {
-      const [ev] = await db.select({ id: schema.events.id }).from(schema.events).where(and(eq(schema.events.id, eventId), eq(schema.events.venueId, req.params.venueId)));
-      if (!ev) throw badRequest('Unknown event');
-    }
+    if (eventId) await ticketEvent(req.params.venueId, eventId);
     const e = await db.transaction(async (tx) => {
       const [x] = await tx.insert(schema.foodEvents).values({ ...rest, eventId: eventId ?? null, venueId: req.params.venueId, slug: `${slugify(b.name).slice(0, 30).replace(/-$/, '')}-${shortCode().slice(0, 4).toLowerCase()}` }).returning();
       if (copyFrom) await copyVendors(tx, copyFrom, x.id);
@@ -649,7 +652,8 @@ export default async function eventFood(app: FastifyInstance) {
 
   app.patch<{ Params: E }>('/venues/:venueId/food-events/:id', async (req) => {
     await venueAccess(req, req.params.venueId);
-    const e = await own(req.params), b = parse(eventBody, req.body), next = { ...e, ...b };
+    const e = await own(req.params), b = parse(eventBody.extend({ eventId: z.string().uuid().nullable().optional() }), req.body), next = { ...e, ...b };
+    if (b.eventId) await ticketEvent(req.params.venueId, b.eventId);
     if (!next.payStand && !next.payOnline) throw badRequest('Keep at least one way to pay');
     if (b.open) {
       const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.foodItems).innerJoin(schema.foodVendors, eq(schema.foodVendors.id, schema.foodItems.vendorId)).where(eq(schema.foodVendors.foodEventId, e.id));

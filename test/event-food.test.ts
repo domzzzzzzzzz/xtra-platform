@@ -55,6 +55,15 @@ describe('setting an event up', () => {
     expect((await staff.patch(ef(`/${eventId}`), { payOnline: false, payStand: false })).status).toBe(400);
   });
 
+  it("ties food to one of the venue's own events, never to another venue's", async () => {
+    const mk = async (v: string) => (await db.insert(schema.events).values({ venueId: v, title: 'Night', slug: `n-${v.slice(0, 6)}`, startsAt: new Date() }).returning())[0].id;
+    const [other] = await db.insert(schema.venues).values({ name: 'Other', slug: 'other-venue' }).returning();
+    const theirs = await mk(other.id), ours = await mk(venueId);
+    expect((await staff.patch(ef(`/${eventId}`), { eventId: theirs })).status).toBe(400);
+    expect((await staff.patch(ef(`/${eventId}`), { eventId: ours })).body.eventId).toBe(ours);
+    expect((await staff.patch(ef(`/${eventId}`), { eventId: null })).body.eventId).toBe(null);
+  });
+
   it('keeps each vendor to its own stand', async () => {
     expect((await open.patch(vd('Juice', `/items/${ids.burger}`), { price: 1 })).status).toBe(404);
     expect((await open.get('/api/vendor/nope')).status).toBe(404);

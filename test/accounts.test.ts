@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { client, freshApp } from './helpers.js';
+import { resetLimits } from '../src/lib/rate.js';
 
 let app: FastifyInstance;
 beforeAll(async () => { app = await freshApp(); });
@@ -70,5 +71,18 @@ describe('Admin accounts', () => {
     expect((await ali.get('/api/auth/me')).status).toBe(401);
     expect((await client(app).login('ali@saba.eg', 'ali-pass-12')).status).toBe(401);
     expect((await client(app).login('ali@saba.eg', 'fresh-pass-1')).status).toBe(200);
+  });
+
+  it('stops guessing a password, without locking out the rest of the venue', async () => {
+    resetLimits();
+    const g = client(app);
+    for (let i = 0; i < 10; i++) expect((await g.login('sara@xtra.eg', 'wrong')).status).toBe(401);
+    expect((await g.login('sara@xtra.eg', 'wrong')).status).toBe(429);
+    expect((await g.login('boss@xtra.eg', 'wrong')).status).toBe(401);
+    for (let i = 0; i < 48; i++) await g.login(`nobody${i}@xtra.eg`, 'wrong');
+    // 59 wrong ones: right passwords are not counted, the 60th wrong one closes the address.
+    for (let i = 0; i < 3; i++) expect((await g.login('boss@xtra.eg', 'new-pass-123')).status).toBe(200);
+    expect((await g.login('nobody@xtra.eg', 'wrong')).status).toBe(401);
+    expect((await g.login('boss@xtra.eg', 'new-pass-123')).status).toBe(429);
   });
 });
