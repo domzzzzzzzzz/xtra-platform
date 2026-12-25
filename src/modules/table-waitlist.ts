@@ -121,7 +121,7 @@ export default async function tableWaitlist(app: FastifyInstance) {
   app.post<{ Params: P }>('/venues/:venueId/waitlist', async (req, reply) => {
     const { user } = await venueAccess(req, req.params.venueId, FLOOR);
     const [v] = await db.select().from(schema.venues).where(eq(schema.venues.id, req.params.venueId));
-    if (!tableWaitlistOn(v)) throw badRequest('Switch on the waitlist in Venue setup first', 'feature_off');
+    if (!tableWaitlistOn(v)) throw badRequest('Switch on the waitlist in Settings first', 'feature_off');
     const b = parse(person, req.body);
     const phone = normalizePhone(b.phone);
     const [guest] = await db.select({ id: schema.guests.id }).from(schema.guests).where(eq(schema.guests.phone, phone));

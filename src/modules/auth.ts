@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { and, asc, eq, gt, isNull, desc, sql } from 'drizzle-orm';
-import { clientIp, limit } from '../lib/rate.js';
+import { blocked, clientIp, forgive, limit, miss } from '../lib/rate.js';
 import { permsOf, visiblePerms } from '../lib/access.js';
 import { db, schema } from '../db/index.js';
 import { parse, staffUser } from '../lib/http.js';
@@ -23,8 +23,15 @@ export default async function auth(app: FastifyInstance) {
   /* Staff sign in (venue owners, managers, door, waiters, XTRA admins). */
   app.post('/auth/login', async (req) => {
     const b = parse(z.object({ email: z.string().email(), password: z.string().min(1) }), req.body);
+    // Only wrong passwords count: 10 for one account and 60 for one address (a venue's staff share its Wi-Fi) in 15 minutes.
+    const ip = clientIp(req), mine = `login:${ip}:${b.email.toLowerCase()}`, all = `login:${ip}`, window = 15 * 60_000;
+    const wait = 'Too many wrong passwords. Wait 15 minutes, or ask your manager for a new one.';
+    blocked(mine, 10, window, wait); blocked(all, 60, window, wait);
+    // Counted before the check, so many tries at once don't slip through.
+    miss(mine); miss(all);
     const [u] = await db.select().from(schema.users).where(eq(schema.users.email, b.email.toLowerCase()));
     if (!u || !(await bcrypt.compare(b.password, u.passwordHash))) throw new AppError(401, 'bad_login', 'Wrong email or password');
+    forgive(mine, true); forgive(all);
     const token = app.jwt.sign({ kind: 'staff', sub: u.id, sa: u.isSuperAdmin }, { expiresIn: '30d' });
     return { token, user: { id: u.id, name: u.name, email: u.email, isSuperAdmin: u.isSuperAdmin } };
   });

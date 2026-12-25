@@ -1,7 +1,7 @@
 /**
  * Deposits with a deadline. An accepted booking holds its table until the
  * guest pays or the time runs out; then it is cancelled, the guest is told and
- * the table is free again. Each venue sets the time in Venue setup.
+ * the table is free again. Each venue sets the time in Settings.
  */
 import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';

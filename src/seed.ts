@@ -32,7 +32,7 @@ if (!exists) {
     ...[[700, 240, 8], [880, 240, 8], [790, 470, 10]].map(([x, y, seats], i) => (
       { venueId: v.id, kind: 'sofa' as const, shape: 'sofa', label: `V${i + 1}`, x, y, w: 1, h: 1, seats, zoneId: vip.id, sort: 11 + i })),
   ]);
-  // Same grid as Venue setup's defaults: 9 PM to 12:30 AM, every 30 minutes, 4 bookings each.
+  // Same grid as Settings's defaults: 9 PM to 12:30 AM, every 30 minutes, 4 bookings each.
   await db.insert(schema.timeSlots).values(Array.from({ length: 8 }, (_, i) => {
     const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     const m = 21 * 60 + i * 30;

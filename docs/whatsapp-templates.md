@@ -32,11 +32,11 @@ Guests get one message per moment, on both WhatsApp and email: request received,
 
 No longer used, safe to delete in Meta: `xtra_booking_accepted`, `xtra_deposit_paid`, `xtra_booking_declined`.
 
-`xtra_booking_reminder` is used again, but only by venues that switch on *Remind guests on the day* (Venue setup → Fewer no-shows). Keep it approved. Body: `Hi {{1}}, this is a reminder of your booking tonight at {{2}}. Please have your entry pass ready at the door.` (samples Nour · 10:00 PM), button *Open pass* `p/abc123`.
+`xtra_booking_reminder` is used again, but only by venues that switch on *Remind guests on the day* (Settings → Fewer no-shows). Keep it approved. Body: `Hi {{1}}, this is a reminder of your booking tonight at {{2}}. Please have your entry pass ready at the door.` (samples Nour · 10:00 PM), button *Open pass* `p/abc123`.
 
 The last three (refund, waitlist, morning report) are new. Until Meta approves them, those messages go by email only. Once approved, add their names to `WHATSAPP_NEW_TEMPLATES` in Dokploy, comma separated, for example `xtra_refund,xtra_waitlist_open,xtra_daily_report`, and redeploy.
 
-`xtra_table_ready` and `xtra_table_open` are for the table waitlist (Venue setup → Waitlist, off by default). They are new too: until approved, the waitlist messages go by email only, and walk-ins without an email get nothing. Add both names to `WHATSAPP_NEW_TEMPLATES` once approved. Ticket transfers reuse the approved `xtra_ticket`.
+`xtra_table_ready` and `xtra_table_open` are for the table waitlist (Settings → Waitlist, off by default). They are new too: until approved, the waitlist messages go by email only, and walk-ins without an email get nothing. Add both names to `WHATSAPP_NEW_TEMPLATES` once approved. Ticket transfers reuse the approved `xtra_ticket`.
 
 ## Invitations with a picture or video, and the QR in the chat (added 2026-12-12)
 
