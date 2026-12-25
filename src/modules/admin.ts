@@ -51,6 +51,15 @@ export default async function admin(app: FastifyInstance) {
     return fees(s);
   });
 
+  /* Where guests reach us, on the Terms, Privacy and Refunds pages. Empty takes it off. */
+  app.put('/admin/support', async (req) => {
+    await superAdmin(req);
+    const b = parse(z.object({ email: z.union([z.literal(''), z.string().trim().email().max(120)]), phone: z.string().trim().max(30) }), req.body);
+    await getPlatformSettings();
+    const [s] = await db.update(schema.platformSettings).set({ supportEmail: b.email || null, supportPhone: b.phone || null, updatedAt: new Date() }).where(eq(schema.platformSettings.id, 1)).returning();
+    return fees(s);
+  });
+
   /* Every venue with its owners and how many staff accounts it has. */
   app.get('/admin/venues', async (req) => {
     await superAdmin(req);

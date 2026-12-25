@@ -2,26 +2,29 @@
  * Guest-facing policies: Terms, Privacy and Refunds, at /terms, /privacy, /refunds.
  * Written for Egypt: Personal Data Protection Law No. 151 of 2020 and
  * Consumer Protection Law No. 181 of 2018. Company details come from the env
- * (LEGAL_COMPANY_NAME, LEGAL_ADDRESS, SUPPORT_EMAIL, SUPPORT_PHONE).
+ * (LEGAL_COMPANY_NAME, LEGAL_ADDRESS). Support email and phone are set in XTRA
+ * admin, else SUPPORT_EMAIL and SUPPORT_PHONE.
  * Have a lawyer read these before going fully live.
  */
 import type { FastifyInstance } from 'fastify';
+import { getPlatformSettings } from './admin.js';
 
 const env = process.env;
-const UPDATED = '26 November 2026';
+const UPDATED = '25 December 2026';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-function company() {
+async function company() {
+  const s = await getPlatformSettings();
   const name = env.LEGAL_COMPANY_NAME || 'XTRA';
-  const email = env.SUPPORT_EMAIL || '';
-  const phone = env.SUPPORT_PHONE || '';
+  const email = s.supportEmail || env.SUPPORT_EMAIL || '';
+  const phone = s.supportPhone || env.SUPPORT_PHONE || '';
   const address = env.LEGAL_ADDRESS || '';
   const contact = [email && `email <a href="mailto:${esc(email)}">${esc(email)}</a>`, phone && `WhatsApp or call ${esc(phone)}`].filter(Boolean).join(', or ')
-    || 'reply to the email or WhatsApp message we sent you';
+    || 'reply to the WhatsApp message we sent you';
   return { name: esc(name), address: esc(address), contact };
 }
 
-const PAGES: Record<string, { title: string; body: (c: ReturnType<typeof company>) => string }> = {
+const PAGES: Record<string, { title: string; body: (c: Awaited<ReturnType<typeof company>>) => string }> = {
   terms: {
     title: 'Terms of use',
     body: (c) => `
@@ -53,7 +56,7 @@ const PAGES: Record<string, { title: string; body: (c: ReturnType<typeof company
 <p>This policy explains what XTRA (${c.name}) and the venue you book with do with your personal data, under Egypt's Personal Data Protection Law No. 151 of 2020.</p>
 <h2>What we collect</h2>
 <ul><li>What you give us: name, mobile number, email, Instagram handle, gender, birth date if you add it, and the names and contacts of guests you book for.</li>
-<li>What happens when you use XTRA: bookings, tickets, check-ins at the door, orders and bill totals, points and membership tier.</li>
+<li>What happens when you use XTRA: bookings, tickets, check-ins at the door, orders and bill totals, and membership tier.</li>
 <li>Payments: Paymob processes your card. We keep the payment result and amount, never your card number.</li></ul>
 <h2>Why we use it</h2>
 <ul><li>To run your booking or ticket: send confirmations, payment links, QR passes and reminders by WhatsApp and email, and check you in at the door (needed to give you the service).</li>
@@ -94,8 +97,8 @@ const PAGES: Record<string, { title: string; body: (c: ReturnType<typeof company
   },
 };
 
-function page(key: string) {
-  const p = PAGES[key], c = company();
+async function page(key: string) {
+  const p = PAGES[key], c = await company();
   const links = Object.entries(PAGES).map(([k, v]) => k === key ? `<b>${v.title}</b>` : `<a href="/${k}">${v.title}</a>`).join(' · ');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${p.title} · XTRA</title><link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
@@ -109,6 +112,6 @@ nav{font-size:14px;color:var(--mute);border-top:1px solid var(--line);margin-top
 
 export default async function legal(app: FastifyInstance) {
   for (const key of Object.keys(PAGES)) {
-    app.get(`/${key}`, async (_req, reply) => reply.type('text/html').header('Cache-Control', 'public, max-age=3600').send(page(key)));
+    app.get(`/${key}`, async (_req, reply) => reply.type('text/html').header('Cache-Control', 'public, max-age=300').send(await page(key)));
   }
 }

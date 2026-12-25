@@ -31,19 +31,29 @@ const opensNight = (s: Slot, date: string, lastUsual: string) => runsOn(s, date)
 const slotsOf = (venueId: string, conn: Conn = db) => conn.select().from(schema.timeSlots).where(and(eq(schema.timeSlots.venueId, venueId), eq(schema.timeSlots.active, true)));
 const lastUsualNight = (v: Venue) => addDays(nightOf(new Date(), v.timezone), (v.settings.bookAhead ?? BOOK_AHEAD) - 1);
 
-/** The times of one night: its sittings when it has any, else the usual slots. Staff may book past the guests' limit. */
+/** When a time ends, in minutes of its night. 11:30 PM to 12:00 AM ends after it starts. */
+const endOf = (s: Slot) => { const from = nightMinutes(s.startsAt), to = nightMinutes(s.endsAt); return to > from ? to : to + 24 * 60; };
+
+/**
+ * The times of one night: its sittings when it has any, else the usual slots.
+ * Guests cannot pick one that is over tonight. Staff may, and may book past the guests' limit.
+ */
 export async function openSlots(v: Venue, date: string, byStaff = false, conn: Conn = db) {
   const all = (await slotsOf(v.id, conn)).sort(byNight), last = lastUsualNight(v);
   const sittings = all.filter((s) => s.name && runsOn(s, date));
-  if (sittings.length) return byStaff ? sittings : sittings.filter((s) => opensNight(s, date, last));
-  return byStaff || date <= last ? all.filter((s) => !s.name && runsOn(s, date)) : [];
+  const usual = all.filter((s) => !s.name && runsOn(s, date));
+  if (byStaff) return sittings.length ? sittings : usual;
+  const now = new Date(), open = sittings.length ? sittings.filter((s) => opensNight(s, date, last)) : date <= last ? usual : [];
+  return date === nightOf(now, v.timezone) ? open.filter((s) => endOf(s) > minutesNow(now, v.timezone)) : open;
 }
 
 /** Every night a guest can pick on the booking page. */
 export async function bookableNights(v: Venue) {
   const all = await slotsOf(v.id), last = lastUsualNight(v), tonight = nightOf(new Date(), v.timezone);
+  // Once tonight's last time is over, the page starts at tomorrow.
+  const over = all.some((s) => runsOn(s, tonight)) && !(await openSlots(v, tonight)).length;
   const nights = Array.from({ length: MAX_AHEAD }, (_, i) => addDays(tonight, i))
-    .filter((d) => d <= last || all.some((s) => s.name && opensNight(s, d, last)));
+    .filter((d) => (d <= last || all.some((s) => s.name && opensNight(s, d, last))) && !(over && d === tonight));
   return { nights, bookAhead: nights.length ? Math.round((Date.parse(nights.at(-1)!) - Date.parse(tonight)) / 864e5) + 1 : 0 };
 }
 
