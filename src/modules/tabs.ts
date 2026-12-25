@@ -445,8 +445,15 @@ export default async function tabs(app: FastifyInstance) {
     const it = rows.find((r) => r.status === 'new') ?? rows[0];
     if (!it) throw notFound('Item not on this bill');
     if (it.status !== 'new' && !MANAGERS.includes(role)) throw forbidden('Ask a manager to remove an item that was sent to the bar');
-    if (it.qty > 1) await db.update(schema.tabItems).set({ qty: it.qty - 1 }).where(eq(schema.tabItems.id, it.id));
-    else await db.update(schema.tabItems).set({ status: 'void' }).where(eq(schema.tabItems.id, it.id));
+    const by = { voidedBy: user.sub, voidedAt: new Date() };
+    if (it.qty > 1) {
+      await db.update(schema.tabItems).set({ qty: it.qty - 1 }).where(eq(schema.tabItems.id, it.id));
+      // One of several that was sent already: keep it as its own removed line, so the night's count has it.
+      if (it.status !== 'new') {
+        const { id: _id, ...line } = it;
+        await db.insert(schema.tabItems).values({ ...line, qty: 1, status: 'void', stockTaken: false, ...by });
+      }
+    } else await db.update(schema.tabItems).set({ status: 'void', ...by }).where(eq(schema.tabItems.id, it.id));
     await giveBack(it, 1);
     await markDone(req, tab.venueId);
     return { ...tab, ...(await billFor(tab)) };
@@ -463,10 +470,10 @@ export default async function tabs(app: FastifyInstance) {
   });
 
   app.post<{ Params: PT & { itemId: string } }>('/venues/:venueId/tabs/:tabId/items/:itemId/void', async (req) => {
-    await venueAccess(req, req.params.venueId, MANAGERS);
+    const { user } = await venueAccess(req, req.params.venueId, MANAGERS);
     const tab = await loadTab(req.params.venueId, req.params.tabId);
     openOnly(tab);
-    const [it] = await db.update(schema.tabItems).set({ status: 'void' })
+    const [it] = await db.update(schema.tabItems).set({ status: 'void', voidedBy: user.sub, voidedAt: new Date() })
       .where(and(eq(schema.tabItems.id, req.params.itemId), eq(schema.tabItems.tabId, tab.id), ne(schema.tabItems.status, 'void'))).returning();
     if (!it) throw notFound('Item not found');
     await giveBack(it, it.qty);

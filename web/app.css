@@ -383,9 +383,6 @@ main{padding:20px 16px 28px;padding-left:max(16px,env(safe-area-inset-left,0px))
 .phonein{display:flex;align-items:center;gap:0}
 .phonein>span{border:1.5px solid var(--line);border-right:0;border-radius:10px 0 0 10px;padding:10px;font-size:15px;background:#f2f5f8}
 .phonein .gin{border-radius:0 10px 10px 0}
-.pmrow{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:11px 14px;text-align:left;color:#12153f;width:100%}
-.pmrow small{display:block;font-size:12px;color:#5b6280}
-.pmrow.on{border-color:var(--vc);box-shadow:inset 0 0 0 1.5px var(--vc)}
 .cardbox{display:flex;flex-direction:column;gap:6px;margin-top:-6px}
 .rules{margin:0;padding-left:18px;font-size:14px;color:#3d4466;display:flex;flex-direction:column;gap:4px}
 .loc{background:#eef1f5;border-radius:14px;padding:16px;position:relative;overflow:hidden;min-height:90px;display:flex;flex-direction:column;justify-content:flex-end}
@@ -1042,3 +1039,15 @@ body.guestmode:has(.erc){background:#eef1f5}
 @media(max-height:940px) and (min-width:901px){.rail .nav{padding:6px 12px}.rail .ngrp{padding:9px 12px 2px}}
 @media(max-width:600px){.evtabs .seg,.settabs .seg{display:grid;grid-template-columns:repeat(3,1fr)}.settabs .seg{grid-template-columns:repeat(4,1fr)}.evtabs .seg button{padding:8px 4px}.settabs .seg button{padding:8px 2px;font-size:13px}.evshare .btn{width:100%}}
 @media print{.hubtabs{display:none}}
+
+/* ---------- ticket form: a label over each answer, what is wrong under it ---------- */
+.gfld{display:flex;flex-direction:column;gap:5px;min-width:0}
+.gfld>span:first-child{font-size:13px;font-weight:600;color:#12153f}
+.gfld i{font-style:normal;font-weight:400;color:#5b6280}
+.gerr{color:#c62f2f;font-size:13px;font-weight:600}
+.gfld[data-bad] input,.gfld[data-bad] select{border-color:#c62f2f}
+.paynote b,.paynote span{display:block}.paynote span{font-size:14px;color:#5b6280;margin-top:3px}
+/* Guests: messages come in at the top, so they never cover the price or the button. */
+body.guestmode .toast{bottom:auto;top:calc(16px + env(safe-area-inset-top,0px));transform:translate(-50%,calc(-100% - 60px))}
+body.guestmode .toast.on{transform:translate(-50%,0)}
+.bkf .seg{flex:none}.bkf .seg button{padding-inline:11px}

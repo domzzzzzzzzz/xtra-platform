@@ -28,6 +28,9 @@ export const platformSettings = pgTable('platform_settings', {
   feeVatBps: integer('fee_vat_bps').notNull().default(1400),
   /** Set once an XTRA admin connected the WhatsApp number's replies to this system. */
   waReplies: jsonb('wa_replies').$type<WaReplies>(),
+  /** Where guests write to us: printed on the Terms, Privacy and Refunds pages. */
+  supportEmail: text('support_email'),
+  supportPhone: text('support_phone'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -49,6 +52,8 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('users_email_uq').on(t.email)]);
 
+export type FieldRule = 'must' | 'optional' | 'off';
+
 export type VenueSettings = {
   where?: string;
   color?: string;
@@ -58,6 +63,8 @@ export type VenueSettings = {
   maxPerSlot?: number;
   approval?: 'manual' | 'auto';
   askNames?: boolean;
+  /** What the person booking fills in besides a name and WhatsApp number. Not set = must. */
+  bookingFields?: Partial<Record<'email' | 'instagram' | 'gender', FieldRule>>;
   mapPick?: boolean;
   /** How many nights ahead guests can book, tonight included. Sittings open their own nights up to their last date. */
   bookAhead?: number;
@@ -478,6 +485,9 @@ export const tabItems = pgTable('tab_items', {
   byGuest: boolean('by_guest').notNull().default(false),
   /** Taken off the item's stock when ordered (given back if removed). */
   stockTaken: boolean('stock_taken').notNull().default(false),
+  /** Who took it off the bill after it was sent, and when. */
+  voidedBy: uuid('voided_by'),
+  voidedAt: timestamp('voided_at', { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [index('tab_items_tab_idx').on(t.tabId)]);
 

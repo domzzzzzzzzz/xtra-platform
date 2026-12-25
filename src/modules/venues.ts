@@ -41,6 +41,7 @@ const slot = z.object({
   active: z.boolean().default(true),
 });
 
+const fieldRule = z.enum(['must', 'optional', 'off']);
 const settingsBody = z.object({
   where: z.string().max(80),
   color: z.string().max(20),
@@ -50,6 +51,7 @@ const settingsBody = z.object({
   maxPerSlot: z.number().int().min(0).max(500),
   approval: z.enum(['manual', 'auto']),
   askNames: z.boolean(),
+  bookingFields: z.object({ email: fieldRule, instagram: fieldRule, gender: fieldRule }).partial(),
   mapPick: z.boolean(),
   bookAhead: z.number().int().min(1).max(180),
   socials: z.record(z.string().max(30), z.string().max(200)),
