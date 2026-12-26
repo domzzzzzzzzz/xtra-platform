@@ -410,6 +410,7 @@ export function billReceipt(v: VenueLike, g: Person, rc: Receipt): GuestMessage 
   const items = receipt.length;
   receipt.push(['Subtotal', egp(rc.subtotal)]);
   if (rc.minSpendTopUp) receipt.push(['Minimum spend top-up', egp(rc.minSpendTopUp)]);
+  if (rc.discount) receipt.push([rc.discountPercent ? `Discount ${rc.discountPercent}%` : 'Discount', `- ${egp(rc.discount)}`]);
   if (rc.service) receipt.push([`Service ${rc.serviceRate}%`, egp(rc.service)]);
   if (rc.vat) receipt.push([`VAT ${rc.vatRate}%`, egp(rc.vat)]);
   if (rc.depositCredit) receipt.push(['Deposit paid before', `- ${egp(rc.depositCredit)}`]);

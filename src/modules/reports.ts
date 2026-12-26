@@ -134,7 +134,8 @@ async function details(v: string, from: string, to: string) {
     db.execute(sql`select coalesce(m.category, 'Other') as category, sum(i.qty) as qty, sum(i.qty * i.unit_price) as total
       from tab_items i join tabs t on t.id = i.tab_id left join menu_items m on m.id = i.menu_item_id
       where ${paidTab} and i.status <> 'void' group by 1 order by total desc`),
-    db.execute(sql`select count(*) as n, coalesce(sum(i.qty * i.unit_price),0) as total, coalesce((select sum(min_spend_top_up) from tabs t where ${paidTab}),0) as topups
+    db.execute(sql`select count(*) as n, coalesce(sum(i.qty * i.unit_price),0) as total, coalesce((select sum(min_spend_top_up) from tabs t where ${paidTab}),0) as topups,
+        (select coalesce(sum(discount),0) from tabs t where ${paidTab}) as off, (select count(*) from tabs t where ${paidTab} and t.discount > 0) as off_bills
       from tab_items i join tabs t on t.id = i.tab_id where ${paidTab} and i.status = 'void'`),
     db.execute(sql`select case when party_size <= 2 then '1-2' when party_size <= 4 then '3-4' when party_size <= 6 then '5-6' else '7+' end as size, count(*) as n
       from reservations where venue_id = ${v} and date between ${from} and ${to} and status in ('confirmed','arrived','completed','no_show') group by 1 order by 1`),
@@ -153,6 +154,7 @@ async function details(v: string, from: string, to: string) {
     byCategory: cats.rows.map((r) => ({ category: String(r.category), qty: n(r.qty), total: n(r.total) })),
     voids: { items: n(vd.n), total: n(vd.total) },
     minSpendTopUps: n(vd.topups),
+    discounts: { bills: n(vd.off_bills), total: n(vd.off) },
     partySizes: sizes.rows.map((r) => ({ size: String(r.size), bookings: n(r.n) })),
     guests: { came: n(g.total), fresh: n(g.fresh), returning: n(g.total) - n(g.fresh), vip: n(vip.rows[0]?.n) },
   };

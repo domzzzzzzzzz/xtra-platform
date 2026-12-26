@@ -232,6 +232,13 @@
       "when": 1798192770129,
       "tag": "0032_booking_fields_support",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798281536766,
+      "tag": "0033_bill_discount",
+      "breakpoints": true
     }
   ]
 }
