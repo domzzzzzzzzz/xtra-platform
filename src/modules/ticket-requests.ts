@@ -141,6 +141,8 @@ export default async function ticketRequests(app: FastifyInstance) {
     if (!cur) throw notFound('Request not found');
     if (cur.status === 'paid') throw conflict('This guest already paid', 'request_paid');
     if (cur.status === to) return { ok: true, status: to };
+    const [ev] = await db.select({ status: schema.events.status }).from(schema.events).where(eq(schema.events.id, cur.eventId));
+    if (ev?.status === 'cancelled') throw conflict('This event was cancelled', 'event_cancelled');
     // Changing your mind is fine until they pay (approve after a decline, or decline after an approval).
     const [r] = await db.update(schema.ticketRequests).set({ status: to, reason: to === 'declined' ? b.reason || null : null, decidedBy: (req.user as { sub: string }).sub, decidedAt: new Date() })
       .where(and(eq(schema.ticketRequests.id, id), sql`${schema.ticketRequests.status} <> 'paid'`)).returning();

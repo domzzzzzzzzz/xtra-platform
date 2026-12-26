@@ -226,6 +226,8 @@ export async function notifyGuest(opts: {
   body: string;
   venueId?: string;
   guestId?: string;
+  /** What it is about, like event:<id>. */
+  ref?: string;
   /** The approved template for WhatsApp. Business-started chats must use one. */
   wa?: WaTemplate;
   /** The branded email. Without it the email is plain text from `body`. */
@@ -233,11 +235,11 @@ export async function notifyGuest(opts: {
 }) {
   const jobs: Promise<boolean>[] = [];
   if ((opts.channel === 'whatsapp' || opts.channel === 'both') && opts.phone) {
-    jobs.push(send({ channel: 'whatsapp', to: opts.phone, kind: opts.kind, body: opts.body, venueId: opts.venueId, guestId: opts.guestId, whatsappTemplate: opts.wa ?? null }));
+    jobs.push(send({ channel: 'whatsapp', to: opts.phone, kind: opts.kind, body: opts.body, venueId: opts.venueId, guestId: opts.guestId, ref: opts.ref, whatsappTemplate: opts.wa ?? null }));
   }
   if ((opts.channel === 'email' || opts.channel === 'both') && opts.email) {
     const parts = opts.mail ? emailParts(opts.mail.venue, opts.mail.doc) : { body: opts.body };
-    jobs.push(send({ channel: 'email', to: opts.email, kind: opts.kind, subject: opts.subject, venueId: opts.venueId, guestId: opts.guestId, ...parts }));
+    jobs.push(send({ channel: 'email', to: opts.email, kind: opts.kind, subject: opts.subject, venueId: opts.venueId, guestId: opts.guestId, ref: opts.ref, ...parts }));
   }
   await Promise.all(jobs);
 }

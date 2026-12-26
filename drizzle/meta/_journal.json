@@ -239,6 +239,13 @@
       "when": 1798221185309,
       "tag": "0033_sell_more",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798281758572,
+      "tag": "0034_event_cancel_reminders",
+      "breakpoints": true
     }
   ]
 }

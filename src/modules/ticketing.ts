@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, schema, type Conn } from '../db/index.js';
 import { parse, venueAccess, MANAGERS } from '../lib/http.js';
-import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { badRequest, conflict, eventOff, notFound } from '../lib/errors.js';
 import { ENTRY } from '../lib/nfc.js';
 import { normalizePhone, promoCode, qrToken, shortCode, slugify } from '../lib/codes.js';
 import { maskPhone, samePhone } from './pass-access.js';
@@ -70,6 +70,8 @@ const eventBody = z.object({
   doorSales: z.boolean().default(false),
   /** One message to a guest who reached payment and did not finish. */
   finishReminder: z.boolean().default(false),
+  /** Remind everyone with a ticket this many hours before. Null = no reminder. */
+  remindHours: z.number().int().min(1).max(72).nullable().default(null),
 });
 
 const zoneBody = z.object({
@@ -138,6 +140,12 @@ async function tellHolders(e: typeof schema.events.$inferSelect, was: Date) {
   return told;
 }
 
+/** Locks the event for a change to its places. Nobody is invited to an event that was cancelled. */
+async function lockOpen(tx: Conn, eventId: string) {
+  const [e] = await tx.select({ status: schema.events.status }).from(schema.events).where(eq(schema.events.id, eventId)).for('update');
+  if (e?.status === 'cancelled') throw conflict('This event was cancelled', 'event_cancelled');
+}
+
 export default async function ticketing(app: FastifyInstance) {
   /* ================= staff ================= */
 
@@ -192,6 +200,8 @@ export default async function ticketing(app: FastifyInstance) {
       /** Date or time changed: email everyone holding a ticket. */
       notifyHolders: z.boolean().optional(),
     }), req.body);
+    if (b.status === 'cancelled') throw badRequest('Use Cancel this event, so guests are told and refunded', 'use_cancel');
+    if (b.status && before.status === 'cancelled') throw conflict('This event was cancelled and its guests were told. Make a new event instead.', 'event_cancelled');
     if (b.status === 'published') {
       const zones = await db.select().from(schema.eventZones).where(eq(schema.eventZones.eventId, req.params.eventId));
       if (!zones.some((z) => z.kind !== 'decor')) throw badRequest('Add at least one ticket type before publishing', 'no_tickets');
@@ -479,7 +489,7 @@ export default async function ticketing(app: FastifyInstance) {
     await checkRsvp(e, [b], b.channels);
     if (e.startsAt.getTime() + 6 * 3600_000 < Date.now()) throw badRequest('This event is over', 'sales_closed');
     const { order, count, place } = await db.transaction(async (tx) => {
-      await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, e.id)).for('update');
+      await lockOpen(tx, e.id);
       await expireHolds(tx, e.id);
       return inviteOne(tx, e, user.sub, b);
     });
@@ -511,7 +521,7 @@ export default async function ticketing(app: FastifyInstance) {
     if (e.startsAt.getTime() + 6 * 3600_000 < Date.now()) throw badRequest('This event is over', 'sales_closed');
     let skipped = 0;
     const made = await db.transaction(async (tx) => {
-      await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, e.id)).for('update');
+      await lockOpen(tx, e.id);
       await expireHolds(tx, e.id);
       const av = await availability(tx, e.id);
       const zone = av.zones.find((x) => x.id === b.zoneId);
@@ -734,8 +744,9 @@ export default async function ticketing(app: FastifyInstance) {
   app.get<{ Params: { eventId: string } }>('/public/events/:eventId', async (req) => {
     const id = parse(z.string().uuid(), req.params.eventId);
     const [row] = await db.select({ e: schema.events, v: schema.venues }).from(schema.events)
-      .innerJoin(schema.venues, eq(schema.venues.id, schema.events.venueId)).where(and(eq(schema.events.id, id), eq(schema.events.status, 'published')));
+      .innerJoin(schema.venues, eq(schema.venues.id, schema.events.venueId)).where(and(eq(schema.events.id, id), inArray(schema.events.status, ['published', 'cancelled'])));
     if (!row || !row.v.features.includes('ticketing')) throw notFound('Event not found');
+    if (row.e.status === 'cancelled') throw eventOff(row.e.title, row.v.name);
     const { e, v } = row;
     const map = await eventMap(e.id);
     const rates = await feeRatesFor(e.id);
@@ -809,9 +820,10 @@ async function publicOrder(o: typeof schema.ticketOrders.$inferSelect) {
     .orderBy(asc(schema.eventZones.sort), asc(schema.eventSeats.label));
   /** `tickets` is how many people the line admits: a table admits one per seat. */
   const lines = rows.map(({ seats, ...l }) => ({ ...l, place: l.kind === 'table' ? placeOf('table', '', l.seat) : placeOf(l.kind, l.zone, l.seat), tickets: l.kind === 'table' && l.seat ? Math.max(1, seats ?? 1) : l.qty }));
+  const [ev] = await db.select({ status: schema.events.status, title: schema.events.title }).from(schema.events).where(eq(schema.events.id, o.eventId));
   let promo: string | null = null;
   if (o.promoCodeId) [{ code: promo }] = await db.select({ code: schema.promoCodes.code }).from(schema.promoCodes).where(eq(schema.promoCodes.id, o.promoCodeId));
-  const tickets = o.status === 'paid'
+  const tickets = o.status === 'paid' && ev.status !== 'cancelled'
     ? (await db.select({ firstName: schema.tickets.firstName, lastName: schema.tickets.lastName, link: schema.tickets.linkToken, phone: schema.tickets.phone, transfers: schema.tickets.transfers, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label })
       .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
       .where(eq(schema.tickets.orderId, o.id)).orderBy(asc(schema.eventZones.sort), asc(schema.eventSeats.label), asc(schema.tickets.lastName)))
@@ -824,7 +836,7 @@ async function publicOrder(o: typeof schema.ticketOrders.$inferSelect) {
       })
     : [];
   return {
-    code: o.code, status: o.status, eventId: o.eventId, holdExpiresAt: o.holdExpiresAt, paidAt: o.paidAt,
+    code: o.code, status: o.status, eventId: o.eventId, holdExpiresAt: o.holdExpiresAt, paidAt: o.paidAt, refunded: o.status === 'refunded' ? o.refundedAmount : 0, event: ev.title, eventCancelled: ev.status === 'cancelled',
     secondsLeft: o.status === 'held' ? Math.max(0, Math.floor((o.holdExpiresAt.getTime() - Date.now()) / 1000)) : 0,
     lines, promo, addons: (await orderAddons(db, o.id)).map((a) => ({ addonId: a.addonId, name: a.name, unitPrice: a.unitPrice, qty: a.qty })),
     totals: { tickets: o.subtotal - o.addonsTotal, addons: o.addonsTotal, discount: o.discount, fee: o.fee, feeVat: o.feeVat, total: o.total, feePercent: o.feeBps / 100, vatPercent: o.feeVatBps / 100 },

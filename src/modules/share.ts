@@ -46,10 +46,11 @@ export async function metaFor(kind: 'book' | 'event', id: string): Promise<Meta 
   const url = `${config.publicAppUrl}/e/${row.e.id}`;
   return {
     title: `${row.e.title} · ${row.v.name}`,
-    description: `${when} at ${row.v.name}. Get your tickets.`,
+    description: row.e.status === 'cancelled' ? `This event at ${row.v.name} was cancelled.` : `${when} at ${row.v.name}. Get your tickets.`,
     image: abs(row.e.posterUrl) ?? abs(row.v.photoUrl), url,
     jsonld: {
       '@context': 'https://schema.org', '@type': 'Event', name: row.e.title, startDate: row.e.startsAt.toISOString(), url,
+      ...(row.e.status === 'cancelled' ? { eventStatus: 'https://schema.org/EventCancelled' } : {}),
       location: { '@type': 'Place', name: row.v.name, ...(row.v.address ? { address: row.v.address } : {}) },
       ...(abs(row.e.posterUrl) ? { image: abs(row.e.posterUrl) } : {}),
     },

@@ -1,0 +1,7 @@
+/* Reminder before the event, and cancelling an event. */
+.remseg{margin:0 0 14px}
+.cxrows .conn>div{min-width:0}
+.cxrows .conn>b,.cxcol .conn>b,.cxcol .conn>.btn{white-space:nowrap;flex:none}
+.cxcol{max-width:760px}
+.cxcol>.bigbox{margin-bottom:16px}
+.rferr{color:var(--red)!important}

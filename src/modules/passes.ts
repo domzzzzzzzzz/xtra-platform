@@ -45,7 +45,7 @@ function ticketPlace(kind: string, zone: string, seat: string | null | undefined
     : [{ key: 'section', label: 'Section', value: zone }, { key: 'seat', label: 'Seat', value: seat }];
 }
 
-export type LoadedPass = { info: PassInfo; view: Record<string, unknown>; logoUrl: string | null; posterUrl: string | null };
+export type LoadedPass = { info: PassInfo; view: Record<string, unknown>; logoUrl: string | null; posterUrl: string | null; /** The event's name, when it was cancelled. */ off?: string };
 
 /** A pass by its QR token, cancelled ones too (flagged `voided`), or null. */
 export async function loadPass(token: string): Promise<LoadedPass | null> {
@@ -107,7 +107,7 @@ export async function loadPass(token: string): Promise<LoadedPass | null> {
         seats, zoneId: t.z.id, seatId: t.t.seatId,
       };
     }
-    return { info, logoUrl: t.v.logoUrl, posterUrl: t.e.posterUrl,
+    return { info, logoUrl: t.v.logoUrl, posterUrl: t.e.posterUrl, off: t.e.status === 'cancelled' ? t.e.title : undefined,
       view: { type: 'ticket', entry: t.e.entry, hasCard: Boolean(t.e.ticketDesign), name: holder, event: t.e.title, posterUrl: t.e.posterUrl, venue: t.v.name, startsAt: t.e.startsAt, ticketType: t.z.name, zoneKind: t.z.kind, seat: t.s?.label ?? null, place: placeOf(t.z.kind, '', t.s?.label), used: Boolean(t.t.checkedInAt), map } };
   }
   // The old QR of a ticket sent to someone else: a voided pass (wallets show it as no longer valid).

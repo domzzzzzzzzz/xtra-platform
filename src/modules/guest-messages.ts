@@ -364,6 +364,43 @@ export function eventChanged(v: VenueLike, g: Person, x: { event: string; when: 
   };
 }
 
+/**
+ * The event is off. `line` says why (the venue's words) and what happens to their money.
+ * WhatsApp goes with the approved xtra_booking_cancelled, so it works without a new template.
+ */
+export function eventCancelled(v: VenueLike & { slug: string; features: string[] }, g: Person, x: { event: string; when: string; eventId: string; reason?: string | null; line: string; code?: string }): GuestMessage {
+  const reason = x.reason?.trim(), text = [reason, x.line].filter(Boolean).join(' ');
+  return {
+    kind: 'event_cancelled', subject: `Cancelled: ${x.event} · ${x.when}`,
+    body: `Hi ${g.firstName}, ${x.event} at ${v.name} on ${x.when} has been cancelled. ${text}`,
+    wa: { name: 'xtra_booking_cancelled', header: v.name, params: [g.firstName, `${x.event}, ${x.when}`, text], button: v.features.includes('reservations') ? bookPath(v.slug) : `e/${x.eventId}` },
+    mail: { venue: v, doc: {
+      preheader: x.line, title: `${x.event} is cancelled.`,
+      intro: `Hi ${g.firstName}, we are sorry. ${v.name} cancelled ${x.event} on ${x.when}, and its tickets no longer work. ${x.line}`,
+      ...(reason ? { message: reason } : {}),
+      rows: [['Event', x.event], ['Was on', x.when], ...(x.code ? [['Order', x.code] as [string, string]] : [])],
+      note: 'Questions? Just reply to this email.',
+    } },
+  };
+}
+
+/** Before the event: when, where and their tickets. Email always; WhatsApp once xtra_event_reminder is approved. */
+export function eventReminder(v: VenueLike, g: Person, x: { event: string; when: string; where: string; path: string; tickets: { name: string; type: string; link: string }[] }): GuestMessage {
+  const n = x.tickets.length, url = `${app()}/${x.path}`;
+  return {
+    kind: 'event_reminder', subject: `See you at ${x.event} · ${x.when}`,
+    body: `Hi ${g.firstName}, this is a reminder of your ${n === 1 ? 'ticket' : `${n} tickets`} for ${x.event} on ${x.when}. The address is ${x.where}. Please have ${n === 1 ? 'it' : 'them'} ready at the door: ${url}`,
+    wa: { name: 'xtra_event_reminder', header: v.name, params: [g.firstName, x.event, x.when, x.where], button: x.path },
+    mail: { venue: v, doc: {
+      preheader: `${x.when}, ${x.where}. Your ${n === 1 ? 'ticket is' : 'tickets are'} inside.`, title: `See you soon, ${g.firstName}.`,
+      intro: `${x.event} is coming up. Open your ${n === 1 ? 'ticket' : 'tickets'} before you leave and have ${n === 1 ? 'it' : 'them'} ready at the door.`,
+      rows: [['Event', x.event], ['When', x.when], ['Where', x.where]],
+      passes: x.tickets.map((t) => ({ caption: `${t.name} · ${t.type}`, url: `${app()}/t/${t.link}` })),
+      ...(v.mapUrl ? { button: { label: 'Get directions', url: v.mapUrl } } : {}),
+    } },
+  };
+}
+
 /** Table waitlist, walk-in at the door: their table is ready now. */
 export function tableReady(v: VenueLike, g: Person, x: { partySize: number }): GuestMessage {
   return {

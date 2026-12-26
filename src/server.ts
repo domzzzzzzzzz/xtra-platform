@@ -5,6 +5,7 @@ import { startHoldSweeper } from './modules/ticketing-service.js';
 import { startDepositSweeper } from './modules/deposits.js';
 import { startRsvpSweeper } from './modules/rsvp.js';
 import { startFoodSweeper } from './modules/event-food.js';
+import { startCancelSweeper } from './modules/event-cancel.js';
 import { startCampaignScheduler } from './modules/crm.js';
 import { startAutomations } from './modules/automations.js';
 
@@ -14,6 +15,7 @@ startHoldSweeper();
 startDepositSweeper();
 startFoodSweeper();
 startRsvpSweeper();
+startCancelSweeper();
 startCampaignScheduler();
 startAutomations();
 await app.listen({ port: config.port, host: '0.0.0.0' });
