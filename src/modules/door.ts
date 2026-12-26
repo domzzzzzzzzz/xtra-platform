@@ -26,14 +26,15 @@ export async function doorCount(venueId: string, at = new Date()) {
   const night = nightOf(at, v.timezone);
 
   // Bookings: one per scanned pass. A booking with fewer passes than people (names not asked) counts the whole party once someone is in.
+  // Hosted bookings count scans only: people arrive one by one and some never answer.
   const res = await db.select({
-    party: schema.reservations.partySize, status: schema.reservations.status,
+    party: schema.reservations.partySize, hosting: schema.reservations.hosting, status: schema.reservations.status,
     passes: sql<number>`count(${schema.reservationGuests.id})::int`,
     inN: sql<number>`count(${schema.reservationGuests.checkedInAt})::int`,
-  }).from(schema.reservations).leftJoin(schema.reservationGuests, eq(schema.reservationGuests.reservationId, schema.reservations.id))
+  }).from(schema.reservations).leftJoin(schema.reservationGuests, and(eq(schema.reservationGuests.reservationId, schema.reservations.id), sql`coalesce(${schema.reservationGuests.rsvp}, 'yes') = 'yes'`))
     .where(and(eq(schema.reservations.venueId, venueId), eq(schema.reservations.date, night), inArray(schema.reservations.status, ['accepted', 'confirmed', 'arrived', 'completed'])))
     .groupBy(schema.reservations.id);
-  const bookingsIn = res.reduce((s, r) => s + (r.inN === 0 ? 0 : r.inN + (r.inN >= r.passes ? Math.max(0, r.party - r.passes) : 0)), 0);
+  const bookingsIn = res.reduce((s, r) => s + (r.inN === 0 ? 0 : r.inN + (!r.hosting && r.inN >= r.passes ? Math.max(0, r.party - r.passes) : 0)), 0);
   const bookingsExpected = res.reduce((s, r) => s + r.party, 0);
 
   const [gl] = await db.select({

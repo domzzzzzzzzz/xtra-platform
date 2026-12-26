@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import { and, asc, eq, gte, inArray } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { byNight, nightOf } from '../lib/dates.js';
 import { parse, venueAccess, MANAGERS } from '../lib/http.js';
@@ -317,6 +317,11 @@ async function assertFree(tx: Tx, venueId: string, ids: string[]) {
     .innerJoin(schema.floorItems, eq(schema.floorItems.id, schema.reservations.tableId))
     .where(and(eq(schema.reservations.venueId, venueId), inArray(schema.reservations.tableId, ids), gte(schema.reservations.date, nightOf(new Date(), v.tz)),
       inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed', 'arrived'])));
+  const spread = await tx.select({ extra: schema.reservations.extraTables }).from(schema.reservations)
+    .where(and(eq(schema.reservations.venueId, venueId), sql`jsonb_array_length(${schema.reservations.extraTables}) > 0`, gte(schema.reservations.date, nightOf(new Date(), v.tz)),
+      inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed', 'arrived'])));
+  const extra = ids.filter((id) => spread.some((r) => r.extra.includes(id)));
+  if (extra.length) booked.push(...await tx.select({ label: schema.floorItems.label }).from(schema.floorItems).where(inArray(schema.floorItems.id, extra)));
   const open = await tx.select({ label: schema.floorItems.label }).from(schema.tabs)
     .innerJoin(schema.floorItems, eq(schema.floorItems.id, schema.tabs.tableId))
     .where(and(eq(schema.tabs.venueId, venueId), inArray(schema.tabs.tableId, ids), eq(schema.tabs.status, 'open')));

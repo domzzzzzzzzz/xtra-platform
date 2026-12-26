@@ -13,6 +13,7 @@ import { parse, venueAccess } from '../lib/http.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { clientIp, limit } from '../lib/rate.js';
 import { imageRef } from './media.js';
+import { openTabAt } from './booking-tables.js';
 import { addItems, alreadyDone, available, billFor, markDone, orderLine, payOnline, seesAll, sendTab } from './tabs.js';
 
 type P = { venueId: string };
@@ -41,8 +42,8 @@ async function tableFromToken(token: string) {
   const [v] = await db.select().from(schema.venues).where(eq(schema.venues.id, t.venueId));
   if (!v?.active || !v.features.includes('ordering')) throw notFound('This venue does not take orders here');
   const opts = v.settings.tableOrdering ?? { on: false, pay: false };
-  const [tab] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.tableId, t.id), eq(schema.tabs.status, 'open')));
-  return { table: t, venue: v, on: !!opts.on, pay: !!opts.on && !!opts.pay, confirm: !!opts.on && !!opts.confirm, tab: tab ?? null };
+  const tab = await openTabAt(db, t.id);
+  return { table: t, venue: v, on: !!opts.on, pay: !!opts.on && !!opts.pay, confirm: !!opts.on && !!opts.confirm, tab };
 }
 
 /* ---------------------------------------------------------------- what the guest sees of their table */
@@ -162,7 +163,7 @@ export default async function tableMenu(app: FastifyInstance) {
     if (b.items.reduce((s, i) => s + i.qty, 0) > 60) throw badRequest('That is a big order. Ask your waiter.');
     if (await alreadyDone(req, tab.venueId)) return { ticketNo: null, confirm, bill: await guestBill(tab) };
     limit(`table-order:${tab.id}`, 20, 10 * 60_000, 'Too many orders in a few minutes. Ask your waiter.');
-    await addItems(tab, b.items, { userId: null, byGuest: true });
+    await addItems(tab, b.items, { userId: null, byGuest: true, tableId: table.id });
     // Saved from here on: a retry after a lost connection must not order twice.
     await markDone(req, tab.venueId);
     if (confirm) {

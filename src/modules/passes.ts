@@ -13,6 +13,7 @@ import {
   appleAuthToken, appleCreds, applePkpass, applePush, appleWalletReady, googleUpdate, googleWalletReady, googleWalletUrl,
   type AppleImages, type PassField, type PassInfo,
 } from '../integrations/wallet.js';
+import { seatOf } from './booking-tables.js';
 import { placeOf } from './ticketing-service.js';
 import { findPass, walletKeyOk } from './pass-access.js';
 
@@ -54,20 +55,22 @@ export async function loadPass(token: string): Promise<LoadedPass | null> {
     .innerJoin(schema.venues, eq(schema.venues.id, schema.reservations.venueId)).where(eq(schema.reservationGuests.qrToken, token));
   if (rg && [...LIVE_BOOKING, ...VOID_BOOKING].includes(rg.r.status)) {
     const items = rg.r.tableId || rg.r.zoneId ? await db.select().from(schema.floorItems).where(eq(schema.floorItems.venueId, rg.v.id)) : [];
-    const table = items.find((i) => i.id === rg.r.tableId);
+    // Someone the host invited sits at their own table; the booker's party sits at the main one.
+    const invited = Boolean(rg.p.rsvp), title = invited ? rg.r.hosting?.title || rg.v.name : null;
+    const table = items.find((i) => i.id === seatOf(rg.p, rg.r));
     const area = items.find((i) => i.id === (table?.zoneId ?? rg.r.zoneId));
     const { start, end } = bookingTimes(rg.r.date, rg.r.slotLabel);
     const place: PassField[] = [
       ...(area ? [{ key: 'area' as const, label: 'Area', value: area.label }] : []),
       ...(table ? [{ key: 'table' as const, label: 'Table', value: table.label }] : []),
-      { key: 'guests', label: 'Party', value: String(rg.r.partySize) },
+      ...(invited ? [] : [{ key: 'guests' as const, label: 'Party', value: String(rg.r.partySize) }]),
     ];
     const info: PassInfo = {
       id: rg.p.id, qrToken: token, kind: 'booking', groupId: `${rg.v.id}_${rg.r.date.replace(/-/g, '')}`, venueId: rg.v.id,
-      title: rg.v.name, subtitle: [rg.r.sitting || null, area?.label, table ? `Table ${table.label}` : null, `${rg.r.partySize} ${rg.r.partySize === 1 ? 'guest' : 'guests'}`].filter(Boolean).join(' · '),
+      title: rg.v.name, subtitle: [invited ? title : rg.r.sitting || null, area?.label, table ? `Table ${table.label}` : null, invited ? null : `${rg.r.partySize} ${rg.r.partySize === 1 ? 'guest' : 'guests'}`].filter(Boolean).join(' · '),
       holder: rg.p.name, startsAt: start, endsAt: end, venueName: rg.v.name, address: rg.v.address, lat: rg.v.mapLat, lng: rg.v.mapLng,
-      color: rg.v.settings.color, code: rg.r.code, place, ticketType: 'Booking', hasLogo: Boolean(rg.v.logoUrl), hasHero: Boolean(rg.v.photoUrl),
-      voided: VOID_BOOKING.includes(rg.r.status), passUrl: `${config.publicAppUrl}/p/${rg.p.linkToken}`,
+      color: rg.v.settings.color, code: rg.r.code, place, ticketType: invited ? 'Invitation' : 'Booking', hasLogo: Boolean(rg.v.logoUrl), hasHero: Boolean(rg.v.photoUrl),
+      voided: VOID_BOOKING.includes(rg.r.status) || (invited && rg.p.rsvp !== 'yes'), passUrl: `${config.publicAppUrl}/p/${rg.p.linkToken}`,
     };
     // The floor map with the booked table, so the guest can see the way from the door.
     const map = table ? {
@@ -75,7 +78,7 @@ export async function loadPass(token: string): Promise<LoadedPass | null> {
       tableId: table.id, table: table.label, area: area?.label ?? null,
     } : null;
     return { info, logoUrl: rg.v.logoUrl, posterUrl: null,
-      view: { type: 'booking', name: rg.p.name, venue: rg.v.name, date: rg.r.date, time: rg.r.slotLabel, sitting: rg.r.sitting, used: Boolean(rg.p.checkedInAt), map } };
+      view: { type: 'booking', name: rg.p.name, title, venue: rg.v.name, date: rg.r.date, time: rg.r.slotLabel, sitting: rg.r.sitting, used: Boolean(rg.p.checkedInAt), map } };
   }
   const [t] = await db.select({ t: schema.tickets, o: schema.ticketOrders, e: schema.events, z: schema.eventZones, s: schema.eventSeats, v: schema.venues }).from(schema.tickets)
     .innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))

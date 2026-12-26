@@ -7,6 +7,7 @@ import { nightOf } from '../lib/dates.js';
 import { notifyGuest } from '../integrations/notify.js';
 import * as M from './guest-messages.js';
 import { passTokens, walletChanged } from './passes.js';
+import { tellInvitedOff } from './table-guests.js';
 
 /**
  * Fewer no-shows. All of it is off until a venue switches it on in Settings:
@@ -114,6 +115,7 @@ export default async function reminders(app: FastifyInstance) {
     walletChanged(passTokens.reservation(r.id));
     const [g] = await db.select().from(schema.guests).where(eq(schema.guests.id, r.guestId));
     if (g) await notifyGuest({ channel: 'both', phone: g.phone, email: g.email, venueId: v.id, guestId: g.id, ...M.bookingCancelled(v, g, u) });
+    await tellInvitedOff(v, u);
     return { code: u.code, status: u.status };
   });
 }

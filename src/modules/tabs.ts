@@ -11,6 +11,7 @@ import { recordSpend, upsertGuest, ensureVenueGuest } from './guests-service.js'
 import { startPayment } from './payments.js';
 import { notifyGuest } from '../integrations/notify.js';
 import { billReceipt } from './guest-messages.js';
+import { openTabAt } from './booking-tables.js';
 import { buildReceipt } from './receipts.js';
 import { sittingAt, withMenus } from './sittings.js';
 import { imageRef } from './media.js';
@@ -139,7 +140,7 @@ export const orderLine = z.object({
  * Put items on a bill. Counted items come off their stock in the same step,
  * so two tables can never order the last bottle; at 0 the item leaves the menu.
  */
-export async function addItems(tab: Tab, items: z.infer<typeof orderLine>[], by: { userId: string | null; byGuest?: boolean }) {
+export async function addItems(tab: Tab, items: z.infer<typeof orderLine>[], by: { userId: string | null; byGuest?: boolean; tableId?: string }) {
   const menu = await db.select().from(schema.menuItems)
     .where(and(eq(schema.menuItems.venueId, tab.venueId), inArray(schema.menuItems.id, items.map((i) => i.menuItemId))));
   const closed = by.byGuest ? await db.select({ id: schema.vendors.id, name: schema.vendors.name }).from(schema.vendors)
@@ -154,7 +155,7 @@ export async function addItems(tab: Tab, items: z.infer<typeof orderLine>[], by:
     const unitPrice = m.price + options.reduce((s, o) => s + o.price, 0);
     return {
       tabId: tab.id, menuItemId: m.id, name: m.name, unitPrice, qty: i.qty, note: i.note, options, station: m.station, vendorId: m.vendorId,
-      addedBy: by.userId, byGuest: !!by.byGuest, stockTaken: m.stock != null,
+      addedBy: by.userId, byGuest: !!by.byGuest, tableId: by.tableId ?? null, stockTaken: m.stock != null,
     };
   });
   await db.transaction(async (tx) => {
@@ -382,8 +383,7 @@ export default async function tabs(app: FastifyInstance) {
     if (tableId) {
       const [t] = await db.select().from(schema.floorItems).where(and(eq(schema.floorItems.id, tableId), eq(schema.floorItems.venueId, req.params.venueId)));
       if (!t) throw badRequest('Unknown table');
-      const [busy] = await db.select({ id: schema.tabs.id }).from(schema.tabs).where(and(eq(schema.tabs.tableId, tableId), eq(schema.tabs.status, 'open')));
-      if (busy) throw conflict('This table already has an open bill', 'tab_exists');
+      if (await openTabAt(db, tableId)) throw conflict('This table already has an open bill', 'tab_exists');
     }
     if (!guestId && b.phone) {
       const [first, ...rest] = (b.guestName ?? 'Walk-in').trim().split(/\s+/);

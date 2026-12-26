@@ -14,7 +14,7 @@ function curSit(){const L=sitsOn(DAYS[0][3]);if(!L.length)return null;
 const inSit=b=>{const c=curSit();return !c||!b.sit||b.sitId===c.id||b.status==='seated'};
 /** Two bookings want the same table at the same time. */
 const sameTime=(a,b)=>a.day===b.day&&(!a.sit||!b.sit||a.sitId===b.sitId);
-const tableFreeFor=(tid,b)=>!S.bookings.some(x=>x.id!==b.id&&x.table===tid&&LIVE.includes(x.status)&&sameTime(x,b));
+const tableFreeFor=(tid,b)=>!S.bookings.some(x=>x.id!==b.id&&holds(x,tid)&&LIVE.includes(x.status)&&sameTime(x,b));
 const sitTag=b=>b.sit?`<span class="tag sit">${esc(b.sit)}</span>`:'';
 const menuTxt=L=>(L||[]).map(m=>`${m.qty} × ${esc(m.name)}`).join(', ');
 function sitSwitch(){const L=sitsOn(DAYS[0][3]);if(L.length<2)return '';const c=curSit();
@@ -41,7 +41,7 @@ function nbTimes(){const L=sitsOn(NB2.date);if(L.length)return L.map(s=>[s.id,`$
 function nbFields(){if(!NB2.date||NB2.date<DAYS[0][3])NB2.date=S.bnight||DAYS[0][3];const T=nbTimes();if(!T.some(t=>t[0]===NB2.slot))NB2.slot=T[0]?.[0]||null;
   const M=sitsOn(NB2.date).some(s=>s.id===NB2.slot)?sitMenus(NB2.slot):[];
   return `<label class="f">Night<input type="date" id="nnight" min="${DAYS[0][3]}" value="${NB2.date}" required></label><label class="f">Time<select id="nslot">${T.map(([id,l])=>`<option value="${id}" ${id===NB2.slot?'selected':''}>${esc(l)}</option>`).join('')||'<option value="">No times set up</option>'}</select></label>
-  ${M.length?`<div class="nbm"><b>Set menus</b>${M.map(m=>`<label class="mrow"><span>${esc(m.name)}<small class="num">${egp(P2E(m.price))} per guest</small></span><input type="number" min="0" max="50" inputmode="numeric" data-nbm="${m.id}" value="${NB2.menus[m.id]||''}" placeholder="0" aria-label="${esc(m.name)}, how many"></label>`).join('')}</div>`:''}`}
+  ${M.length?`<div class="nbm"><b>Set menus</b>${M.map(m=>`<label class="mrow"><span>${esc(m.name)}<small class="num">${egp(P2E(m.price))} per guest</small></span><input type="number" min="0" max="1000" inputmode="numeric" data-nbm="${m.id}" value="${NB2.menus[m.id]||''}" placeholder="0" aria-label="${esc(m.name)}, how many"></label>`).join('')}</div>`:''}`}
 const nbPaint=()=>{const el=$('#nbf');if(el)el.innerHTML=nbFields()};
 const nbMenus=()=>{const ok=new Set((sitsOn(NB2.date).some(s=>s.id===NB2.slot)?sitMenus(NB2.slot):[]).map(m=>m.id));return Object.entries(NB2.menus).filter(([id,q])=>q>0&&ok.has(id)).map(([id,qty])=>({id,qty}))};
 

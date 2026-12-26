@@ -25,15 +25,15 @@ export type ChatIn = {
   text?: { body: string }; button?: { text: string; payload?: string }; interactive?: { button_reply?: { id?: string; title: string } };
   contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string; wa_id?: string }[] }[];
 };
-type Do = 'yes' | 'no' | 'p1' | 'p0';
+export type Do = 'yes' | 'no' | 'p1' | 'p0';
 type Order = typeof schema.ticketOrders.$inferSelect;
-type Buttons = NonNullable<MessagePayload['chat']>['buttons'];
+export type Buttons = NonNullable<MessagePayload['chat']>['buttons'];
 
 export const chatId = (token: string, a: Do) => `rsvp:${token}:${a}`;
 const HOURS = 3600_000;
-const YES = /^(yes|yeah|yep|sure|ok|okay|attending|i(?:'| a)?m (?:coming|attending)|aywa|ah|اه|أه|آه|ايوه|أيوه|ايوة|أيوة|نعم)[\s.!]*$/i;
-const NO = /^(no|nope|no thanks|not attending|not coming|can(?:'|no)?t (?:come|make it)|just me|alone|la|la2|لا|لأ)[\s.!]*$/i;
-const latin = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+export const YES = /^(yes|yeah|yep|sure|ok|okay|attending|i(?:'| a)?m (?:coming|attending)|aywa|ah|اه|أه|آه|ايوه|أيوه|ايوة|أيوة|نعم)[\s.!]*$/i;
+export const NO = /^(no|nope|no thanks|not attending|not coming|can(?:'|no)?t (?:come|make it)|just me|alone|la|la2|لا|لأ)[\s.!]*$/i;
+export const latin = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
 
 const orderBy = async (where: ReturnType<typeof eq>) => (await db.select().from(schema.ticketOrders).where(where).limit(1))[0] as Order | undefined;
 const chatSet = async (o: Order, c: RsvpChat) => { o.rsvpChat = { ...o.rsvpChat, ...c }; await db.update(schema.ticketOrders).set({ rsvpChat: o.rsvpChat }).where(eq(schema.ticketOrders.id, o.id)); };
@@ -53,7 +53,7 @@ async function tapped(m: ChatIn): Promise<{ o: Order; act: Do } | null> {
 }
 
 /** The last thing we wrote to this number, so a loose "yes" is only taken as an answer to us when it is one. */
-async function lastRef(phone: string) {
+export async function lastRef(phone: string) {
   const [r] = await db.select({ ref: schema.messages.ref }).from(schema.messages)
     .where(and(eq(schema.messages.to, phone), eq(schema.messages.channel, 'whatsapp'), eq(schema.messages.direction, 'out'))).orderBy(desc(schema.messages.createdAt)).limit(1);
   return r?.ref ?? null;

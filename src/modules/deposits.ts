@@ -9,6 +9,7 @@ import { nightOf } from '../lib/dates.js';
 import { notifyGuest } from '../integrations/notify.js';
 import * as M from './guest-messages.js';
 import { passTokens, walletChanged } from './passes.js';
+import { tablesOf } from './booking-tables.js';
 import { bookingStart } from './reminders.js';
 import { checkTable, LIVE, sendConfirmed, venueOf } from './reservations.js';
 import { freedLater } from './table-waitlist.js';
@@ -64,7 +65,7 @@ export async function expireDeposits(now = new Date()) {
 /** Is the place this booking had still free? */
 async function stillFree(venue: Venue, r: Reservation) {
   if (r.date < nightOf(new Date(), venue.timezone)) return false;
-  if (r.tableId && !(await checkTable(venue.id, r.tableId, r).then(() => true, () => false))) return false;
+  for (const t of tablesOf(r)) if (!(await checkTable(venue.id, t, r).then(() => true, () => false))) return false;
   if (!r.slotId) return true;
   const [slot] = await db.select().from(schema.timeSlots).where(eq(schema.timeSlots.id, r.slotId));
   if (!slot) return true;

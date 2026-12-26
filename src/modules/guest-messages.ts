@@ -144,8 +144,9 @@ export function bookingReminder(v: VenueLike, g: Person, r: Res, passLink: strin
   };
 }
 
-export function bookingPass(v: VenueLike, p: { name: string; link: string }, r: Res): GuestMessage {
-  const date = prettyDate(r.date), time = timeOf(r), url = `${app()}/p/${p.link}`;
+export function bookingPass(v: VenueLike, p: { name: string; link: string }, r: Res, seat: { table?: string | null; title?: string } = {}): GuestMessage {
+  // The approved template has no line for the table, so it goes next to the time.
+  const date = prettyDate(r.date), clock = timeOf(r), time = seat.table ? `${clock}, table ${seat.table}` : clock, url = `${app()}/p/${p.link}`;
   const first = p.name.split(' ')[0] || p.name;
   return {
     kind: 'booking_pass', subject: `Your pass · ${v.name} · ${date}`,
@@ -154,7 +155,7 @@ export function bookingPass(v: VenueLike, p: { name: string; link: string }, r: 
     mail: { venue: v, doc: {
       preheader: `${date} at ${time}. Your pass is ready.`, title: `You're on the list, ${first}.`,
       intro: 'Your pass is yours only and works once at the door.',
-      rows: [['Date', date], ['Time', time]],
+      rows: [...(seat.title ? [['Invitation', seat.title] as [string, string]] : []), ['Date', date], ['Time', clock], ...(seat.table ? [['Table', seat.table] as [string, string]] : [])],
       passes: [{ caption: p.name, url }],
     } },
   };
