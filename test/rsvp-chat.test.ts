@@ -145,6 +145,18 @@ describe('answering an invitation in WhatsApp', () => {
     await set({});
   });
 
+  it('refuses a number that already has a place before asking for a name', async () => {
+    await set({ askName: true });
+    const taken = await invite(), i = await invite(), f = num(); await i.yes(); await i.p1();
+    await type(i.phone, taken.phone);
+    expect((await last(i.phone)).body).toBe('This number already has a place at this event, so they get their own pass. Please send another number, or continue without a plus one.');
+    await type(i.phone, f);
+    expect((await last(i.phone)).body).toBe('What is their name?');
+    await type(i.phone, 'Omar');
+    expect(await sent(f)).toHaveLength(1);
+    await set({});
+  });
+
   it('uses the venue\'s own words', async () => {
     await set({ chat: { plus: 'Bringing someone, {first}?', pass: 'See you at {event}\n{link}' } });
     const i = await invite(); await i.yes();
