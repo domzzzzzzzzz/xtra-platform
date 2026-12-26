@@ -16,9 +16,10 @@ function wsteps(){const a=[{k:'main',t:'Your booking'}];if(S.gp.party>1&&PUB.inf
 function personErrs(o,plus){const e={},ask=v=>!plus||!!v;
   if(o.name.trim().length<2)e.name='Add the full name.';
   if(ask(o.phone)&&!telOk(o.phone))e.phone='Add a valid WhatsApp number. For Egypt: 10 1234 5678.';
-  if(ask(o.email.trim())&&!/^\S+@\S+\.\S+$/.test(o.email.trim()))e.email='Add a valid email.';
-  if(!plus&&!o.ig.trim())e.ig='Add the Instagram handle.';
-  if(!plus&&!o.gender)e.gender='Choose one.';return e}
+  const F=PUB.info.fields,must=k=>!plus&&F[k]==='must';
+  if((must('email')||o.email.trim())&&!/^\S+@\S+\.\S+$/.test(o.email.trim()))e.email='Add a valid email.';
+  if(must('instagram')&&!o.ig.trim())e.ig='Add the Instagram handle.';
+  if(must('gender')&&!o.gender)e.gender='Choose one.';return e}
 function stepErrs(k){const gp=S.gp,e={};
   if(k==='main'){const sl=PUB.days[PDAYS[gp.day][3]]?.slots;if(gp.slot==null)e.slot=isSit(sl)?'Pick one of these.':'Pick an arrival time.';
     const me=gMenuErr(pubSlot(gp.slot),gp);if(me)e.menus=me;
@@ -50,12 +51,13 @@ const bkSec=(title,body,{hint='',err='',id=''}={})=>`<section class="bk-sec" ${e
 function bkPerson(attr,pre,o,me){const E=S.gp.errs,bad=k=>E[pre+k]?'data-bad':'';
   const inp=(k,l,ph,type,extra)=>`<label class="f" ${bad(k)}><span>${l}</span><input ${attr}="${pre}${k}" type="${type}" value="${esc(o[k])}" placeholder="${ph}" ${extra} ${E[pre+k]?'aria-invalid="true"':''}>${errLine(pre+k)}</label>`;
   // Guests who come along: a name is enough, the rest opens when someone wants to add it.
-  const more=me||o.more||[o.email,o.ig,o.gender].some(Boolean),opt=me?'':' <i>(optional)</i>';
+  const more=me||o.more||[o.email,o.ig,o.gender].some(Boolean),opt=me?'':' <i>(optional)</i>',F=PUB.info.fields,has=k=>F[k]!=='off',tag=k=>me&&F[k]==='must'?'':' <i>(optional)</i>';
+  const extra=[['email','email'],['instagram','Instagram'],['gender','gender']].filter(([k])=>has(k)).map(x=>x[1]),addTxt='Add '+(extra.length>1?extra.slice(0,-1).join(', ')+' and '+extra.at(-1):extra[0]);
   return `<div class="bk-fields">${inp('name','Full name','As on ID','text',`autocomplete="${me?'name':'off'}"`)}
     <div class="f telf" ${bad('phone')}><span>WhatsApp number${opt}</span>${telField({bind:`${attr}="${pre}phone"`,value:o.phone,label:'WhatsApp number'})}${errLine(pre+'phone')}</div>
-    ${more?`${inp('email','Email'+opt,'name@example.com','email',`autocomplete="${me?'email':'off'}"`)}
-    ${inp('ig','Instagram'+opt,'@handle','text','autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"')}
-    <fieldset class="bk-gender" ${bad('gender')}><legend>Gender${opt}</legend><div>${['Female','Male'].map(x=>`<label><input type="radio" name="g${esc(pre)||'me'}" ${attr}="${pre}gender" value="${x}" ${o.gender===x?'checked':''}><span>${x}</span></label>`).join('')}</div>${errLine(pre+'gender')}</fieldset>`:`<button class="linkbtn" data-a="gpmore" data-v="${parseInt(pre)}">Add email, Instagram and gender</button>`}</div>`}
+    ${more?`${has('email')?inp('email','Email'+tag('email'),'name@example.com','email',`autocomplete="${me?'email':'off'}"`):''}
+    ${has('instagram')?inp('ig','Instagram'+tag('instagram'),'@handle','text','autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"'):''}
+    ${has('gender')?`<fieldset class="bk-gender" ${bad('gender')}><legend>Gender${tag('gender')}</legend><div>${['Female','Male'].map(x=>`<label><input type="radio" name="g${esc(pre)||'me'}" ${attr}="${pre}gender" value="${x}" ${o.gender===x?'checked':''}><span>${x}</span></label>`).join('')}</div>${errLine(pre+'gender')}</fieldset>`:''}`:extra.length?`<button class="linkbtn" data-a="gpmore" data-v="${parseInt(pre)}">${addTxt}</button>`:''}</div>`}
 function bkNights(){const gp=S.gp,L=PUB.info.nights?PDAYS:PDAYS.slice(0,Math.max(PUB.info.bookAhead||4,gp.day+1)),n=L.length,today=nightYmd();
   // Far ahead, month buttons jump along the strip.
   const months=n>14?L.map((d,i)=>[d[2],i]).filter(([m],i)=>!i||L[i-1][2]!==m):[];
@@ -162,7 +164,7 @@ gpparty:v=>ACT.gpset(S.gp.party+ +v),
 gparea:v=>{const gp=S.gp;gp.area=v;if(gp.table&&pubEL(gp.table)?.zone!==v)gp.table=null;render()},
 gptable:v=>{const gp=S.gp,t=pubEL(v);if(t.seats<gp.party){toast(`Table ${t.name} has ${t.seats} seats. Pick a bigger one or fewer guests.`);return}gp.table=gp.table===v?null:v;if(gp.table&&t.zone)gp.area=t.zone;gpFix('table');render()},
 gpsubmit:async()=>{const gp=S.gp,f=gp.f;if(gp.busy)return;gp.busy=true;gp.err='';render();
-  const P=o=>({name:o.name.trim(),...(o.phone.trim()?{phone:o.phone.trim()}:{}),...(/^\S+@\S+\.\S+$/.test(o.email.trim())?{email:o.email.trim()}:{}),...(o.ig.trim()?{instagram:o.ig.trim().replace(/^@/,'')}:{}),...(o.gender?{gender:o.gender.toLowerCase()}:{})});
+  const has=k=>PUB.info.fields[k]!=='off',P=o=>({name:o.name.trim(),...(o.phone.trim()?{phone:o.phone.trim()}:{}),...(has('email')&&/^\S+@\S+\.\S+$/.test(o.email.trim())?{email:o.email.trim()}:{}),...(has('instagram')&&o.ig.trim()?{instagram:o.ig.trim().replace(/^@/,'')}:{}),...(has('gender')&&o.gender?{gender:o.gender.toLowerCase()}:{})});
   try{const r=await pubPost(`/venues/${PUB.slug}/bookings`,{...(REF()?{ref:REF()}:{}),...(SRCQ()?{src:SRCQ()}:{}),date:PDAYS[gp.day][3],slotId:gp.slot,...(gp.area?{zoneId:gp.area}:{}),...(gp.table?{tableId:gp.table}:{}),partySize:gp.party,...gMenuBody(pubSlot(gp.slot),gp),...(f.note.trim()?{note:f.note.trim()}:{}),
       booker:{...P(f),whatsappOptIn:!!f.consent,emailOptIn:!!f.consent},guests:PUB.info.askNames?gp.others.map(P):[]});
     gp.code=r.code;gp.step='status';gp.busy=false;PUB.days={};

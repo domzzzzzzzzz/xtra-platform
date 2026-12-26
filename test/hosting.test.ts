@@ -18,7 +18,8 @@ beforeAll(async () => {
   await api.login('admin@xtra.eg', 'admin1234');
   venueId = (await api.post('/api/admin/venues', { name: 'Host Bar', owner: { name: 'Owner', email: 'o@h.eg', password: 'password1' } })).body.venue.id;
   await api.login('o@h.eg', 'password1');
-  const slots = (await api.put(`${v()}/slots`, { slots: [{ startsAt: '22:00', endsAt: '01:00' }, { startsAt: '23:00', endsAt: '02:00', maxBookings: 1 }] })).body;
+  // The first one lasts to the end of the night, so booking "tonight" works at any hour the tests run.
+  const slots = (await api.put(`${v()}/slots`, { slots: [{ startsAt: '22:00', endsAt: '06:00' }, { startsAt: '23:00', endsAt: '02:00', maxBookings: 1 }] })).body;
   slotId = slots.find((s: any) => s.startsAt === '22:00').id;
   fullSlot = slots.find((s: any) => s.startsAt === '23:00').id;
   const floor = await api.put(`${v()}/floor`, { items: [

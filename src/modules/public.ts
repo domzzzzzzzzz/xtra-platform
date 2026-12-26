@@ -67,6 +67,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       depositPerPerson: v.depositPerPerson,
       notifyChannel: 'both',
       askNames: s.askNames ?? true,
+      fields: { email: 'must', instagram: 'must', gender: 'must', ...s.bookingFields },
       mapPick: s.mapPick ?? false,
       ...(await bookableNights(v)),
       /** Requests are accepted on their own, with no review by the venue. */

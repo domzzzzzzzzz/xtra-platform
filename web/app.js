@@ -83,7 +83,7 @@ const TABLES=()=>V().layout.filter(isT);
 function slots(){const c=CFG(),o=[];for(let m=c.first;m<=c.last;m+=c.step)o.push(m);return o}
 /* A waitlist message links to /book/venue?date=YYYY-MM-DD: open that night. */
 const urlDay=()=>{try{const d=new URLSearchParams(location.search).get('date');const i=d?pubDays().findIndex(x=>x[3]===d):-1;return i>0?i:0}catch(_){return 0}};
-const newGP=()=>({day:urlDay(),slot:null,party:4,area:null,step:'form',w:0,code:null,st:null,f:{name:'',phone:'',email:'',ig:'',gender:'',note:'',consent:true},others:[],err:'',errs:{},busy:false});
+const newGP=()=>({day:urlDay(),slot:null,party:4,area:null,step:'form',w:0,code:null,st:null,f:{name:'',phone:'',email:'',ig:'',gender:'',note:'',consent:false},others:[],err:'',errs:{},busy:false});
 
 /* ---------- API ---------- */
 const store={get:k=>{try{return localStorage.getItem(k)}catch(_){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}}};
@@ -152,7 +152,7 @@ const STARTER=()=>[zn('main',30,120,740,480),fx('bar','Bar',30,20,500,72),fx('dj
 
 function cfgFrom(v){const s=v.settings||{};return {
   first:s.firstSlot??21*60,last:s.lastSlot??24*60+30,step:s.slotStep??30,max:s.maxPerSlot??4,notify:'both',
-  askNames:s.askNames??true,approval:s.approval||'manual',mapPick:s.mapPick??false,
+  askNames:s.askNames??true,bookingFields:{email:'must',instagram:'must',gender:'must',...s.bookingFields},approval:s.approval||'manual',mapPick:s.mapPick??false,
   socials:{Instagram:'',TikTok:'',Facebook:'',...(v.instagram?{Instagram:v.instagram}:{}),...(s.socials||{})},
   logo:v.logoUrl||null,feePct:PLATFORM.bookingFeeBps/100,vatPct:PLATFORM.feeVatBps/100,serviceBps:v.serviceBps,vatBps:v.vatBps,
   autos:{thanks:false,bday:false,winback:false,...(s.automations||{})},tiers:null}}
@@ -310,7 +310,7 @@ function bill(b){const o=S.orders[b.id];if(o&&o.srv){const x=o.srv;return {sub:P
   const sub=subtotal(b),min=b.walkin?AR(b.area).min:(b.raw?P2E(b.raw.minSpend):AR(b.area).min),top=Math.max(0,min-sub),base=sub+top,svc=base*(CFG().serviceBps??1200)/1e4,vat=(base+svc)*(CFG().vatBps??1400)/1e4,dep=b.depPaid?b.dep:0;return {sub,min,top,svc,vat,dep,total:Math.max(0,base+svc+vat-dep)}}
 const reqCount=()=>S.bookings.filter(b=>b.status==='request').length;
 const gN=n=>n+' guest'+(n===1?'':'s');
-const egp2=n=>'EGP'+NB+(Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
+const egp2=n=>'EGP'+NB+(Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:Math.round(n*100)%100?2:0,maximumFractionDigits:2});
 const first=b=>G(b.gid).name.split(' ')[0];
 
 /* ---------- shell ---------- */
@@ -446,7 +446,7 @@ function saveFloor(){const st=$('#savest');if(st)st.textContent='saving…';
 function bRow(b){const g=G(b.gid);
   const acts=b.status==='request'?`<button class="btn sm" data-a="approve" data-v="${b.id}">Accept</button><button class="btn sm ghost" data-a="decline" data-v="${b.id}">Decline</button>`:pillFor(b.status);
   const [hm,ap]=t12(b.time).split(NB);
-  return `<div class="row"><button style="all:unset;cursor:pointer" data-a="booking" data-v="${b.id}"><span class="t">${hm}<small>${ap}${b.day?' · '+(b.day>3?DAYS[b.day].slice(1,3).join(' '):DAYS[b.day][0]):''}</small></span></button><button style="all:unset;cursor:pointer;min-width:0" data-a="booking" data-v="${b.id}"><span class="n">${esc(g.name)} ${g.tags.includes('VIP')?'<span class="tag vip">VIP</span>':''}${sitTag(b)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}${b.table?' · '+esc(TN(b.table)):''} · ${esc(b.src)}</span><span class="s">${esc(g.ig)} · ${b.dep?(refundDue(b)?`Refund ${egp(b.dep)} to the guest`:b.depPaid?`Deposit ${egp(b.dep)} paid`:b.depRefunded?`Deposit ${egp(b.dep)} refunded`:b.depLate?'Deposit not paid in time':b.status==='accepted'?`Deposit ${egp(b.dep)} due${b.depBy?` by ${b.depBy}`:''}`:`Deposit ${egp(b.dep)} not paid`):b.status==='request'?'Not accepted yet':'No deposit'}</span></button><div class="acts">${acts}</div></div>`}
+  return `<div class="row"><button style="all:unset;cursor:pointer" data-a="booking" data-v="${b.id}"><span class="t">${hm}<small>${ap}${b.day?' · '+(b.day>3?DAYS[b.day].slice(1,3).join(' '):DAYS[b.day][0]):''}</small></span></button><button style="all:unset;cursor:pointer;min-width:0" data-a="booking" data-v="${b.id}"><span class="n">${esc(g.name)} ${g.tags.includes('VIP')?'<span class="tag vip">VIP</span>':''}${sitTag(b)}</span><span class="s">${gN(b.party)} · ${esc(AR(b.area).name)}${b.table?' · '+esc(TN(b.table)):''} · ${esc(b.src)}</span><span class="s">${[esc(g.ig),b.dep?(refundDue(b)?`Refund ${egp(b.dep)} to the guest`:b.depPaid?`Deposit ${egp(b.dep)} paid`:b.depRefunded?`Deposit ${egp(b.dep)} refunded`:b.depLate?'Deposit not paid in time':b.status==='accepted'?`Deposit ${egp(b.dep)} due${b.depBy?` by ${b.depBy}`:''}`:`Deposit ${egp(b.dep)} not paid`):b.status==='request'?'':'No deposit'].filter(Boolean).join(' · ')}</span></button><div class="acts">${acts}</div></div>`}
 function vBookings(){
   const F={request:['In review',b=>b.status==='request'],accepted:['Awaiting payment',b=>b.status==='accepted'],confirmed:['Confirmed',b=>b.status==='confirmed'],in:['Arrived',b=>['arrived','seated'].includes(b.status)],...(S.bookings.some(refundDue)?{refund:['Refund due',refundDue]}:{}),all:['All',()=>true]};if(!F[S.bfilter])S.bfilter='all';
   const mine=S.bookings.filter(b=>!S.bnight||b.date===S.bnight),list=mine.filter(F[S.bfilter][1]);
@@ -579,7 +579,7 @@ function vSetup(){
   <div class="slotprev">${slots().map(m=>`<span>${t12(m)}</span>`).join('')||'<span>Last slot is before the first one</span>'}</div>${aheadSel()}</div>
   ${sitCard()}
   <div class="bigbox"><h3>Who reviews requests</h3><div class="seg" style="margin:12px 0">${[['manual','I accept each one'],['auto','Accept when a slot is free']].map(([k,l])=>`<button class="${c.approval===k?'on':''}" data-a="appr" data-v="${k}">${l}</button>`).join('')}</div></div>
-  <div class="bigbox"><h3>What guests fill in</h3>${tg('askNames',c.askNames,"Ask for every guest's name",'Guests list who is coming with them')+tg('mapPick',c.mapPick,'Seat map on the booking page','Guests see your floor map and pick a free table. Off: they pick an area and you choose the table.')+`<div class="conn"><div style="min-width:0"><b>Your booking link</b><div class="mute" style="font-size:14px;overflow-wrap:anywhere"><a href="${link}" target="_blank" rel="noopener" style="color:inherit">${esc(link)}</a></div></div></div>`}</div>
+  <div class="bigbox"><h3>What guests fill in</h3>${tg('askNames',c.askNames,"Ask for every guest's name",'Guests list who is coming with them')+[['email','Email'],['instagram','Instagram'],['gender','Gender']].map(([k,l])=>`<div class="conn bkf"><b>${l}</b><div class="seg" role="group" aria-label="${l}">${[['must','Required'],['optional','Optional'],['off','Hide']].map(([r,t])=>`<button class="${c.bookingFields[k]===r?'on':''}" aria-pressed="${c.bookingFields[k]===r}" data-a="bkfield" data-v="${k}:${r}">${t}</button>`).join('')}</div></div>`).join('')+tg('mapPick',c.mapPick,'Seat map on the booking page','Guests see your floor map and pick a free table. Off: they pick an area and you choose the table.')+`<div class="conn"><div style="min-width:0"><b>Your booking link</b><div class="mute" style="font-size:14px;overflow-wrap:anywhere"><a href="${link}" target="_blank" rel="noopener" style="color:inherit">${esc(link)}</a></div></div></div>`}</div>
   <div class="bigbox"><h3>Areas, minimum spend and deposit</h3>${V().areas.map(a=>`<div class="area"><div><b>${esc(a.name)}</b><div class="mute" style="font-size:14px">${TABLES().filter(t=>areaOf(t)===a.id).length} tables</div></div><label class="f">Min spend<input type="number" inputmode="numeric" step="500" data-area="${a.id}" data-k="min" value="${a.min}"></label><label class="f">Deposit<input type="number" inputmode="numeric" step="500" data-area="${a.id}" data-k="dep" value="${a.dep}"></label></div>`).join('')}</div>
   ${depCard()}${nsCard()}${waitCard()}`,
   door:()=>hostCards(),
@@ -769,6 +769,7 @@ gtag:v=>{const [id,t]=v.split(':'),g=G(id);g.tags=g.tags.includes(t)?g.tags.filt
   act(()=>PATCH(vurl(`/guests/${id}`),{tags:g.tags.filter(x=>x!=='Blocked'),blocked:g.tags.includes('Blocked')}),null,{reload:false})},
 appr:v=>{CFG().approval=v;saveSettings({approval:v});render()},
 notify:v=>{CFG().notify=v;render();act(()=>PATCH(vurl(''),{notifyChannel:NOTIFY_OUT[v]}),null,{reload:false})},
+bkfield:v=>{const [k,r]=v.split(':'),c=CFG();c.bookingFields={...c.bookingFields,[k]:r};saveSettings({bookingFields:c.bookingFields});render()},
 conn:v=>{const c=CFG();c[v]=!c[v];saveSettings({[v]:c[v]});render()},
 evnocover:v=>{const e=EVL(v);if(e)e.poster=null;delete PEV[v];render();act(()=>PATCH(vurl(`/events/${v}`),{posterUrl:null}),'Cover image removed',{reload:false})},
 nophoto:()=>{VENUES[S.vi].raw.photoUrl=null;render();act(()=>PATCH(vurl(''),{photoUrl:null}),'Photo removed',{reload:false})},
@@ -992,7 +993,7 @@ function vEvent(e){const t=evTab();
   `<nav class="hubtabs evtabs" aria-label="This event"><div class="seg">${evTabs().map(([k,l])=>tabBtn(t===k,'evtab',k,l,k==='guests'?e.pendingRequests:0)).join('')}</div></nav>`+
   {over:evOver,guests:evGuests,invites:()=>vInvites(true),food:evFoodTab,tickets:evTickets,settings:evSettings}[t](e);
 }
-const newEVP=()=>({step:'info',cart:{},bcart:{},tables:[],seats:[],holders:[],promo:null,promoOpen:false,pm:'card',hold:0,zoom:'fit',order:null,done:null,busy:false});
+const newEVP=()=>({step:'info',cart:{},bcart:{},tables:[],seats:[],holders:[],promo:null,promoOpen:false,hold:0,zoom:'fit',order:null,done:null,busy:false});
 const ZCOL=['#bfeaff','#dcf5c4','#ffffb3'];
 const tz=(e,id)=>e.tz.find(z=>z.id===id);
 const feePctOf=e=>e.fees?e.fees.feeBps/100:CFG().feePct,vatPctOf=e=>e.fees?e.fees.feeVatBps/100:CFG().vatPct;
@@ -1068,7 +1069,7 @@ async function loadMe(){if(!GTOKEN)return;try{const r=await gget('/guest/me');AC
   ACCT.user={first:g.firstName,last:g.lastName,email:g.email||'',phone:g.phone||'',dob:g.birthDate||'',ig:g.instagram||'',gender:cap(g.gender||'')}}catch(e){if(e.status===401){GTOKEN=null;store.set('xtra.guest',null)}}}
 function acctScreen(){const u=ACCT.user,A=ACCT,O=A.otp,back=`<button class="x" data-a="acv" data-v="${A.view==='home'||A.view==='login'||A.view==='signup'?'':'home'}" aria-label="Back" style="background:#f2f5f8;color:#12153f;width:36px;height:36px;font-size:18px">←</button>`;
   const ini=u?((u.first[0]||'')+(u.last[0]||'')).toUpperCase()||'G':'';
-  if(A.view==='login'||A.view==='signup')return `<div class="gbody">${back}<h2 style="font-size:24px">Log in</h2><p style="margin:-8px 0 0;font-size:14px;color:#5b6280">We send a code to your WhatsApp. New here? This also creates your account.</p>
+  if(A.view==='login'||A.view==='signup')return `<div class="gbody">${back}<h2 style="font-size:24px">${A.next==='details'?'Where should your tickets go?':'Log in'}</h2><p style="margin:-8px 0 0;font-size:14px;color:#5b6280">${A.next==='details'?`We send a code to your WhatsApp to check the number. Your tickets open with it.${S.evp.order?' Your places stay held meanwhile.':''}`:'We send a code to your WhatsApp. New here? This also creates your account.'}</p>
     ${otpForm()}</div>`;
   if(!u)return '';
   if(A.view==='home')return `<div class="gbody">${back}<button class="acard" data-a="acv" data-v="details"><span class="avatar">${ini}</span><span style="min-width:0;flex:1"><b>${esc(u.first+' '+u.last)}</b><small>${esc(u.email||fmtPhone(u.phone))}</small></span><span>›</span></button><button class="acard" data-a="acv" data-v="bookings">${ic('bookings')}<span><b>Bookings</b><small>Your tickets and table bookings</small></span></button><button class="acard" data-a="acv" data-v="orders">${ic('orders')}<span><b>Orders</b><small>Your order history</small></span></button>${(A.me?.memberships||[]).map(m=>`<div class="tkrow"><div><b>${esc(m.venue)}</b><br><span style="font-size:13px;color:#5b6280">${esc(m.tier?.name||'Member')} · ${m.visits} visit${m.visits===1?"":"s"}</span></div></div>`).join('')}<button class="btn ghost" data-a="logout">Log out</button></div>`;
@@ -1085,12 +1086,12 @@ function otpForm(){const O=ACCT.otp;return `${telField({id:'otpphone',cls:'g',va
 function acctMenu(){const u=ACCT.user;return `<div class="amenu"><b>${esc(u.first+' '+u.last)}</b><small>${esc(u.email)}</small><hr><button data-a="acv" data-v="details">${ic('guests')}Account</button><button data-a="acv" data-v="bookings">${ic('bookings')}Bookings</button><button data-a="acv" data-v="orders">${ic('orders')}Orders</button><hr><button data-a="logout">Log out</button></div>`}
 const ACCACT={
 acct:()=>{if(!ACCT.user){ACCT.view='login';ACCT.next=null}else ACCT.view=ACCT.view==='menu'?null:'menu';render()},
-acv:v=>{ACCT.view=v||null;ACCT.edit=false;if(v&&ACCT.user)loadMe().then(render);render()},
+acv:v=>{ACCT.view=v||null;ACCT.next=null;ACCT.edit=false;if(v&&ACCT.user)loadMe().then(render);render()},
 otpsend:async()=>{const O=ACCT.otp,ph=telRead('otpphone');if(!telOk(ph)){toast('Add a valid mobile number. For Egypt: 10 1234 5678.');return}
   O.phone=ph;O.busy=true;render();try{const r=await api('POST','/guest/otp',{phone:ph},null);O.sent=true;O.test=r.testMode?r.code:null}catch(e){toast(e.message)}O.busy=false;render();$('#otpcode')?.focus()},
 otpagain:()=>{ACCT.otp={phone:'',sent:false,code:'',test:null,busy:false};render()},
 otpverify:async()=>{const O=ACCT.otp,code=($('#otpcode')?.value||'').trim();if(code.length!==6){toast('Type the 6-digit code');return}O.busy=true;render();
-  try{const r=await api('POST','/guest/verify',{phone:O.phone,code},null);GTOKEN=r.token;store.set('xtra.guest',GTOKEN);await loadMe();ACCT.otp={phone:'',sent:false,code:'',test:null,busy:false};ACCT.view=GUEST?.kind==='me'?'home':null;toast('Logged in as '+ACCT.user.first);if(GUEST?.kind==='pass')await loadPass();if(ACCT.next==='buy'){ACCT.next=null;return EVACT.tkstart()}}catch(e){O.busy=false;toast(e.message)}render()},
+  try{const r=await api('POST','/guest/verify',{phone:O.phone,code},null);GTOKEN=r.token;store.set('xtra.guest',GTOKEN);await loadMe();ACCT.otp={phone:'',sent:false,code:'',test:null,busy:false};ACCT.view=GUEST?.kind==='me'?'home':null;if(ACCT.next!=='details')toast(ACCT.user.first&&ACCT.user.first!=='Guest'?'Logged in as '+ACCT.user.first:'Logged in');if(GUEST?.kind==='pass')await loadPass();if(ACCT.next==='details'){ACCT.next=null;if(S.evp.step==='seats')return EVACT.tknext()}}catch(e){O.busy=false;toast(e.message)}render()},
 logout:()=>{GTOKEN=null;store.set('xtra.guest',null);store.set('xtra.me',null);ACCT.user=null;ACCT.me=null;ACCT.view=null;render();toast('Logged out')},
 accedit:async()=>{if(ACCT.edit){const u=ACCT.user;try{await gsend('PATCH','/guest/me',{firstName:u.first||'Guest',lastName:u.last,email:/^\S+@\S+\.\S+$/.test(u.email)?u.email:null,instagram:u.ig||null,gender:u.gender?u.gender.toLowerCase():null,birthDate:u.dob||null});toast('Details saved')}catch(e){toast(e.message);return}}ACCT.edit=!ACCT.edit;render()},
 noop:()=>{},
@@ -1122,6 +1123,16 @@ function evPhoneFor(e){if(e.status==='draft'||e.status==='ended')return evPhone(
 const curEv=()=>GUEST?PEV[GUEST.eventId]:(PEV[S.evSel]||EVL(S.evSel));
 
 /* ---------- ticket page (guest phone) ---------- */
+/** One labelled answer in the ticket form. What is wrong shows under it, not in a message that fades. */
+const gField=(l,input,key,tag='label')=>{const m=S.evp.errs?.[key];return `<${tag} class="gfld" ${m?`data-bad="${esc(key)}"`:''}><span>${l}</span>${input}${m?`<span class="gerr" role="alert">${esc(m)}</span>`:''}</${tag}>`};
+document.addEventListener('input',e=>{const f=e.target.closest?.('.gfld[data-bad]');if(!f)return;delete S.evp.errs?.[f.dataset.bad];f.removeAttribute('data-bad');f.querySelector('.gerr')?.remove()});
+const evHolders=e=>{const P=S.evp;return P.holders.length>1&&P.split===true&&e?.sendEach!==false?P.holders:P.holders.slice(0,1)};
+/** Checks names, numbers and the organiser's questions. False: the page shows what is missing and goes to the first one. */
+function detailsOk(e){const P=S.evp,E={},mail=v=>/^\S+@\S+\.\S+$/.test(v.trim());
+  evHolders(e).forEach((h,i)=>{if(!h.first.trim())E[i+':first']='Add the first name.';if(!h.last.trim())E[i+':last']='Add the last name.';
+    if((!i||h.email.trim())&&!mail(h.email))E[i+':email']='Add a valid email.';if(!ph20(h.phone))E[i+':phone']='Add a valid WhatsApp number. For Egypt: 10 1234 5678.'});
+  Object.assign(E,askErrs(e));P.errs=E;if(!Object.keys(E).length)return true;
+  render();const el=document.querySelector('.phone .gfld[data-bad]');if(el){el.scrollIntoView({block:'center'});el.querySelector('input,select')?.focus({preventScroll:true})}return false}
 const mmss=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
 const evVenue=e=>e.venue||{name:VENUES[S.vi]?.name||'',where:VENUES[S.vi]?.where||'',logoUrl:CFG()?.logo||null,color:VENUES[S.vi]?.color,...locOf(VENUES[S.vi]?.raw)};
 const locOf=v=>v?{photoUrl:v.photoUrl||null,lat:v.mapLat??null,lng:v.mapLng??null,mapUrl:v.mapUrl||null,address:v.address||null}:{};
@@ -1138,14 +1149,14 @@ function evPhone(e){
   const VV=evVenue(e),P=S.evp,C=evCalc(e);
   const logo=VV.logoUrl?`<img src="${esc(VV.logoUrl)}" alt="" class="vlogo" style="width:38px;height:38px">`:`<span class="vlogo mono" style="width:38px;height:38px;font-size:15px">${esc(VV.name.split(' ').map(w=>w[0]).join('').slice(0,2))}</span>`;
   const prices=[...e.types.filter(t=>t.sold<t.qty&&!t.closed).map(t=>t.price),...(e.seatMap?[...e.tz.filter(z=>!z.closed).map(z=>z.price),...e.layout.filter(b=>b.kind==='block'&&!b.closed&&(b.left==null||b.left>0)).map(b=>b.price)]:[])],all=[...e.types.map(t=>t.price),...(e.seatMap?[...e.tz.map(z=>z.price),...e.layout.filter(b=>b.kind==='block').map(b=>b.price)]:[])].filter(x=>x!=null),from=prices.length?Math.min(...prices):all.length?Math.min(...all):0;
-  const sumbar=`<div class="evsum"><div><b>(${C.n})</b> tickets<br><span>${esc([...new Set(evLines(e))].slice(0,2).join(', '))}</span></div><div class="evtot"><div><span>Tickets</span><span class="num">${egp2(C.tickets)}</span></div>${C.off?`<div><span>Promo ${esc(P.order?.promo||'')}</span><span class="num">−${egp2(C.off)}</span></div>`:''}<div><span>Fees ${feePctOf(e)}%</span><span class="num">${egp2(C.fees)}</span></div><div><span>VAT ${vatPctOf(e)}% on fees</span><span class="num">${egp2(C.vat)}</span></div><div class="t"><span>Total</span><span class="num">${egp2(C.total)}</span></div></div></div>`;
+  const sumbar=`<div class="evsum"><div><b>${C.n}</b> ticket${C.n===1?'':'s'}<br><span>${esc([...new Set(evLines(e))].slice(0,2).join(', '))}</span></div><div class="evtot"><div><span>Tickets</span><span class="num">${egp2(C.tickets)}</span></div>${C.off?`<div><span>Promo ${esc(P.order?.promo||'')}</span><span class="num">−${egp2(C.off)}</span></div>`:''}<div><span>Fees ${feePctOf(e)}%</span><span class="num">${egp2(C.fees)}</span></div><div><span>VAT ${vatPctOf(e)}% on fees</span><span class="num">${egp2(C.vat)}</span></div><div class="t"><span>Total</span><span class="num">${egp2(C.total)}</span></div></div></div>`;
   const steps=e.approval&&!P.reqCode?['Seats','Details','Request']:['Seats','Details','Payment'],si={seats:0,details:1,pay:2,paying:2}[P.step];
   const flowHead=`<div class="evfh"><button class="x" data-a="${si?'tkprev':'tkinfo'}" aria-label="Back">←</button><span class="hold ${P.order&&P.hold<=120?'low':''}" id="holdbox">${P.order?`<svg class="hring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-width="2.4"/><circle id="holdr" cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="50.27" stroke-dashoffset="${(50.27*(1-P.hold/HOLD_S())).toFixed(2)}" transform="rotate(-90 10 10)"/></svg>Held for you <b id="holdt">${mmss(P.hold)}</b>`:'Pick your seats'}</span><button class="x" data-a="tkinfo" aria-label="Close">×</button></div><div class="evsteps">${steps.map((s,i)=>`<span class="${i<si?'done':i===si?'on':''}"><i>${i<si?'✓':i+1}</i>${s}</span>`).join('')}</div>`;
   const draft=e.status==='draft'||!e.pub;
   let body,bar='';
   if(P.step==='info'){
     const rules=(e.rules&&e.rules.length?e.rules:e.inviteOnly?[`Doors open at ${e.doors}.`,'Entry with an invitation only. Every guest has their own ticket.',e.entry==='nfc'?'Tap to get in at the door. Your ticket shows your seat and the way to it.':'Show your QR on your phone at the door. It also shows your seat and the way to it.']:DEF_RULES(e));
-    body=`${poster(e,'poster big')}<div class="gbody"><h2 style="font-size:24px">${esc(e.name)}</h2><div class="evinfo"><div style="grid-column:1/-1"><small>Venue</small>${esc(VV.name)}${VV.where?', '+esc(VV.where):''}</div><div><small>Date</small>${esc(e.night.replace('Tonight · ',''))}</div><div><small>Doors</small>${e.doors}</div>${e.lineup?`<div style="grid-column:1/-1"><small>Line-up</small>${esc(e.lineup)}</div>`:''}</div>
+    body=`${poster(e,'poster big')}<div class="gbody"><div class="evinfo"><div style="grid-column:1/-1"><small>Venue</small>${esc(VV.name)}${VV.where?', '+esc(VV.where):''}</div><div><small>Date</small>${esc(e.night.replace('Tonight · ',''))}</div><div><small>Doors</small>${e.doors}</div>${e.lineup?`<div style="grid-column:1/-1"><small>Line-up</small>${esc(e.lineup)}</div>`:''}</div>
      ${e.description?`<div><div class="lbl" style="font-size:15px">About</div><p class="evabout">${esc(e.description)}</p></div>`:''}
      <div><div class="lbl" style="font-size:15px">Rules</div><ul class="rules">${rules.map(r=>`<li>${esc(r)}</li>`).join('')}</ul></div>
      <div><div class="lbl" style="font-size:15px">Location</div>${locCard(VV)}</div>${LEGAL}</div>`;
@@ -1183,25 +1194,22 @@ function evPhone(e){
     const L=evLines(e);while(P.holders.length<L.length)P.holders.push(P.holders.length===0?myDetails():blankHolder());P.holders.length=L.length;
     // Logged in after the form was built: fill an empty form from the account.
     if(!P.holders[0].first&&!P.holders[0].phone&&!P.cleared)P.holders[0]=myDetails();
-    const fi=(i,k,ph,type='text',extra='')=>`<input class="gin" data-evh="${i}:${k}" type="${type}" value="${esc(P.holders[i][k])}" placeholder="${ph}" aria-label="${ph}" autocomplete="off" ${extra}>`;
+    // Guests who come along only need a name and a number.
+    const opt=' <i>(optional)</i>',ac={first:'given-name',last:'family-name',email:'email'};
+    const fi=(i,k,l,type='text')=>gField(l,`<input class="gin" data-evh="${i}:${k}" type="${type}" value="${esc(P.holders[i][k])}" autocomplete="${!i&&ac[k]||'off'}">`,`${i}:${k}`);
     // More than one ticket: all stay on my number, unless I switch on sending each to its guest (when the event allows it).
     const many=L.length>1&&e.sendEach!==false,split=many&&P.split===true,shown=split?P.holders:P.holders.slice(0,1);
     const choice=many?`<button class="sendeach" data-a="tksplit" role="switch" aria-checked="${split}"><span><b>Send each ticket to its guest</b><small>${split?'Each friend gets their own ticket by WhatsApp and email.':`All ${L.length} tickets open with your WhatsApp number.`}</small></span><span class="toggle ${split?'on':''}" aria-hidden="true"></span></button>`:'';
-    body=flowHead+`<div class="gbody" style="padding-top:8px">${choice}${shown.map((h,i)=>`<div class="gcard"><div class="gch" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${i===0?(L.length>1&&!split?'Your details':'Your ticket'):'Ticket '+(i+1)}${i===0&&(h.first||h.email||h.phone)?` <button class="linkbtn" data-a="tkclear" style="font-size:13px;margin-left:6px;padding:0">Clear</button>`:''}</span><span class="pill" style="background:#e6ebf0;color:#12153f">${esc(L.length>1&&!split?L.length+' tickets':L[i])}</span></div><div class="oth" style="margin:0">${fi(i,'first','First name')}${fi(i,'last','Last name')}</div>${fi(i,'email','Email','email')}${telField({bind:`data-evh="${i}:phone"`,value:P.holders[i].phone,cls:'g',label:'Mobile'})}<div class="oth" style="margin:0">${fi(i,'dob','Birth date','date')}<select class="gsel" data-evh="${i}:gender" aria-label="Gender"><option value="">Gender</option>${['Female','Male'].map(x=>`<option ${h.gender===x?'selected':''}>${x}</option>`).join('')}</select></div></div>`).join('')}
+    body=flowHead+`<div class="gbody" style="padding-top:8px">${choice}${shown.map((h,i)=>`<div class="gcard"><div class="gch" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${i===0?(L.length>1&&!split?'Your details':'Your ticket'):'Ticket '+(i+1)}${i===0&&(h.first||h.email||h.phone)?` <button class="linkbtn" data-a="tkclear" style="font-size:13px;margin-left:6px;padding:0">Clear</button>`:''}</span><span class="pill" style="background:#e6ebf0;color:#12153f">${esc(L.length>1&&!split?L.length+' tickets':L[i])}</span></div><div class="oth" style="margin:0">${fi(i,'first','First name')}${fi(i,'last','Last name')}</div>${fi(i,'email','Email'+(i?opt:''),'email')}${gField('WhatsApp number',telField({bind:`data-evh="${i}:phone"`,value:P.holders[i].phone,cls:'g',label:'WhatsApp number'}),`${i}:phone`,'div')}<div class="oth" style="margin:0">${fi(i,'dob','Birth date'+opt,'date')}${gField('Gender'+opt,`<select class="gsel" data-evh="${i}:gender"><option value="">Choose</option>${['Female','Male'].map(x=>`<option ${h.gender===x?'selected':''}>${x}</option>`).join('')}</select>`,`${i}:gender`)}</div></div>`).join('')}
      ${askFields(e)}
-     <label class="chk"><input type="checkbox" data-evp="consent" ${P.consent!==false?'checked':''}>Send me offers and events from ${esc(VV.name)} on WhatsApp and email</label></div>`;
+     <label class="chk"><input type="checkbox" data-evp="consent" ${P.consent?'checked':''}>Send me offers and events from ${esc(VV.name)} on WhatsApp and email</label></div>`;
     bar=sumbar+`<div class="evbar" style="border:0;padding-top:0">${e.approval&&!P.reqCode?`<button class="gbtn" data-a="reqsend" ${P.busy?'disabled':''}>${P.busy?'Sending…':'Send request'}</button>`:'<button class="gbtn" data-a="tknext">Continue to payment →</button>'}</div>`;
   }
   else if(P.step==='requested'){body=reqDone(e);bar=''}
   else if(P.step==='pay'){
-    const pm=(k,inner)=>`<button class="pmrow ${P.pm===k?'on':''}" data-a="pm" data-v="${k}">${inner}<span>${P.pm===k?'✓':''}</span></button>`;
     body=flowHead+`<div class="gbody" style="padding-top:8px"><div class="amount"><b style="font-size:16px">Order summary</b>${[...new Set(evLines(e))].map(l=>{const n=evLines(e).filter(x=>x===l).length;return `<div class="sum" style="font-size:14px"><span>${n} × ${esc(l)}</span></div>`}).join('')}</div>
      <div class="promobox"><b>Do you have a promo code?</b>${P.order?.promo?`<div class="sum" style="font-size:14px;color:#1f8a4c;margin:0"><span>✓ ${esc(P.order.promo)}: ${C.total===0?'tickets are free':'−'+egp2(C.off)}</span><button class="chip" data-a="promo-x">Remove</button></div>`:`<div class="phonein" style="gap:6px"><input class="gin" id="pcin" placeholder="Enter code" style="text-transform:uppercase" autocomplete="off" aria-label="Promo code"><button class="btn sm" data-a="promo-apply" ${P.busy?'disabled':''}>Apply</button></div>`}</div>
-     ${C.total===0?`<div class="amount" style="font-size:14px;text-align:center">Nothing to pay. Your code covers the full price.</div>`:`${pm('card','<span><b>Card</b><small>Visa, Mastercard, Meeza</small></span>')}
-     ${pm('wallet','<span><b>Mobile wallet</b><small>Vodafone Cash, Etisalat, Orange, WE Pay</small></span>')}
-     ${pm('instapay','<span><b>InstaPay</b><small>Pay from any Egyptian bank app</small></span>')}
-     ${pm('valu','<span><b>Pay in instalments</b><small>valU, Sympl or Aman</small></span>')}
-     <div style="font-size:12px;color:#5b6280;text-align:center">You finish on Paymob's secure page</div>`}</div>`;
+     ${C.total===0?`<div class="amount" style="font-size:14px;text-align:center">Nothing to pay. Your code covers the full price.</div>`:`<div class="amount paynote"><b>Pay on Paymob's secure page</b><span>You choose how to pay there. We never see your card number.</span></div>`}</div>`;
     bar=sumbar+`<div class="legal" style="padding:0 16px 6px;text-align:left">By paying you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/refunds" target="_blank" rel="noopener">Refund policy</a>.</div><div class="evbar" style="border:0;padding-top:0"><button class="gbtn" data-a="tkpay" ${P.busy?'disabled':''}>${P.busy?'Opening payment…':C.total===0?'Get my free tickets':'Pay '+egp2(C.total)}</button></div>`;
   }
   else if(P.step==='paying'){
@@ -1246,7 +1254,7 @@ function syncHold(){const P=S.evp,e=curEv();if(!e||!e.pub||P.queued||(e.approval
   holdQ=holdQ.then(async()=>{P.queued=false;if(S.evp!==P)return;const items=holdItems(e);
     try{
       if(!P.order){if(!items.length)return;const o=await pubPost(`/events/${e.id}/hold`,{items,...(REF()?{ref:REF()}:{}),...(P.reqCode?{request:P.reqCode}:{})});
-        if(S.evp!==P){pubPost(`/orders/${o.code}/release`).catch(()=>{});return}P.order=o;startHold(o.secondsLeft);toast(`Held for you for ${Math.round(o.secondsLeft/60)} minutes`)}
+        if(S.evp!==P){pubPost(`/orders/${o.code}/release`).catch(()=>{});return}P.order=o;startHold(o.secondsLeft)}
       else{const o=await pubPut(`/orders/${P.order.code}/items`,{items});if(S.evp!==P)return;
         if(o.status!=='held'){P.order=null;clearInterval(holdTimer);P.hold=0}else{P.order=o;startHold(o.secondsLeft)}}
     }catch(x){if(S.evp!==P)return;toast(x.message);
@@ -1256,14 +1264,14 @@ function syncHold(){const P=S.evp,e=curEv();if(!e||!e.pub||P.queued||(e.approval
 // Leaving the page lets the seats go right away instead of in 10 minutes.
 addEventListener('pagehide',()=>{const P=S?.evp;if(P?.order?.status==='held'&&['seats','details','pay'].includes(P.step))try{navigator.sendBeacon(`/api/public/orders/${P.order.code}/release`)}catch(_){}});
 // Other guests' picks show up while you choose.
-setInterval(()=>{const P=S?.evp,e=GUEST?.kind==='event'&&curEv();if(!e||P.step!=='seats'||document.hidden||SM.busy()||P.queued)return;loadPubEvent(e.id).then(()=>{if(S.evp.step==='seats'&&!SM.busy())render()}).catch(()=>{})},15000);
+setInterval(()=>{const P=S?.evp,e=GUEST?.kind==='event'&&curEv();if(!e||P.step!=='seats'||ACCT.view||document.hidden||SM.busy()||P.queued)return;loadPubEvent(e.id).then(()=>{if(S.evp.step==='seats'&&!ACCT.view&&!SM.busy())render()}).catch(()=>{})},15000);
 const EVACT={
 wlopen:v=>{const U=ACCT.user,P=S.evp;P.wl={zone:v||'',name:U?`${U.first} ${U.last}`.trim():'',phone:U?.phone||'',email:U?.email||'',qty:1,busy:false,done:0};P.step='wait';render();scrollPhoneTop()},
 wlqty:v=>{const W=S.evp.wl;W.qty=Math.max(1,Math.min(10,W.qty+ +v));render()},
 wljoin:async()=>{const W=S.evp.wl,e=curEv();if(W.busy||!e)return;if(W.name.trim().length<2){toast('Add your full name');return}if(!ph20(W.phone)){toast('Add a valid WhatsApp number');return}
   if(W.email&&!/^\S+@\S+\.\S+$/.test(W.email)){toast('Check your email');return}
   W.busy=true;render();try{const r=await pubPost(`/events/${e.id}/waitlist`,{name:W.name.trim(),phone:ph20(W.phone),qty:W.qty,...(W.zone?{zoneId:W.zone}:{}),...(W.email?{email:W.email.trim()}:{})});W.done=r.position}catch(x){toast(x.message)}W.busy=false;render()},
-tkstart:()=>{if(!ACCT.user){ACCT.view='login';ACCT.next='buy';render();return}const z=S.evp.zoom;S.evp=newEVP();S.evp.zoom=z;S.evp.step='seats';render();scrollPhoneTop()},
+tkstart:()=>{const z=S.evp.zoom;S.evp=newEVP();S.evp.zoom=z;S.evp.step='seats';render();scrollPhoneTop()},
 tkinfo:async()=>{clearTimeout(payPoll);if(S.evp.step!=='paying')await releaseHold();const z=S.evp.zoom;S.evp=newEVP();S.evp.zoom=z;reloadEv();render()},
 tk:v=>{const [i,d]=v.split(':').map(Number),e=curEv(),t=e.types[i],P=S.evp,c=P.cart,max=e.maxPerOrder||10,others=evCalc(e).n-(c[i]||0),held=heldQty(t.zid);
   const room=t.qty-t.sold+held,next=Math.max(0,Math.min(room,max-others,(c[i]||0)+d));if(d>0&&next===(c[i]||0)){toast(next>=room?`No more ${t.name} tickets left`:`Max ${max} tickets per order`);return}c[i]=next;render();syncHold()},
@@ -1280,28 +1288,27 @@ zoom:v=>{const P=S.evp;if(v==='fit'){P.zoom='fit';render();return}if(P.zoom==='f
 tkprev:()=>{const P=S.evp;if(P.step==='paying'){clearTimeout(payPoll);P.step='pay'}else P.step={details:'seats',pay:P.reqCode?'seats':'details'}[P.step]||'seats';render()},
 tknext:async()=>{const P=S.evp,e=curEv();
   if(P.step==='seats'){if(!evCalc(e).n||P.busy)return;
-    if(e.approval&&!P.reqCode){P.step='details';render();scrollPhoneTop();return}
+    // They picked first; now we need the WhatsApp number the tickets go to. The places stay held.
+    const login=()=>{if(ACCT.user||P.reqCode)return false;ACCT.view='login';ACCT.next='details';render();scrollPhoneTop();return true};
+    if(e.approval&&!P.reqCode){if(login())return;P.step='details';render();scrollPhoneTop();return}
     P.busy=true;render();syncHold();await holdQ;P.busy=false;
     if(!P.order||S.evp!==P||!evCalc(e).n){render();return}
+    if(login())return;
     P.step=P.reqCode?'pay':'details'}
-  else if(P.step==='details'){const split=P.holders.length>1&&P.split===true&&curEv()?.sendEach!==false,list=split?P.holders:P.holders.slice(0,1);
-    const bad=list.findIndex((h,i)=>!h.first.trim()||!h.last.trim()||(i===0&&(!/^\S+@\S+\.\S+$/.test(h.email)||!ph20(h.phone)))||(i>0&&!ph20(h.phone))||(h.email&&!/^\S+@\S+\.\S+$/.test(h.email))||(h.phone&&!ph20(h.phone)));
-    if(bad>=0){toast(bad?`Ticket ${bad+1}: add their name and WhatsApp number. Email is optional.`:'Your ticket: add your name, email and a valid mobile number');return}
-    const miss=askMissing(curEv());if(miss){toast(miss);return}P.step='pay'}
+  else if(P.step==='details'){if(!detailsOk(e))return;P.step='pay'}
   render();scrollPhoneTop()},
-pm:v=>{S.evp.pm=v;render()},
 'promo-x':async()=>{const P=S.evp;try{P.order=await pubPost(`/orders/${P.order.code}/promo`,{code:null})}catch(x){toast(x.message)}render()},
 'promo-apply':async()=>{const P=S.evp,code=($('#pcin')?.value||'').trim().toUpperCase();if(!code||!P.order)return;P.busy=true;render();
   try{P.order=await pubPost(`/orders/${P.order.code}/promo`,{code,...(ph20(P.holders[0]?.phone)?{phone:ph20(P.holders[0].phone)}:{})});toast(P.order.totals.total===0?'Code applied. Your tickets are free.':`Code applied: −${egp2(P.order.totals.discount/100)}`)}
   catch(x){toast(x.message)}P.busy=false;render()},
-tksplit:()=>{S.evp.split=!S.evp.split;render()},
-tkclear:()=>{const P=S.evp;P.holders[0]=blankHolder();P.cleared=true;store.set('xtra.me',null);render()},
+tksplit:()=>{S.evp.split=!S.evp.split;S.evp.errs={};render()},
+tkclear:()=>{const P=S.evp;P.holders[0]=blankHolder();P.cleared=true;P.errs={};store.set('xtra.me',null);render()},
 tkpay:async()=>{const P=S.evp;if(P.busy||!P.order)return;const free=P.order.totals.total===0,w=free?null:window.open('','_blank');P.busy=true;render();
   // Kept on my account: only my details go; the other tickets carry my name and my number.
   if(P.reqCode){try{const r=await pubPost(`/orders/${P.order.code}/checkout`,{});if(r.status==='paid'){w&&w.close();finishOrder(r.order);return}
     P.checkoutUrl=r.checkoutUrl;if(w)w.location=r.checkoutUrl;else window.open(r.checkoutUrl,'_blank');P.busy=false;P.step='paying';render();pollOrder(P.order.code)}catch(x){w&&w.close();P.busy=false;toast(x.message);render()}return}
-  const H=(P.split===true&&curEv()?.sendEach!==false?P.holders:P.holders.slice(0,1)).map(h=>({firstName:h.first.trim(),lastName:h.last.trim(),...(/^\S+@\S+\.\S+$/.test(h.email)?{email:h.email.trim()}:{}),...(ph20(h.phone)?{phone:ph20(h.phone)}:{}),...(h.dob?{birthDate:h.dob}:{}),...(h.gender?{gender:h.gender.toLowerCase()}:{})}));
-  const ok=P.consent!==false;
+  const H=evHolders(curEv()).map(h=>({firstName:h.first.trim(),lastName:h.last.trim(),...(/^\S+@\S+\.\S+$/.test(h.email)?{email:h.email.trim()}:{}),...(ph20(h.phone)?{phone:ph20(h.phone)}:{}),...(h.dob?{birthDate:h.dob}:{}),...(h.gender?{gender:h.gender.toLowerCase()}:{})}));
+  const ok=!!P.consent;
   // Next time the form is filled in for them (on this phone, and in their account).
   const me=P.holders[0];store.set('xtra.me',JSON.stringify({first:me.first,last:me.last,email:me.email,phone:me.phone,dob:me.dob,gender:me.gender}));
   if(GTOKEN&&ACCT.user&&!ACCT.user.dob&&me.dob)gsend('PATCH','/guest/me',{birthDate:me.dob}).catch(()=>{});
@@ -1625,7 +1632,7 @@ function roleSelect(m,vid){const mine=m.userId===ME.user.id;
 const pwSet=(id,name)=>id===ME.user.id?'':`<button type="button" class="pwset" data-a="setpw" data-v="${id}" aria-label="Set a new password for ${esc(name)}">Set new password</button>`;
 
 const ADM={venues:null,sel:null,roles:null,staff:null,busy:false,newRole:null};
-async function admLoad(sel){try{ADM.venues=await GET('/admin/venues');ADM.sel=sel||ADM.sel||ADM.venues[0]?.id||null;if(ADM.sel)await admLoadVenue();render()}catch(e){toast(e.message)}}
+async function admLoad(sel){try{[ADM.venues,PLATFORM]=await Promise.all([GET('/admin/venues'),GET('/admin/settings')]);ADM.sel=sel||ADM.sel||ADM.venues[0]?.id||null;if(ADM.sel)await admLoadVenue();render()}catch(e){toast(e.message)}}
 async function admLoadVenue(){const id=ADM.sel;const [r,st,bl]=await Promise.all([GET(`/venues/${id}/roles`),GET(`/venues/${id}/staff`),GET(`/admin/venues/${id}/billing`).catch(()=>null)]);if(ADM.sel===id){ADM.roles=r;ADM.staff=st;ADM.bill=bl}GET('/admin/billing').then(x=>{ADM.sum=x;if(VIEW==='admin'&&!S.sheet)render()}).catch(()=>{})}
 const featChips=v=>FEAT_INFO.filter(([k])=>v.features.includes(k)).map(([,l])=>`<span class="tag">${l}</span>`).join('')||'<span class="mute" style="font-size:13px">Nothing on</span>';
 function permGrid(sel,attr,features){return `<div class="permgrid">${PERM_INFO.map(([k,l,d])=>{const off=PERM_FEAT[k]&&![PERM_FEAT[k]].flat().some(f=>features.includes(f));return `<label class="perm ${off?'off':''}"><input type="checkbox" ${attr}="${k}" ${sel.includes(k)?'checked':''}><span><b>${l}</b><small>${off?'Not in this venue\'s package':d}</small></span></label>`}).join('')}</div>`}
@@ -1647,8 +1654,11 @@ function vAdmin(){
     const i=ME.venues.findIndex(v=>v.id===V2.id);
     detail=`<div class="admd"><div class="admtop"><div><h2>${esc(V2.name)}</h2><span class="mute">${esc(location.host)}/book/${esc(V2.slug)}</span></div>${i>=0&&i!==S.vi?`<button class="btn ghost sm" data-a="setvenue" data-v="${i}">Open this venue</button>`:''}</div>${admBill(V2)}${feats}${roles}${accts}</div>`;
   }
-  return head('XTRA admin',ADM.sum?`${egp(ADM.sum.mrr/100)} a month from active plans · ${egp(ADM.sum.unpaid/100)} unpaid invoices · ${egp(ADM.sum.owedToVenues/100)} to pay out to venues`:'Venues on XTRA: what each one has, its roles and its accounts.',`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-a="myacct">My account</button><button class="btn ghost" data-a="admins">Admins</button><button class="btn" data-a="admnew">New venue</button></div>`)+waReplyBox()+`<div class="adm">${list}${detail}</div>`;
+  return head('XTRA admin',ADM.sum?`${egp(ADM.sum.mrr/100)} a month from active plans · ${egp(ADM.sum.unpaid/100)} unpaid invoices · ${egp(ADM.sum.owedToVenues/100)} to pay out to venues`:'Venues on XTRA: what each one has, its roles and its accounts.',`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-a="myacct">My account</button><button class="btn ghost" data-a="admins">Admins</button><button class="btn" data-a="admnew">New venue</button></div>`)+waReplyBox()+supportBox()+`<div class="adm">${list}${detail}</div>`;
 }
+/** Where guests write to XTRA. Shown on the Terms, Privacy and Refunds pages. */
+const supportBox=()=>`<form class="bigbox" id="supform" style="margin-bottom:16px"><h3>Guest support</h3><p class="mute" style="font-size:14px;margin:4px 0 10px">Guests see this on the Terms, Privacy and Refunds pages.${PLATFORM.supportEmail||PLATFORM.supportPhone?'':' Empty now, so they are told to reply on WhatsApp.'}</p><div class="two"><label class="f">Email<input id="supemail" type="email" value="${esc(PLATFORM.supportEmail||'')}" placeholder="support@yourcompany.com" autocomplete="off"></label><label class="f">Phone or WhatsApp<input id="supphone" type="tel" maxlength="30" value="${esc(PLATFORM.supportPhone||'')}" placeholder="Optional" autocomplete="off"></label></div><button class="btn sm" type="submit" style="margin-top:12px">Save</button></form>`;
+document.addEventListener('submit',e=>{if(e.target.id!=='supform')return;e.preventDefault();act(()=>PUT('/admin/support',{email:$('#supemail').value.trim(),phone:$('#supphone').value.trim()}).then(r=>{PLATFORM=r}),'Saved. Guests see it within 5 minutes.',{reload:false}).then(render)});
 const admPatch=async b=>{const r=await act(()=>PATCH(`/admin/venues/${ADM.sel}`,b),null,{reload:false});if(r){Object.assign(ADM.venues.find(v=>v.id===ADM.sel),r);ME=await GET('/auth/me');render()}return r};
 const ADMACT={
 admsel:v=>{ADM.sel=v;ADM.roles=null;ADM.staff=null;ADM.newRole=null;render();admLoadVenue().then(render).catch(e=>toast(e.message))},
@@ -2122,6 +2132,8 @@ document.addEventListener('input',e=>{if(e.target.id==='splitamt'&&S?.split){con
 const shiftBtn=()=>CAN('reports')?`<button class="btn ghost" data-a="shift">End of night</button>`:'';
 const SH={data:null,count:''};
 const MLONG={card:'Card machine',cash:'Cash',instapay:'InstaPay',wallet:'Mobile wallet',paymob:'Paid online'};
+/** Items taken off bills after they were sent: what, where and who did it. */
+const removedList=L=>L?.length?`<h3 style="margin-top:18px">Who removed what</h3>${L.map(r=>`<div class="conn"><div><b>${r.qty} × ${esc(r.name)}</b><div class="mute" style="font-size:14px">${esc([r.table?'Table '+r.table:r.guest||'Walk-in',r.by||'Not recorded',new Date(r.at).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'})].join(' · '))}</div></div><span class="num">${egp2(r.total/100)}</span></div>`).join('')}`:'';
 function shiftSheet(d){if(d.k!=='shift')return null;const D=SH.data;
   if(!D)return ['End of night','<div class="loading">Adding up the night…</div>'];
   const cash=D.byMethod.cash||0,counted=SH.count===''?null:Math.round(parseFloat(SH.count)*100),diff=counted==null?null:counted-cash;
@@ -2130,6 +2142,7 @@ function shiftSheet(d){if(d.k!=='shift')return null;const D=SH.data;
   <h3>Money in</h3>${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>`<div class="sum"><span>${MLONG[k]}</span><span class="num">${egp2(D.byMethod[k]/100)}</span></div>`).join('')||'<div class="sum"><span class="mute">Nothing taken yet</span><span></span></div>'}
   <div class="sum tot"><span>Total</span><span class="num">${egp2(D.taken/100)}</span></div>
   <div class="facts"><div><span>Bills paid</span><b>${D.bills}</b></div><div><span>Service</span><b class="num">${egp(D.service/100)}</b></div><div><span>VAT</span><b class="num">${egp(D.vat/100)}</b></div><div><span>Removed after sending</span><b class="num">${D.voids.items?`${D.voids.items} · ${egp(D.voids.total/100)}`:'None'}</b></div></div>
+  ${removedList(D.voids.list)}
   <h3 style="margin-top:18px">Count the cash</h3>
   <label class="f">Cash in the till (EGP)<input id="shcount" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(SH.count)}" placeholder="${(cash/100).toFixed(0)}"></label>
   <p class="shdiff ${diff==null?'':diff===0?'ok':diff<0?'short':'over'}" id="shdiff">${diff==null?`Should be ${egp2(cash/100)}.`:diff===0?'Matches. Nothing missing.':diff<0?`Short by ${egp2(-diff/100)}.`:`Over by ${egp2(diff/100)}.`}</p>
@@ -2145,7 +2158,7 @@ shclose:async()=>{if(SH.count===''){toast('Type the cash you counted');$('#shcou
   if(r)shLoad()},
 shprint:()=>{const D=SH.data;if(!D)return;const row=(a,b,big)=>`<div class="slip-row${big?' big':''}"><span>${a}</span><b>${b}</b></div>`,m=n=>'EGP '+rcMoney(n);
   printPaper('End of night',`<div class="rc"><header class="rc-h"><h1 class="rc-name">${esc(VENUES[S.vi].name)}</h1></header><div class="rc-band"><b>End of night</b><span>${esc(prettyNight(D.night))}</span></div><div class="slip">
-  ${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>row(MLONG[k],m(D.byMethod[k]))).join('')||row('No payments','—')}<div class="rc-cut"></div>${row('Total taken',m(D.taken),true)}${row('Bills',D.bills)}${row('Service',m(D.service))}${row('VAT',m(D.vat))}${row('Removed after sending',D.voids.items)}
+  ${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>row(MLONG[k],m(D.byMethod[k]))).join('')||row('No payments','—')}<div class="rc-cut"></div>${row('Total taken',m(D.taken),true)}${row('Bills',D.bills)}${row('Service',m(D.service))}${row('VAT',m(D.vat))}${row('Removed after sending',D.voids.items)}${D.voids.list.map(r=>row(`${r.qty} × ${esc(r.name)}<br><small>${esc([r.table?'Table '+r.table:r.guest||'Walk-in',r.by||'Not recorded'].join(' · '))}</small>`,m(r.total))).join('')}
   ${SH.count!==''?'<div class="rc-cut"></div>'+row('Cash counted',m(parseFloat(SH.count)*100))+row('Difference',m((parseFloat(SH.count)*100)-(D.byMethod.cash||0)),true):''}<div class="rc-cut"></div><div class="slip-sub">Printed ${esc(new Date().toLocaleString('en-GB',{timeZone:TZ,day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}${ME?.user?.name?' by '+esc(ME.user.name):''}</div></div>
   <footer class="rc-f"><div class="rc-pw">Powered by ${LOGO}</div></footer></div>`)},
 });

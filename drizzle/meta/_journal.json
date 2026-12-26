@@ -225,6 +225,13 @@
       "when": 1798124732937,
       "tag": "0031_wa_chat_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798192770129,
+      "tag": "0032_booking_fields_support",
+      "breakpoints": true
     }
   ]
 }

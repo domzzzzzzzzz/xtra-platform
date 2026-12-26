@@ -21,8 +21,9 @@ export async function shiftSummary(venueId: string, day: string) {
       from tabs where venue_id = ${venueId} and status = 'paid' and ${night(sql`paid_at`)} = ${day}`),
     db.select({ id: schema.tabs.id, tableId: schema.tabs.tableId, guestName: schema.tabs.guestName, createdAt: schema.tabs.createdAt })
       .from(schema.tabs).where(and(eq(schema.tabs.venueId, venueId), eq(schema.tabs.status, 'open'))),
-    db.execute(sql`select count(*)::int as n, coalesce(sum(i.qty * i.unit_price),0)::int as total from tab_items i join tabs t on t.id = i.tab_id
-      where t.venue_id = ${venueId} and i.status = 'void' and i.sent_at is not null and ${night(sql`i.created_at`)} = ${day}`),
+    db.execute(sql`select i.name, i.qty, i.qty * i.unit_price as total, i.voided_at as at, u.name as by, f.label as table, t.guest_name as guest
+      from tab_items i join tabs t on t.id = i.tab_id left join users u on u.id = i.voided_by left join floor_items f on f.id = t.table_id
+      where t.venue_id = ${venueId} and i.status = 'void' and i.sent_at is not null and ${night(sql`coalesce(i.voided_at, i.created_at)`)} = ${day} order by coalesce(i.voided_at, i.created_at)`),
     db.select().from(schema.shiftCloses).where(and(eq(schema.shiftCloses.venueId, venueId), eq(schema.shiftCloses.night, day)))
       .orderBy(desc(schema.shiftCloses.createdAt)),
   ]);
@@ -36,7 +37,7 @@ export async function shiftSummary(venueId: string, day: string) {
     ? await db.select({ id: schema.floorItems.id, label: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.venueId, venueId))
     : [];
   const b = (bills.rows[0] ?? {}) as any;
-  const v = (voids.rows[0] ?? {}) as any;
+  const removed = (voids.rows as any[]).map((r) => ({ name: r.name as string, qty: Number(r.qty), total: Number(r.total), by: r.by as string | null, at: r.at ? new Date(r.at).toISOString() : null, table: r.table as string | null, guest: r.guest as string | null }));
   return {
     night: day,
     byMethod,
@@ -44,7 +45,8 @@ export async function shiftSummary(venueId: string, day: string) {
     bills: Number(b.n ?? 0), billsTotal: Number(b.total ?? 0), service: Number(b.service ?? 0), vat: Number(b.vat ?? 0),
     /** Tips on top of the bills, by method. Cash tips are in the till too. */
     tips: { total: Object.values(tipsByMethod).reduce((s, n) => s + n, 0), byMethod: tipsByMethod },
-    voids: { items: Number(v.n ?? 0), total: Number(v.total ?? 0) },
+    /** Taken off a bill after they went to the kitchen or bar, with who did it. */
+    voids: { items: removed.reduce((s, r) => s + r.qty, 0), total: removed.reduce((s, r) => s + r.total, 0), list: removed },
     open: open.map((t) => ({ id: t.id, table: tables.find((x) => x.id === t.tableId)?.label ?? null, guest: t.guestName, openedAt: t.createdAt })),
     closes,
   };

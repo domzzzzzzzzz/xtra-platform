@@ -65,18 +65,20 @@ document.addEventListener('submit',e=>{const f=e.target.closest?.('[data-rqdecl]
 
 /* ================= guest: questions in the details step ================= */
 function askFields(e){const Q=e?.questions||[];if(!Q.length)return '';const P=S.evp;P.ans=P.ans||{};
-  const f=q=>{const v=esc(P.ans[q.id]||''),ph=esc(q.label)+(q.required?'':' (optional)'),a=`data-qa="${esc(q.id)}" aria-label="${esc(q.label)}"`;
-    if(q.type==='choice')return `<select class="gsel" ${a}><option value="">${ph}</option>${(q.options||[]).map(o=>`<option ${P.ans[q.id]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
-    if(q.type==='instagram')return `<label class="igin"><span>@</span><input class="gin" ${a} value="${v.replace(/^@/,'')}" placeholder="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`;
-    if(q.type==='date')return `<label class="qdate"><small>${ph}</small><input class="gin" type="date" ${a} value="${v}"></label>`;
-    return `<input class="gin" ${a} value="${v}" placeholder="${ph}" ${q.type==='number'?'inputmode="decimal"':''} autocomplete="off" maxlength="300">`};
+  const f=q=>gField(esc(q.label)+(q.required?'':' <i>(optional)</i>'),ask(q),'q:'+q.id,'div');
+  const ask=q=>{const v=esc(P.ans[q.id]||''),a=`data-qa="${esc(q.id)}" aria-label="${esc(q.label)}"`;
+    if(q.type==='choice')return `<select class="gsel" ${a}><option value="">Choose</option>${(q.options||[]).map(o=>`<option ${P.ans[q.id]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+    if(q.type==='instagram')return `<label class="igin"><span>@</span><input class="gin" ${a} value="${v.replace(/^@/,'')}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`;
+    if(q.type==='date')return `<input class="gin" type="date" ${a} value="${v}">`;
+    return `<input class="gin" ${a} value="${v}" ${q.type==='number'?'inputmode="decimal"':''} autocomplete="off" maxlength="300">`};
   return `<div class="gcard"><div class="gch">${e.approval&&!P.reqCode?'For your request':'A few questions'}</div>${Q.map(f).join('')}</div>`}
 function askAnswers(e){const P=S.evp,out={};(e?.questions||[]).forEach(q=>{const v=String(P.ans?.[q.id]||'').trim();if(v)out[q.id]=v});return out}
-function askMissing(e){const A=askAnswers(e);for(const q of (e?.questions||[])){const v=A[q.id];
-  if(!v){if(q.required)return `Please answer: ${q.label}`;continue}
-  if(q.type==='number'&&!/^\d{1,6}([.,]\d{1,2})?$/.test(v))return `${q.label}: type a number`;
-  if(q.type==='instagram'&&!/^@?(https?:\/\/)?(www\.)?(instagram\.com\/)?[A-Za-z0-9._]{1,30}\/?$/i.test(v))return `${q.label}: type your Instagram username`}
-  return null}
+/** What is wrong with the answers, by question. */
+function askErrs(e){const A=askAnswers(e),E={};for(const q of (e?.questions||[])){const v=A[q.id],k='q:'+q.id;
+  if(!v){if(q.required)E[k]=q.type==='choice'?'Choose one.':'Add an answer.';continue}
+  if(q.type==='number'&&!/^\d{1,6}([.,]\d{1,2})?$/.test(v))E[k]='Type a number.';
+  if(q.type==='instagram'&&!/^@?(https?:\/\/)?(www\.)?(instagram\.com\/)?[A-Za-z0-9._]{1,30}\/?$/i.test(v))E[k]='Type your Instagram username.'}
+  return E}
 document.addEventListener('input',e=>{const el=e.target;if(!el.dataset||el.dataset.qa==null||!S?.evp)return;S.evp.ans=S.evp.ans||{};S.evp.ans[el.dataset.qa]=el.value});
 document.addEventListener('change',e=>{const el=e.target;if(!el.dataset||el.dataset.qa==null||!S?.evp)return;S.evp.ans=S.evp.ans||{};S.evp.ans[el.dataset.qa]=el.value});
 
@@ -94,12 +96,9 @@ function reqBuy(e,draft,open){const R=myReq(e);
 function reqDone(e){const P=S.evp,R=P.reqOut||{};return `<div class="gdone"><h2 style="font-size:24px">Request sent</h2><p style="margin:0;color:#5b6280">${esc(evVenue(e).name)} will look at your request for ${esc(R.what||'your tickets')}. When they approve it, we send you a link on WhatsApp and email to pay. Nothing is charged until then.</p><div class="reqsteps"><span class="on"><i>✓</i>Request sent</span><span><i>2</i>Approval</span><span><i>3</i>Pay and get tickets</span></div><button class="gbtn" data-a="tkinfo">Back to the event</button></div>`}
 Object.assign(ACT,{
   reqsend:async()=>{const P=S.evp,e=curEv();if(P.busy||!e)return;
-    const split=P.holders.length>1&&P.split===true&&e.sendEach!==false,list=split?P.holders:P.holders.slice(0,1);
-    const bad=list.findIndex((h,i)=>!h.first.trim()||!h.last.trim()||(i===0&&(!/^\S+@\S+\.\S+$/.test(h.email)||!ph20(h.phone)))||(i>0&&!ph20(h.phone))||(h.email&&!/^\S+@\S+\.\S+$/.test(h.email))||(h.phone&&!ph20(h.phone)));
-    if(bad>=0){toast(bad?`Ticket ${bad+1}: add their name and WhatsApp number. Email is optional.`:'Add your name, email and a valid mobile number');return}
-    const miss=askMissing(e);if(miss){toast(miss);return}
-    const H=list.map(h=>({firstName:h.first.trim(),lastName:h.last.trim(),...(/^\S+@\S+\.\S+$/.test(h.email)?{email:h.email.trim()}:{}),...(ph20(h.phone)?{phone:ph20(h.phone)}:{}),...(h.dob?{birthDate:h.dob}:{}),...(h.gender?{gender:h.gender.toLowerCase()}:{})}));
-    const ok=P.consent!==false,me=P.holders[0];store.set('xtra.me',JSON.stringify({first:me.first,last:me.last,email:me.email,phone:me.phone,dob:me.dob,gender:me.gender}));
+    if(!detailsOk(e))return;
+    const H=evHolders(e).map(h=>({firstName:h.first.trim(),lastName:h.last.trim(),...(/^\S+@\S+\.\S+$/.test(h.email)?{email:h.email.trim()}:{}),...(ph20(h.phone)?{phone:ph20(h.phone)}:{}),...(h.dob?{birthDate:h.dob}:{}),...(h.gender?{gender:h.gender.toLowerCase()}:{})}));
+    const ok=!!P.consent,me=P.holders[0];store.set('xtra.me',JSON.stringify({first:me.first,last:me.last,email:me.email,phone:me.phone,dob:me.dob,gender:me.gender}));
     P.busy=true;render();
     try{const r=await pubPost(`/events/${e.id}/requests`,{items:holdItems(e),buyer:{...H[0],whatsappOptIn:ok,emailOptIn:ok},attendees:H,answers:askAnswers(e)});
       P.reqOut=r;P.busy=false;if(GUEST)GUEST.req=r;
