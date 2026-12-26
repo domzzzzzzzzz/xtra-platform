@@ -95,7 +95,7 @@ function checkRows(I){const e=EVL(I.ev),m=I.map,via=I.via,had=new Set(),seenP=ne
     return out})}
 
 /* ================= the page ================= */
-const invEvents=()=>(S.events||[]).filter(e=>e.status!=='ended').concat((S.events||[]).filter(e=>e.status==='ended'));
+const invEvents=()=>(S.events||[]).filter(e=>!['ended','cancelled'].includes(e.status)).concat((S.events||[]).filter(e=>['ended','cancelled'].includes(e.status)));
 function invEv(){const L=invEvents();if(!INV.ev||!EVL(INV.ev)){const e=L[0];INV.ev=e?e.id:null}return INV.ev&&EVL(INV.ev)}
 const DST={logged:['Test mode',''],sent:['Sent','sent'],delivered:['Delivered','delivered'],read:['Read','read'],failed:['Failed','failed']};
 const dpill=d=>d?`<span class="pill ${DST[d.status]?.[1]||''}" ${d.error?`title="${esc(d.error)}"`:''}>${DST[d.status]?.[0]||esc(d.status)}</span>`:'<span class="mute">–</span>';
@@ -107,7 +107,7 @@ const buyersLine=e=>e.orders?`<p class="hint" style="margin:0 0 12px">${e.orders
 /** `inEvent`: the Invites tab of an event page, which has its own heading and needs no event picker. */
 function vInvites(inEvent){const e=inEvent?EVL(S.evSel):invEv();
   if(INV.imp&&e)return vImport(e);
-  const add=e&&e.status!=='ended';
+  const add=e&&!['ended','cancelled'].includes(e.status);
   const top=(inEvent?(_,__,x)=>x:head)('Invites','Free tickets by WhatsApp and email. Add guests one by one, or import an Excel or CSV sheet.',add?`<div class="topacts"><button class="btn ghost" data-a="impopen">${ic('upload')}Import a sheet</button><button class="btn" data-a="invadd">Add a guest</button></div>`:'');
   if(!S.events)return top+'<div class="loading">Loading…</div>';
   if(!e)return top+`<div class="bigbox empty">No events yet. Create an event first, then invite guests to it.<div style="margin-top:14px"><button class="btn" data-a="go" data-v="events">Go to Events</button></div></div>`;

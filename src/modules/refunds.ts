@@ -7,7 +7,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { MANAGERS, parse, venueAccess } from '../lib/http.js';
 import { AppError, conflict, notFound } from '../lib/errors.js';
@@ -44,6 +44,44 @@ async function tellGuest(venueId: string, guestId: string | null, phone: string 
   await notifyGuest({ channel: waOn('xtra_refund') ? 'both' : 'email', phone, email, venueId, guestId: guestId ?? undefined, ...msg });
 }
 
+type Order = typeof schema.ticketOrders.$inferSelect;
+/** After this long, a refund that never finished (the server stopped) may be tried again. */
+export const REFUND_STALE_MS = 10 * 60_000;
+
+/**
+ * Give a whole paid order back, once. `fees: false` keeps the booking fee.
+ * When the money does not go back, the order stays paid, keeps the reason in
+ * `refundError`, and this throws it.
+ */
+export async function refundOrder(o: Order, x: { fees: boolean; reason?: string | null; by: string | null; /** Send the usual refund message. */ tell: boolean }) {
+  const venuePart = o.subtotal - o.discount;
+  const amount = x.fees ? o.total : Math.min(o.total, venuePart);
+  const [mine] = await db.update(schema.ticketOrders).set({ refundStartedAt: new Date(), refundError: null })
+    .where(and(eq(schema.ticketOrders.id, o.id), eq(schema.ticketOrders.status, 'paid'),
+      or(isNull(schema.ticketOrders.refundStartedAt), lt(schema.ticketOrders.refundStartedAt, new Date(Date.now() - REFUND_STALE_MS))))).returning();
+  if (!mine) throw conflict('This order is already refunded, or is being refunded right now', 'already_refunded');
+  const pay = await paidPayment('tickets', o.id);
+  let r: Awaited<ReturnType<typeof giveBack>>;
+  try {
+    r = await giveBack(pay, amount);
+  } catch (e) {
+    await db.update(schema.ticketOrders).set({ refundStartedAt: null, refundError: (e as Error).message.slice(0, 300) }).where(eq(schema.ticketOrders.id, o.id));
+    throw e;
+  }
+  await db.transaction(async (tx) => {
+    await tx.update(schema.ticketOrders).set({ status: 'refunded', refundedAt: new Date(), refundedAmount: amount }).where(eq(schema.ticketOrders.id, o.id));
+    if (pay) await tx.update(schema.payments).set({ status: 'refunded' }).where(eq(schema.payments.id, pay.id));
+    await tx.insert(schema.refunds).values({ venueId: o.venueId, purpose: 'tickets', refId: o.id, paymentId: pay?.id ?? null, amount, venueAmount: venuePart,
+      method: r.method, providerRef: r.ref, reason: x.reason || null, by: x.by });
+    if (o.guestId && venuePart > 0) {
+      await tx.update(schema.venueGuests).set({ totalSpend: sql`greatest(${schema.venueGuests.totalSpend} - ${venuePart}, 0)` })
+        .where(and(eq(schema.venueGuests.venueId, o.venueId), eq(schema.venueGuests.guestId, o.guestId)));
+    }
+  });
+  if (x.tell && amount > 0) await tellGuest(o.venueId, o.guestId, o.buyerPhone, o.buyerEmail, { what: 'ticket order', amount, code: o.code, method: r.method });
+  return { amount, method: r.method };
+}
+
 export default async function refunds(app: FastifyInstance) {
   /** Paid and refunded orders of an event, newest first, for the Orders list. */
   app.get<{ Params: { venueId: string; eventId: string } }>('/venues/:venueId/events/:eventId/orders', async (req) => {
@@ -63,7 +101,7 @@ export default async function refunds(app: FastifyInstance) {
         id: o.id, code: o.code, status: o.status, name: g ? `${g.firstName} ${g.lastName}`.trim() : t[0] ? `${t[0].first} ${t[0].last}`.replace(/ \+\d+$/, '').trim() : '', phone: o.buyerPhone, email: o.buyerEmail,
         tickets: t.length, checkedIn: t.filter((x) => x.inAt).length,
         holders: t.map((x) => ({ name: `${x.first} ${x.last}`.trim(), type: x.type })), ticketPrice: o.subtotal - o.discount, fees: o.fee + o.feeVat, total: o.total,
-        paidAt: o.paidAt, refundedAt: o.refundedAt, refundedAmount: o.refundedAmount, answers: o.answers ?? {},
+        paidAt: o.paidAt, refundedAt: o.refundedAt, refundedAmount: o.refundedAmount, refundError: o.status === 'paid' ? o.refundError : null, answers: o.answers ?? {},
         door: o.payMethod, addons: extras.filter((x) => x.orderId === o.id).map((x) => ({ name: x.name, qty: x.qty, given: Boolean(x.givenAt) })),
       };
     });
@@ -82,29 +120,12 @@ export default async function refunds(app: FastifyInstance) {
     if (o.status === 'refunded') throw conflict('This order is already refunded', 'already_refunded');
     if (o.status !== 'paid') throw conflict('Only paid orders can be refunded', 'not_paid');
     const used = await db.select({ id: schema.tickets.id }).from(schema.tickets).where(and(eq(schema.tickets.orderId, o.id), sql`${schema.tickets.checkedInAt} is not null`));
-    if (used.length) throw conflict(`${used.length} ticket${used.length > 1 ? 's were' : ' was'} already scanned at the door`, 'already_used');
-    const venuePart = o.subtotal - o.discount;
-    const amount = b.fees ? o.total : Math.min(o.total, venuePart);
-    const pay = await paidPayment('tickets', o.id);
-    const r = await giveBack(pay, amount);
-    // Lock and flip once, so two clicks cannot refund twice.
-    const done = await db.transaction(async (tx) => {
-      const [u] = await tx.update(schema.ticketOrders).set({ status: 'refunded', refundedAt: new Date(), refundedAmount: amount })
-        .where(and(eq(schema.ticketOrders.id, o.id), eq(schema.ticketOrders.status, 'paid'))).returning();
-      if (!u) return null;
-      if (pay) await tx.update(schema.payments).set({ status: 'refunded' }).where(eq(schema.payments.id, pay.id));
-      const [row] = await tx.insert(schema.refunds).values({ venueId: o.venueId, purpose: 'tickets', refId: o.id, paymentId: pay?.id ?? null, amount, venueAmount: venuePart,
-        method: r.method, providerRef: r.ref, reason: b.reason || null, by: user.sub }).returning();
-      if (o.guestId && venuePart > 0) {
-        await tx.update(schema.venueGuests).set({ totalSpend: sql`greatest(${schema.venueGuests.totalSpend} - ${venuePart}, 0)` })
-          .where(and(eq(schema.venueGuests.venueId, o.venueId), eq(schema.venueGuests.guestId, o.guestId)));
-      }
-      return row;
-    });
-    if (!done) throw conflict('This order is already refunded', 'already_refunded');
-    if (amount > 0) await tellGuest(o.venueId, o.guestId, o.buyerPhone, o.buyerEmail, { what: 'ticket order', amount, code: o.code, method: r.method });
+    // A cancelled event owes everyone, also guests who were already inside.
+    const [ev] = await db.select({ status: schema.events.status }).from(schema.events).where(eq(schema.events.id, o.eventId));
+    if (used.length && ev?.status !== 'cancelled') throw conflict(`${used.length} ticket${used.length > 1 ? 's were' : ' was'} already scanned at the door`, 'already_used');
+    const r = await refundOrder(o, { fees: b.fees, reason: b.reason, by: user.sub, tell: true });
     await notifyWaitlist(o.eventId);
-    return { refunded: amount, method: r.method };
+    return { refunded: r.amount, method: r.method };
   });
 
   /** Give a booking deposit back. Not after it came off a paid bill. */

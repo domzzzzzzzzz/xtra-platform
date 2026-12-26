@@ -246,6 +246,13 @@
       "when": 1798282415402,
       "tag": "0034_bill_discount",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798282784791,
+      "tag": "0035_event_cancel_reminders",
+      "breakpoints": true
     }
   ]
 }

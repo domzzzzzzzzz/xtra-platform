@@ -636,6 +636,13 @@ export const events = pgTable('events', {
   doorSales: boolean('door_sales').notNull().default(false),
   /** One message to a guest who reached payment and did not finish. Off unless switched on. */
   finishReminder: boolean('finish_reminder').notNull().default(false),
+  /** Remind everyone with a ticket this many hours before the start. Null = off. */
+  remindHours: integer('remind_hours'),
+  /** Set once, with status = cancelled. Then every paid order is refunded and its guests are told. */
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelledBy: uuid('cancelled_by').references(() => users.id),
+  /** What guests read about why, in the venue's own words. */
+  cancelReason: text('cancel_reason'),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('events_venue_slug_uq').on(t.venueId, t.slug)]);
 
@@ -789,6 +796,14 @@ export const ticketOrders = pgTable('ticket_orders', {
   /** Sold at the door: who sold it and how the guest paid. The venue holds this money, XTRA never sees it. */
   soldBy: uuid('sold_by').references(() => users.id),
   payMethod: text('pay_method').$type<'cash' | 'card' | 'instapay'>(),
+  /** Taken before the money goes back, so one order is never refunded twice at the same time. */
+  refundStartedAt: timestamp('refund_started_at', { withTimezone: true }),
+  /** Why the last refund did not go through. */
+  refundError: text('refund_error'),
+  /** The event was cancelled and this order was handled (refund tried, guests told). */
+  cancelToldAt: timestamp('cancel_told_at', { withTimezone: true }),
+  /** The start time its guests were reminded of. A moved event reminds them again. */
+  remindedFor: timestamp('reminded_for', { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('ticket_orders_code_uq').on(t.code), uniqueIndex('ticket_orders_invite_uq').on(t.inviteToken), index('ticket_orders_event_idx').on(t.eventId, t.status)]);
 

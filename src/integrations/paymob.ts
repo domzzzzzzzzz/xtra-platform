@@ -85,7 +85,8 @@ export async function refundTransaction(transactionId: string, amount: number): 
     method: 'POST',
     headers: { Authorization: `Token ${config.paymob.secretKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ transaction_id: transactionId, amount_cents: amount }),
-  });
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => { throw new Error('Paymob did not answer. Look at this payment in Paymob before you try again.'); });
   const text = await res.text();
   if (!res.ok) throw new Error(`Paymob refund failed: ${res.status} ${text.slice(0, 200)}`);
   let data: { id?: number | string; success?: boolean; data?: { message?: string } } = {};

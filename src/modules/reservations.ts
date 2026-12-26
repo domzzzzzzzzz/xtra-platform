@@ -494,7 +494,7 @@ export type DoorGuest = { vip: boolean; visits: number; tags: string[]; birthDat
 export type CheckInResult =
   | ({ ok: true; type: 'booking'; name: string; party: number; arrivedCount: number; table: string | null; minSpend: number; note: string; needsId?: boolean; minAge?: number } & DoorGuest)
   | ({ ok: true; type: 'ticket'; name: string; ticketType: string; event: string; seat: string | null; /** Bought with the tickets: hand them over. */ extras: { id: string; name: string; qty: number; givenAt: Date | null }[]; needsId?: boolean; minAge?: number } & DoorGuest)
-  | { ok: false; reason: 'unknown' | 'already_in' | 'not_confirmed' | 'wrong_night' | 'wrong_venue' | 'transferred' | 'nfc_only' | 'qr_only' | 'phone_tap'; name?: string; at?: Date | null; to?: string }
+  | { ok: false; reason: 'unknown' | 'already_in' | 'event_cancelled' | 'not_confirmed' | 'wrong_night' | 'wrong_venue' | 'transferred' | 'nfc_only' | 'qr_only' | 'phone_tap'; name?: string; at?: Date | null; to?: string }
   /** A card or wristband nobody has yet: the door can give it to a guest of one of these events. */
   | { ok: false; reason: 'tag_unlinked'; events: { id: string; title: string; startsAt: Date }[]; name?: string; at?: Date | null; to?: string };
 
@@ -596,6 +596,7 @@ export async function checkIn(venueId: string, raw: string, opts: { idOk?: boole
   if (t) {
     const name = `${t.t.firstName} ${t.t.lastName}`.trim();
     if (t.e.venueId !== venueId) return { ok: false, reason: 'wrong_venue', name };
+    if (t.e.status === 'cancelled') return { ok: false, reason: 'event_cancelled', name };
     if (t.o.status !== 'paid') return { ok: false, reason: 'not_confirmed', name };
     if (nightOf(t.e.startsAt, venue.timezone) !== tonight) return { ok: false, reason: 'wrong_night', name };
     if (t.t.checkedInAt) return { ok: false, reason: 'already_in', name, at: t.t.checkedInAt };

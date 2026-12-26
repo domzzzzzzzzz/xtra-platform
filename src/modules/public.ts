@@ -16,6 +16,7 @@ import { appleImages, livePass, loadPass } from './passes.js';
 const passLink = (link?: string | null) => (link ? `${config.publicAppUrl}/p/${link}` : null);
 const movedView = (v: Record<string, unknown>) => ({ type: 'ticket', transferred: true, transferredTo: v.transferredTo, name: v.name, event: v.event, venue: v.venue, startsAt: v.startsAt, ticketType: v.ticketType });
 import { config } from '../config.js';
+import { eventOff } from '../lib/errors.js';
 import { qrPng } from '../integrations/qr.js';
 import { acceptReservation, bookingInput, createBooking, statusUrl } from './reservations.js';
 import { startPayment } from './payments.js';
@@ -183,6 +184,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       throw notFound('Pass not found');
     }
     const p = await loadPass(ref.qrToken);
+    if (p?.off) throw eventOff(p.off, p.view.venue);
     if (!p || p.info.voided) throw notFound('Pass not found');
     const viewer = await viewerPhone(req);
     if (!mayOpen(ref, viewer)) {

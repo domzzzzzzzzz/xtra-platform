@@ -21,6 +21,7 @@ Create these in WhatsApp Manager → Message templates. For all of them:
 | `xtra_birthday` | Marketing | Hi {{1}}, your birthday is coming up and we would love to celebrate with you. Book your table now. | Nour | Book a table | book/lumen-rooftop |
 | `xtra_winback` | Marketing | Hi {{1}}, it has been a while and we miss you. Come back this week, your table is waiting. | Nour | Book a table | book/lumen-rooftop |
 | `xtra_ticket_finish` | Marketing | Hi {{1}}, your order for {{2}} on {{3}} was not finished, so nothing was charged. Tickets are still available if you want to come. | Nour · Afro Night · Sat 5 Dec, 10:00 pm | Get my tickets | e/<event id> |
+| `xtra_event_reminder` | Utility | Hi {{1}}, this is a reminder of your ticket for {{2}} on {{3}}. The address is {{4}}. Please have your ticket ready at the door when you arrive. | Nour · Afro Night · Sat 5 Dec, 10:00 pm · North Coast, Km 125 | Open ticket | t/abc123 |
 | `xtra_refund` | Utility | Hi {{1}}, we refunded {{2}} for your {{3}} (order {{4}}). It goes back to the card or wallet you paid with. Banks usually show it within 5 to 14 days. | Nour · EGP 1,057 · 2 tickets to Afro Night · Z43E7V | | |
 | `xtra_waitlist_open` | Utility | Hi {{1}}, an update on your waitlist request for {{2}} on {{3}}: a place is now open. Places are held for whoever completes the booking first. | Nour · Afro Night · Sat 5 Dec, 10:00 pm | Get tickets | e/<event id> |
 | `xtra_table_ready` | Utility | Hi {{1}}, your table for {{2}} guests is ready. Please come to the host in the next 15 minutes so we can keep it for you. | Nour · 4 | | |
@@ -40,6 +41,10 @@ The last three (refund, waitlist, morning report) are new. Until Meta approves t
 `xtra_table_ready` and `xtra_table_open` are for the table waitlist (Settings → Waitlist, off by default). They are new too: until approved, the waitlist messages go by email only, and walk-ins without an email get nothing. Add both names to `WHATSAPP_NEW_TEMPLATES` once approved. Ticket transfers reuse the approved `xtra_ticket`.
 
 `xtra_ticket_finish` is the reminder for unfinished orders (an event's Settings → *Remind guests who did not finish*, off by default). It only goes to guests who agreed to offers. Until it is approved and in `WHATSAPP_NEW_TEMPLATES`, the reminder goes by email only.
+
+`xtra_event_reminder` is the reminder before an event (an event's Settings → *Remind guests before the event*, off by default). Not submitted yet. Until it is approved and in `WHATSAPP_NEW_TEMPLATES`, the reminder goes by email, and a guest with no email gets `xtra_ticket` again. Events that send the QR in the chat also send `xtra_ticket_qr` again.
+
+A cancelled event needs no new template: it uses `xtra_booking_cancelled`, with {{2}} = the event and its date, and {{3}} = the venue's own line and what happens to the money.
 
 ## Invitations with a picture or video, and the QR in the chat (added 2026-12-12)
 

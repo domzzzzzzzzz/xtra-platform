@@ -438,6 +438,31 @@ export const ticketUrl = (link: string) => `${config.publicAppUrl}/t/${link}`;
 
 type Channel = 'whatsapp' | 'email';
 
+/** An order's tickets with their type and seat, the guest's own first and +1s last. */
+export const ticketRows = (orderId: string) => db.select({ t: schema.tickets, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label }).from(schema.tickets)
+  .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
+  .leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
+  .where(eq(schema.tickets.orderId, orderId)).orderBy(asc(schema.tickets.plusOne));
+export type TicketRow = Awaited<ReturnType<typeof ticketRows>>[number];
+
+/** Who to write to about an order. Someone with their own number or email hears it themselves; the rest is the buyer's. */
+export type Reach = { buyer: boolean; firstName: string; phone: string | null; email: string | null; tickets: TicketRow[] };
+export function reachOf(o: Order, rows: TicketRow[], buyerName?: string): Reach[] {
+  const phone = o.buyerPhone ? normalizePhone(o.buyerPhone) : null, email = o.buyerEmail?.toLowerCase() || null;
+  const buyer: Reach = { buyer: true, firstName: buyerName || rows[0]?.t.firstName || 'there', phone, email, tickets: [] };
+  const others = new Map<string, Reach>();
+  for (const x of rows) {
+    const p = x.t.phone ? normalizePhone(x.t.phone) : null, e = x.t.email?.toLowerCase() || null;
+    const ownPhone = p && p !== phone ? p : null, ownEmail = e && e !== email ? e : null;
+    if (!ownPhone && !ownEmail && !x.t.transfers) { buyer.tickets.push(x); continue; }
+    const key = ownPhone ?? ownEmail ?? x.t.id;
+    const was = others.get(key);
+    if (was) was.tickets.push(x);
+    else others.set(key, { buyer: false, firstName: /^Guest( of)?$/.test(x.t.firstName) ? 'there' : x.t.firstName || 'there', phone: ownPhone, email: ownEmail, tickets: [x] });
+  }
+  return [buyer, ...others.values()].filter((r) => r.phone || r.email);
+}
+
 /**
  * `pay` is what the payment page charged and the add-ons in that amount. A guest who changed
  * their add-ons after opening it and then paid the old page gets what they paid for, nothing more.
@@ -468,10 +493,9 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[]; /** On
   const [event] = await db.select().from(schema.events).where(eq(schema.events.id, o.eventId));
   const [venue] = await db.select().from(schema.venues).where(eq(schema.venues.id, o.venueId));
   if (o.guestId && !invite) await recordSpend(db, o.venueId, o.guestId, o.subtotal - o.discount, o.id, 'tickets', false);
-  const rows = await db.select({ t: schema.tickets, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label }).from(schema.tickets)
-    .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
-    .leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
-    .where(eq(schema.tickets.orderId, o.id)).orderBy(asc(schema.tickets.plusOne));
+  // Paid in the moment the event was cancelled: no ticket goes out, event-cancel.ts gives the money back.
+  if (event.status === 'cancelled') return;
+  const rows = await ticketRows(o.id);
   const list = opts.only ? rows.filter((x) => opts.only!.includes(x.t.id)) : rows;
   if (!list.length) return;
   const when = event.startsAt.toLocaleString('en-GB', { timeZone: venue.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
