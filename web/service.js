@@ -138,7 +138,7 @@ const OFF={on:false,q:[],lt:{},flushing:false,sent:0,fail:[]};
 try{OFF.q=JSON.parse(store.get('xtra.off.q')||'[]');OFF.lt=JSON.parse(store.get('xtra.off.lt')||'{}')}catch(_){OFF.q=[];OFF.lt={}}
 const offSave=()=>{store.set('xtra.off.q',OFF.q.length?JSON.stringify(OFF.q):null);store.set('xtra.off.lt',OFF.q.length?JSON.stringify(OFF.lt):null)};
 const cacheKey=u=>'xtra.c:'+u;
-const cachable=u=>u==='/auth/me'||u==='/platform'||/^\/venues\/[^/]+(\/(floor|menu|tabs|reservations|guests|tiers|events|promos|campaigns|staff|roles|slots|kitchen|guestlist|promoters|shift|automations|inbox)\b.*)?$/.test(u.split('?')[0]);
+const cachable=u=>u==='/auth/me'||u==='/platform'||/^\/venues\/[^/]+(\/(floor|menu|tabs|reservations|guests|tiers|events|promos|campaigns|staff|roles|slots|kitchen|guestlist|promoters|shift|automations|inbox)\b.*)?$/.test(u.split('?')[0])&&!/\/inbox(\?|\/unread)/.test(u);
 const QUEUE=/^\/venues\/[^/]+\/tabs\/([^/]+)\/(items|remove|send|ask-bill)$/;
 const isNet=e=>e instanceof TypeError||e?.status>=502&&e?.status<=504||e?.offline;
 const _api=api;
