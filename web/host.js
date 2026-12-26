@@ -36,7 +36,7 @@ const vipBadge=r=>r.vip?`<span class="vipb"><i class="vip" aria-hidden="true"></
 const visitTxt=n=>n>1?`${n} visits here`:n===1?'Second visit':'First visit';
 function idCheckView(r,tok){
   return `<div class="idchk">${vipBadge(r)}<b class="idk">Check ID before letting in</b><h2>${esc(r.name)}</h2>
-    <div class="idmeta">${r.type==='ticket'?`${esc(r.ticketType)}${r.seat?' · '+esc(r.seat):''} · ${esc(r.event)}`:`${r.arrivedCount} of ${r.party} in · Table ${esc(r.table||'—')}`}<br>${visitTxt(r.visits)}</div>
+    <div class="idmeta">${r.type==='ticket'?`${esc(r.ticketType)}${r.seat?' · '+esc(r.seat):''} · ${esc(r.event)}`:r.host!=null?`${r.table?'Table '+esc(r.table):'No table yet'} · ${esc(r.host)}`:`${r.arrivedCount} of ${r.party} in · Table ${esc(r.table||'—')}`}<br>${visitTxt(r.visits)}</div>
     ${ageLine(r)}</div>
     <div class="stack"><button class="btn teal" data-a="idok" data-v="${esc(tok)}">ID matches, let in</button><button class="btn warn" data-a="awayp" data-v="${esc(r.name)}">Turn away</button></div>`}
 function awayPicker(name){return `<div class="stack" style="margin-top:0"><p class="mute" style="margin:0">Why${name?` is ${esc(name)}`:''} not coming in?</p><div class="awaygrid">${AWAY.map(x=>`<button class="chip" data-a="awaygo" data-v="${esc(x)}">${x}</button>`).join('')}</div></div>`}
@@ -55,7 +55,7 @@ idlist:v=>{const s=S.sheet;closeSheet();ACT.checkinRaw(s.v)},
 async function doorTap(b){try{HX.door=await POST(vurl('/door/log'),b);paintDoor()}catch(e){toast(e.message)}}
 /* With ID check on, "Check in" from the list asks once that the ID was checked. */
 ACT.checkinRaw=ACT.checkin;
-ACT.checkin=v=>{if(DOORSET().idCheck&&VIEW==='door'){const [k,id]=v.split(':'),row=k==='b'?G(B(id)?.gid)?.name:k==='l'?S.glist.find(l=>l.id===id)?.name:S.tickets.find(t=>t.id===id)?.name;openSheet({k:'idlist',v,name:row||'Guest'});return}
+ACT.checkin=v=>{if(DOORSET().idCheck&&VIEW==='door'){const [k,id]=v.split(':'),row=k==='b'?G(B(id)?.gid)?.name:k==='l'?S.glist.find(l=>l.id===id)?.name:k==='p'?S.bookings.flatMap(b=>b.invited||[]).find(p=>p.id===id)?.name:S.tickets.find(t=>t.id===id)?.name;openSheet({k:'idlist',v,name:row||'Guest'});return}
   Promise.resolve(ACT.checkinRaw(v)).then(()=>setTimeout(doorLoad,600))};
 
 /* ---------- table waitlist ---------- */

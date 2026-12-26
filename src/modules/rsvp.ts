@@ -26,6 +26,7 @@ import { rsvpInvite } from './guest-messages.js';
 import { chatReady } from './wa-replies.js';
 import { maskPhone } from './pass-access.js';
 import { passTokens, walletChanged } from './passes.js';
+import { answerSeat, finishSeats, seatInvite, seatView } from './table-guests.js';
 import { availability, byCount, expireHolds, placeOf, sendTickets } from './ticketing-service.js';
 import { notifyWaitlist, waOn } from './waitlist.js';
 
@@ -256,7 +257,7 @@ export async function finishReplies(olderThanMs = 10 * 60_000) {
   return waiting.length;
 }
 export function startRsvpSweeper() {
-  const t = setInterval(() => { finishReplies().catch(() => {}); }, 60_000);
+  const t = setInterval(() => { finishReplies().catch(() => {}); finishSeats().catch(() => {}); }, 60_000);
   t.unref();
   return t;
 }
@@ -272,6 +273,8 @@ async function byToken(token: string) {
 }
 
 export async function inviteMeta(token: string) {
+  const seat = await seatInvite(token);
+  if (seat) return { title: `You're invited · ${seat.title}`, color: seat.v.settings.color ?? '#12153f' };
   const { e, v } = await byToken(token);
   return { title: `You're invited · ${e.title}`, color: e.color ?? v.settings.color ?? '#12153f' };
 }
@@ -297,9 +300,17 @@ async function view(token: string) {
 }
 
 export default async function rsvp(app: FastifyInstance) {
-  app.get<{ Params: { token: string } }>('/public/invite/:token', async (req) => view(req.params.token));
+  app.get<{ Params: { token: string } }>('/public/invite/:token', async (req) => (await seatInvite(req.params.token)) ? seatView(req.params.token) : view(req.params.token));
 
   app.post<{ Params: { token: string } }>('/public/invite/:token/answer', async (req) => {
+    // An invitation to a host's table, not to an event.
+    const seat = await seatInvite(req.params.token);
+    if (seat) {
+      limit(`rsvp:${seat.p.id}`, 20, 3600_000);
+      limit(`rsvp-ip:${clientIp(req)}`, 60, 600_000);
+      await answerSeat(seat.p.id, parse(answerInput, req.body));
+      return seatView(req.params.token);
+    }
     const { o } = await byToken(req.params.token);
     limit(`rsvp:${o.id}`, 20, 3600_000);
     limit(`rsvp-ip:${clientIp(req)}`, 60, 600_000);

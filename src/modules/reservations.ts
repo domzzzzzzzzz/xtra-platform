@@ -12,6 +12,8 @@ import { nightOf, prettyDate } from '../lib/dates.js';
 import { notifyGuest } from '../integrations/notify.js';
 import * as M from './guest-messages.js';
 import { config } from '../config.js';
+import { holdsTable, openTabAt, seatOf, tablesOf } from './booking-tables.js';
+import { tablesMoved, tellInvitedOff } from './table-guests.js';
 import { cleanMenus, depositOf, openSlots, sittingNow, withMenus } from './sittings.js';
 import { upsertGuest, ensureVenueGuest, recordSpend } from './guests-service.js';
 import { orderAddons, placeOf } from './ticketing-service.js';
@@ -93,7 +95,7 @@ export async function createBooking(venue: Venue, input: z.infer<typeof bookingI
     }
     if (input.tableId) {
       const [taken] = await tx.select({ id: schema.reservations.id }).from(schema.reservations).where(and(
-        eq(schema.reservations.tableId, input.tableId), eq(schema.reservations.date, input.date), inArray(schema.reservations.status, [...LIVE]),
+        holdsTable(input.tableId), eq(schema.reservations.date, input.date), inArray(schema.reservations.status, [...LIVE]),
         // Iftar and suhoor share a table; anything without a sitting has it all night.
         ...(slot.name ? [or(eq(schema.reservations.sitting, ''), eq(schema.reservations.slotId, slot.id))!] : [])));
       if (taken) throw conflict('That table was just taken. Please pick another.', 'table_taken');
@@ -162,7 +164,8 @@ export async function venueOf(id: string) {
  * pass and any deposit receipt; every other guest with a contact gets their pass.
  */
 export async function sendConfirmed(r: Reservation, venue: Venue) {
-  const party = await db.select().from(schema.reservationGuests).where(eq(schema.reservationGuests.reservationId, r.id));
+  // People the host invited hear from table-guests.ts.
+  const party = await db.select().from(schema.reservationGuests).where(and(eq(schema.reservationGuests.reservationId, r.id), isNull(schema.reservationGuests.rsvp)));
   const g = await bookerOf(r);
   for (const p of party) {
     if (p.isBooker) {
@@ -234,7 +237,7 @@ export default async function reservations(app: FastifyInstance) {
     return rows.map(({ r, g }) => ({
       ...r,
       guest: { id: g.id, firstName: g.firstName, lastName: g.lastName, phone: g.phone, email: g.email, instagram: g.instagram, gender: g.gender },
-      party: party.filter((p) => p.reservationId === r.id).map(({ qrToken: _q, ...p }) => p),
+      party: party.filter((p) => p.reservationId === r.id).map(({ qrToken: _q, inviteToken: _i, rsvpChat: _c, ...p }) => p),
     }));
   });
 
@@ -247,6 +250,9 @@ export default async function reservations(app: FastifyInstance) {
     const { user } = await venueAccess(req, req.params.venueId, MANAGERS);
     const venue = await venueOf(req.params.venueId);
     const input = parse(bookingInput.extend({
+      // A company can fill the whole place; guests online are held to 50.
+      partySize: z.number().int().min(1).max(1000).optional(),
+      menus: z.array(z.object({ id: z.string().uuid(), qty: z.number().int().min(0).max(1000) })).max(30).default([]),
       depositMode: z.enum(['link', 'paid', 'none']).default('link'),
       source: z.string().max(40).default('Phone call'),
     }), req.body);
@@ -295,15 +301,17 @@ export default async function reservations(app: FastifyInstance) {
     const tableId = b.tableId ?? r.tableId;
     if (!tableId) throw badRequest('Pick a table first', 'no_table');
     if (tableId !== r.tableId) await checkTable(req.params.venueId, tableId, r);
+    const was = r, extraTables = r.extraTables.filter((t) => t !== tableId);
     if (r.status !== 'arrived') {
-      [r] = await db.update(schema.reservations).set({ status: 'arrived', arrivedAt: new Date(), tableId }).where(eq(schema.reservations.id, r.id)).returning();
+      [r] = await db.update(schema.reservations).set({ status: 'arrived', arrivedAt: new Date(), tableId, extraTables }).where(eq(schema.reservations.id, r.id)).returning();
       await db.update(schema.reservationGuests).set({ checkedInAt: new Date() })
-        .where(and(eq(schema.reservationGuests.reservationId, r.id), sql`${schema.reservationGuests.checkedInAt} is null`));
+        .where(and(eq(schema.reservationGuests.reservationId, r.id), isNull(schema.reservationGuests.rsvp), sql`${schema.reservationGuests.checkedInAt} is null`));
       await recordSpend(db, req.params.venueId, r.guestId, 0, r.id, 'visit', true);
     } else if (tableId !== r.tableId) {
-      [r] = await db.update(schema.reservations).set({ tableId }).where(eq(schema.reservations.id, r.id)).returning();
+      [r] = await db.update(schema.reservations).set({ tableId, extraTables }).where(eq(schema.reservations.id, r.id)).returning();
       walletChanged(passTokens.reservation(r.id));
     }
+    if (tableId !== was.tableId) await tablesMoved(was, r);
     // Without food and drinks there is no bill: the table is in use until staff free it ("complete").
     if (!(await venueOf(r.venueId)).features.includes('ordering')) {
       [r] = await db.update(schema.reservations).set({ seatedAt: r.seatedAt ?? new Date() }).where(eq(schema.reservations.id, r.id)).returning();
@@ -321,7 +329,12 @@ export default async function reservations(app: FastifyInstance) {
   /* Check in from the door list without scanning: the whole party, or one ticket. */
   app.post<{ Params: P }>('/venues/:venueId/checkin/manual', async (req) => {
     await venueAccess(req, req.params.venueId, DOOR);
-    const b = parse(z.object({ reservationId: z.string().uuid().optional(), ticketId: z.string().uuid().optional() }), req.body);
+    const b = parse(z.object({ reservationId: z.string().uuid().optional(), ticketId: z.string().uuid().optional(), /** One invited guest of a hosted booking. */ passId: z.string().uuid().optional() }), req.body);
+    if (b.passId) {
+      const [p] = await db.select({ qr: schema.reservationGuests.qrToken }).from(schema.reservationGuests).where(eq(schema.reservationGuests.id, b.passId));
+      if (!p) throw notFound('Guest not found');
+      return checkIn(req.params.venueId, p.qr, { idOk: true, byName: true });
+    }
     if (b.ticketId) {
       const [t] = await db.select({ qr: schema.tickets.qrToken }).from(schema.tickets).where(eq(schema.tickets.id, b.ticketId));
       if (!t) throw notFound('Ticket not found');
@@ -329,7 +342,7 @@ export default async function reservations(app: FastifyInstance) {
     }
     if (!b.reservationId) throw badRequest('Pick a booking or a ticket');
     const r = await loadRes(req.params.venueId, b.reservationId);
-    const party = await db.select().from(schema.reservationGuests).where(eq(schema.reservationGuests.reservationId, r.id));
+    const party = await db.select().from(schema.reservationGuests).where(and(eq(schema.reservationGuests.reservationId, r.id), isNull(schema.reservationGuests.rsvp)));
     let last: CheckInResult = { ok: false, reason: 'unknown' };
     for (const p of party) if (!p.checkedInAt) last = await checkIn(req.params.venueId, p.qrToken, { idOk: true });
     const booker = party.find((p) => p.isBooker);
@@ -378,12 +391,12 @@ export default async function reservations(app: FastifyInstance) {
     const [tab] = await db.select().from(schema.tabs).where(and(eq(schema.tabs.reservationId, r.id), eq(schema.tabs.status, 'open')));
     if (tab && b.tableId !== tab.tableId) {
       if (!b.tableId) throw badRequest('A seated booking needs a table', 'seated');
-      const [busy] = await db.select({ id: schema.tabs.id }).from(schema.tabs).where(and(eq(schema.tabs.tableId, b.tableId), eq(schema.tabs.status, 'open')));
-      if (busy) throw conflict('Someone is sitting at that table', 'table_taken');
+      const busy = await openTabAt(db, b.tableId);
+      if (busy && busy.id !== tab.id) throw conflict('Someone is sitting at that table', 'table_taken');
       await db.update(schema.tabs).set({ tableId: b.tableId }).where(eq(schema.tabs.id, tab.id));
     }
-    const [u] = await db.update(schema.reservations).set({ tableId: b.tableId }).where(eq(schema.reservations.id, r.id)).returning();
-    if (u.tableId !== r.tableId) walletChanged(passTokens.reservation(r.id));
+    const [u] = await db.update(schema.reservations).set({ tableId: b.tableId, extraTables: b.tableId ? r.extraTables.filter((t) => t !== b.tableId) : [] }).where(eq(schema.reservations.id, r.id)).returning();
+    if (u.tableId !== r.tableId) { await tablesMoved(r, u); walletChanged(passTokens.reservation(r.id)); }
     return u;
   });
 
@@ -403,6 +416,7 @@ export default async function reservations(app: FastifyInstance) {
       if (status === 'cancelled') {
         const venue = await venueOf(r.venueId), g = await bookerOf(u);
         await tell(venue, { ...g, guestId: g.id }, M.bookingCancelled(venue, g, u));
+        await tellInvitedOff(venue, u);
       }
       return u;
     });
@@ -421,8 +435,8 @@ export default async function reservations(app: FastifyInstance) {
       .filter((r) => !now || !r.sitting || r.slotId === now.id);
     const open = await db.select().from(schema.tabs).where(and(eq(schema.tabs.venueId, venue.id), eq(schema.tabs.status, 'open')));
     const tables = items.filter((i) => i.kind === 'table' || i.kind === 'sofa').map((t) => {
-      const booking = res.find((r) => r.tableId === t.id) ?? null;
-      const tab = open.find((x) => x.tableId === t.id) ?? null;
+      const booking = res.find((r) => tablesOf(r).includes(t.id)) ?? null;
+      const tab = open.find((x) => x.tableId === t.id || (booking && x.reservationId === booking.id)) ?? null;
       // free | booked | waiting (accepted, not paid) | arrived | seated (tab open)
       const state = tab ? 'seated' : !booking ? 'free' : booking.status === 'arrived' ? 'arrived'
         : booking.status === 'confirmed' ? 'booked' : 'waiting';
@@ -480,7 +494,7 @@ export async function checkTable(venueId: string, tableId: string, r: Reservatio
     .where(and(eq(schema.floorItems.id, tableId), eq(schema.floorItems.venueId, venueId), inArray(schema.floorItems.kind, ['table', 'sofa'])));
   if (!t || !t.enabled) throw badRequest('That table is not available', 'table_unavailable');
   const [clash] = await db.select({ id: schema.reservations.id }).from(schema.reservations).where(and(
-    eq(schema.reservations.tableId, tableId), eq(schema.reservations.date, r.date), ne(schema.reservations.id, r.id),
+    holdsTable(tableId), eq(schema.reservations.date, r.date), ne(schema.reservations.id, r.id),
     r.sitting && r.slotId ? or(eq(schema.reservations.sitting, ''), eq(schema.reservations.slotId, r.slotId))
       : or(eq(schema.reservations.slotLabel, r.slotLabel), ne(schema.reservations.sitting, '')),
     inArray(schema.reservations.status, [...LIVE]),
@@ -492,7 +506,7 @@ export async function checkTable(venueId: string, tableId: string, r: Reservatio
 export type DoorGuest = { vip: boolean; visits: number; tags: string[]; birthDate: string | null; age: number | null };
 
 export type CheckInResult =
-  | ({ ok: true; type: 'booking'; name: string; party: number; arrivedCount: number; table: string | null; minSpend: number; note: string; needsId?: boolean; minAge?: number } & DoorGuest)
+  | ({ ok: true; type: 'booking'; name: string; party: number; arrivedCount: number; table: string | null; minSpend: number; note: string; /** Invited by the booking's host. */ host?: string | null; needsId?: boolean; minAge?: number } & DoorGuest)
   | ({ ok: true; type: 'ticket'; name: string; ticketType: string; event: string; seat: string | null; /** Bought with the tickets: hand them over. */ extras: { id: string; name: string; qty: number; givenAt: Date | null }[]; needsId?: boolean; minAge?: number } & DoorGuest)
   | { ok: false; reason: 'unknown' | 'already_in' | 'event_cancelled' | 'not_confirmed' | 'wrong_night' | 'wrong_venue' | 'transferred' | 'nfc_only' | 'qr_only' | 'phone_tap'; name?: string; at?: Date | null; to?: string }
   /** A card or wristband nobody has yet: the door can give it to a guest of one of these events. */
@@ -567,14 +581,15 @@ export async function checkIn(venueId: string, raw: string, opts: { idOk?: boole
     const { p, r } = rg;
     if (r.venueId !== venueId) return { ok: false, reason: 'wrong_venue', name: p.name };
     if (r.date !== tonight) return { ok: false, reason: 'wrong_night', name: p.name };
-    if (!['confirmed', 'arrived'].includes(r.status)) return { ok: false, reason: 'not_confirmed', name: p.name };
+    if (!['confirmed', 'arrived'].includes(r.status) || (p.rsvp && p.rsvp !== 'yes')) return { ok: false, reason: 'not_confirmed', name: p.name };
     if (p.checkedInAt) return { ok: false, reason: 'already_in', name: p.name, at: p.checkedInAt };
     const who = await doorGuest(venueId, p.guestId ?? (p.isBooker ? r.guestId : null), null);
     let table: string | null = null;
-    if (r.tableId) table = (await db.select({ label: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.id, r.tableId)))[0]?.label ?? null;
+    const at = seatOf(p, r);
+    if (at) table = (await db.select({ label: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.id, at)))[0]?.label ?? null;
     const count = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(schema.reservationGuests)
       .where(and(eq(schema.reservationGuests.reservationId, r.id), sql`${schema.reservationGuests.checkedInAt} is not null`)))[0].n;
-    const base = { ok: true as const, type: 'booking' as const, name: p.name, party: r.partySize, table, minSpend: r.minSpend, note: r.guestNote, ...who };
+    const base = { ok: true as const, type: 'booking' as const, name: p.name, party: r.partySize, table, minSpend: r.minSpend, note: r.guestNote, ...(p.rsvp ? { host: r.hosting?.title ?? null } : {}), ...who };
     if (askId) return { ...base, arrivedCount: await count(), needsId: true, minAge };
     const [mark] = await db.update(schema.reservationGuests).set({ checkedInAt: new Date() })
       .where(and(eq(schema.reservationGuests.id, p.id), sql`${schema.reservationGuests.checkedInAt} is null`)).returning();

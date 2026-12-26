@@ -131,7 +131,7 @@ function live(narrow){let L=VDATA[S.vi].layout,R=roomOf(roomSet(),L);const areas
   L.filter(e=>e.kind==='zone').forEach(z=>{const A=areas.find(a=>a.id===z.area)||{name:'Area'},inZ=TT.filter(t=>area.get(t.id)===z.area),busy=inZ.filter(t=>tstate(t)!=='free').length;
     o+=zoneSVG(z,{name:A.name,sub:inZ.length?`${busy} of ${inZ.length} taken`:'',color:areaCol(areas,z.area),T,tint:false,above:turned})});
   o+=poleSVG(R,T);L.filter(e=>!isT(e)&&e.kind!=='zone').forEach(f=>o+=piece(f,T,R));
-  const sel=S.sheet&&(S.sheet.k==='table'?S.sheet.id:S.sheet.k==='booking'||S.sheet.k==='bill'?B(S.sheet.id)?.table:null);
+  const open=S.sheet&&(S.sheet.k==='booking'||S.sheet.k==='bill')&&B(S.sheet.id),isSel=id=>S.sheet?.k==='table'?S.sheet.id===id:!!open&&holds(open,id);
   TT.forEach(t=>{const st=tstate(t),b=atTable(t.id),occ=['seated','bill','arrived'].includes(st)&&b?Math.min(t.seats,st==='arrived'?b.arrivedN||b.party:Math.max(b.arrivedN,b.party)):0;
     const ink=st==='free'?'var(--ink)':st==='bill'?'var(--billink)':st==='seated'?'var(--seatink)':'var(--chipink)',nm=b?first(b):t.seats+' seats',bx=ebox(t),tag=tableTag(st,b);let after='';
     if(tag){const ts=16,w=tag.t.length*ts*.6+20,h=27,ty=bx.y+bx.h-7,fill={late:'var(--red)',bill:'var(--yellow)',door:'var(--green)'}[tag.c]||'var(--bg)',ti={late:'#fff',bill:'var(--chipink)',door:'var(--chipink)'}[tag.c]||'var(--ink)';
@@ -139,7 +139,7 @@ function live(narrow){let L=VDATA[S.vi].layout,R=roomOf(roomSet(),L);const areas
     if(b&&(isVip(b)||b.note)){const r=topR(t),px=r1(t.x+(r?r*.74:Math.min(bx.w/2-14,44))),py=r1(t.y-(r?r*.74:20));
       after+=isVip(b)?`<circle cx="${px}" cy="${py}" r="11" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/><path transform="translate(${px} ${py}) scale(1.2)" d="M0-5.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4L0 2.6-3 4.2l.6-3.4-2.5-2.4 3.4-.5z" fill="var(--yellow)"/>`
         :`<circle cx="${px}" cy="${py}" r="9" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.6"/><path d="M${px-4} ${py-2}h8M${px-4} ${py+2}h5" stroke="var(--ink)" stroke-width="1.6" stroke-linecap="round"/>`}
-    o+=`<g class="tb${sel===t.id?' sel':''}${filt&&!tableHit(t)?' dim':''}" data-id="${t.id}" tabindex="0" role="button" aria-label="Table ${esc(t.name)}, ${STL[st]}${b?', '+esc(G(b.gid).name):''}" data-a="table" data-v="${t.id}">${tableSVG(t,{fill:SFILL[st],tint:st!=='free',ink,line:nm.length>9?nm.slice(0,8)+'…':nm,occ,after,shade:'filter="url(#fpsh)"'})}</g>`});
+    o+=`<g class="tb${isSel(t.id)?' sel':''}${filt&&!tableHit(t)?' dim':''}" data-id="${t.id}" tabindex="0" role="button" aria-label="Table ${esc(t.name)}, ${STL[st]}${b?', '+esc(G(b.gid).name):''}" data-a="table" data-v="${t.id}">${tableSVG(t,{fill:SFILL[st],tint:st!=='free',ink,line:nm.length>9?nm.slice(0,8)+'…':nm,occ,after,shade:'filter="url(#fpsh)"'})}</g>`});
   const Bx=extent(L,R,26);Bx.h+=Bx.w*(narrow?.1:.05);
   return SM.frame('floor:'+VENUES[S.vi].id+(turned?':t':''),null,{drawn:{svg:o,box:Bx,mini:mini(L,areas,R,STAFF)},soft:true,label:'Floor map',ar:clamp(Bx.h/Bx.w,.5,narrow?1.7:.95)})}
 

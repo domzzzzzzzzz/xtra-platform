@@ -25,6 +25,7 @@ import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { normalizePhone } from '../lib/codes.js';
 import { openMedia, resend, sendMessage } from '../integrations/notify.js';
 import { chatReply, type ChatIn } from './rsvp-chat.js';
+import { tableReply } from './table-guests-chat.js';
 import { passOn, waReplies } from './wa-replies.js';
 
 const WINDOW_MS = 24 * 3600_000;
@@ -102,10 +103,11 @@ export async function applyInbound(m: Inbound, name?: string, shared = false) {
     await db.update(schema.guests).set({ whatsappOptIn: false }).where(eq(schema.guests.id, guest.id));
     return false;
   }
-  const rsvp = await chatReply(m).catch((err) => { console.error('invitation reply failed', err); return null; });
+  // Invitations to a table first: they only take what is about them.
+  const rsvp = await tableReply(m).then(async (t) => t ?? await chatReply(m)).catch((err) => { console.error('invitation reply failed', err); return null; });
   if (!rsvp) return false;
   // Answered already, so it does not count as unread for staff.
-  await db.update(schema.messages).set({ ref: `order:${rsvp.orderId}`, venueId: rsvp.venueId, seenAt: new Date() }).where(eq(schema.messages.id, row.id));
+  await db.update(schema.messages).set({ ref: 'orderId' in rsvp ? `order:${rsvp.orderId}` : rsvp.ref, venueId: rsvp.venueId, seenAt: new Date() }).where(eq(schema.messages.id, row.id));
   return true;
 }
 

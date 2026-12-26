@@ -12,7 +12,7 @@ import {
   customType,
   doublePrecision,
   pgTable, pgEnum, uuid, text, integer, boolean, timestamp, jsonb, date, real,
-  uniqueIndex, index, primaryKey,
+  uniqueIndex, index, primaryKey, type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
@@ -310,6 +310,20 @@ export const reservationStatus = pgEnum('reservation_status', [
   'in_review', 'accepted', 'declined', 'confirmed', 'arrived', 'completed', 'cancelled', 'no_show',
 ]);
 
+/** Inviting guests to a booking's tables. */
+export type Hosting = {
+  /** What the invitation is for: "Iftar with Nile Trading". */
+  title: string;
+  /** The host's own words on the invitation. */
+  note: string;
+  /** Ask Attending / Not attending first. Off = the pass goes out straight away. */
+  ask: boolean;
+  /** How many people each guest may bring. */
+  plusMax: number;
+  /** The booker can invite and seat people from their own booking page. */
+  host: boolean;
+};
+
 export const reservations = pgTable('reservations', {
   id: id(),
   code: text('code').notNull(),
@@ -325,6 +339,10 @@ export const reservations = pgTable('reservations', {
   promoterId: uuid('promoter_id'),
   zoneId: uuid('zone_id'),
   tableId: uuid('table_id'),
+  /** More tables for one big booking (a company's iftar). `tableId` stays the main one, with the bill. */
+  extraTables: jsonb('extra_tables').$type<string[]>().notNull().default([]),
+  /** The booker invites people to these tables, and how. Null = an ordinary booking. */
+  hosting: jsonb('hosting').$type<Hosting>(),
   partySize: integer('party_size').notNull(),
   status: reservationStatus('status').notNull().default('in_review'),
   /** Deposit due once accepted. 0 = none, the booking is confirmed on accept. */
@@ -368,7 +386,20 @@ export const reservationGuests = pgTable('reservation_guests', {
   /** What links in messages carry. It opens the pass after a WhatsApp sign in; only the QR gets you in. */
   linkToken: text('link_token').notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
-}, (t) => [uniqueIndex('reservation_guests_qr_uq').on(t.qrToken), uniqueIndex('reservation_guests_link_uq').on(t.linkToken)]);
+  /* Only for people the host invited; null on everyone named with the booking. */
+  rsvp: text('rsvp').$type<'pending' | 'yes' | 'no'>(),
+  rsvpAt: timestamp('rsvp_at', { withTimezone: true }),
+  /** Nothing left to ask, so their pass went out. */
+  rsvpDoneAt: timestamp('rsvp_done_at', { withTimezone: true }),
+  rsvpChat: jsonb('rsvp_chat').$type<RsvpChat>(),
+  inviteToken: text('invite_token'),
+  /** Which of the booking's tables they sit at. */
+  tableId: uuid('table_id'),
+  /** Came as this guest's +1. */
+  plusOf: uuid('plus_of').references((): AnyPgColumn => reservationGuests.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('reservation_guests_qr_uq').on(t.qrToken), uniqueIndex('reservation_guests_link_uq').on(t.linkToken),
+  uniqueIndex('reservation_guests_invite_uq').on(t.inviteToken), index('reservation_guests_res_idx').on(t.reservationId)]);
 
 /* ---------------------------------------------------------------- ordering */
 
@@ -492,6 +523,8 @@ export const tabItems = pgTable('tab_items', {
   addedBy: uuid('added_by'),
   /** Ordered by the guest from the QR on the table. */
   byGuest: boolean('by_guest').notNull().default(false),
+  /** Which QR it was ordered from, when one bill covers several tables. */
+  tableId: uuid('table_id'),
   /** Taken off the item's stock when ordered (given back if removed). */
   stockTaken: boolean('stock_taken').notNull().default(false),
   /** Who took it off the bill after it was sent, and when. */

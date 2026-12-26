@@ -19,6 +19,7 @@ import { config } from '../config.js';
 import { eventOff } from '../lib/errors.js';
 import { qrPng } from '../integrations/qr.js';
 import { acceptReservation, bookingInput, createBooking, statusUrl } from './reservations.js';
+import { tablesOf } from './booking-tables.js';
 import { startPayment } from './payments.js';
 import { bookableNights, menusFor, menusOf, openSlots } from './sittings.js';
 import { tierFor } from './guests-service.js';
@@ -94,15 +95,15 @@ export default async function publicRoutes(app: FastifyInstance) {
         eq(schema.reservations.date, date), inArray(schema.reservations.slotId, slots.map((s) => s.id)),
         inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed', 'arrived']),
       )).groupBy(schema.reservations.slotId) : [];
-    const takenRows = await db.select({ t: schema.reservations.tableId, slotId: schema.reservations.slotId, sitting: schema.reservations.sitting }).from(schema.reservations).where(and(
+    const takenRows = await db.select({ t: schema.reservations.tableId, extra: schema.reservations.extraTables, slotId: schema.reservations.slotId, sitting: schema.reservations.sitting }).from(schema.reservations).where(and(
       eq(schema.reservations.venueId, v.id), eq(schema.reservations.date, date), sql`${schema.reservations.tableId} is not null`,
       inArray(schema.reservations.status, ['in_review', 'accepted', 'confirmed', 'arrived']),
     ));
-    const takenTables = takenRows.map((r) => r.t);
+    const takenTables = takenRows.flatMap((r) => [r.t, ...r.extra]);
     /** What a sitting adds to its slot: its own free tables, prices per guest and set menus. */
     const sitting = (s: (typeof slots)[number]) => !s.name ? {} : {
       name: s.name, minPerPerson: s.minPerPerson, depositPerPerson: s.depositPerPerson, menuRequired: s.menuRequired,
-      takenTables: takenRows.filter((r) => !r.sitting || r.slotId === s.id).map((r) => r.t),
+      takenTables: takenRows.filter((r) => !r.sitting || r.slotId === s.id).flatMap((r) => [r.t, ...r.extra]),
       menus: menusFor(menus, s.id).map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price })),
     };
     const counts = slots.length ? await db.select({ slotId: schema.reservations.slotId, n: sql<number>`count(*)::int` })
@@ -139,10 +140,11 @@ export default async function publicRoutes(app: FastifyInstance) {
     if (!row) throw notFound('Booking not found');
     const { r, v } = row;
     const party = await db.select({ name: schema.reservationGuests.name, isBooker: schema.reservationGuests.isBooker, link: schema.reservationGuests.linkToken, checkedInAt: schema.reservationGuests.checkedInAt })
-      .from(schema.reservationGuests).where(eq(schema.reservationGuests.reservationId, r.id)).orderBy(desc(schema.reservationGuests.isBooker));
+      // Invited guests are the host's to see, after a sign in.
+      .from(schema.reservationGuests).where(and(eq(schema.reservationGuests.reservationId, r.id), isNull(schema.reservationGuests.rsvp))).orderBy(desc(schema.reservationGuests.isBooker));
     const label = async (id: string | null) => id ? (await db.select({ l: schema.floorItems.label }).from(schema.floorItems).where(eq(schema.floorItems.id, id)))[0]?.l ?? null : null;
     const area = await label(r.zoneId);
-    const table = await label(r.tableId);
+    const table = (await Promise.all(tablesOf(r).map(label))).filter(Boolean).join(', ') || null;
     const showPasses = ['confirmed', 'arrived'].includes(r.status);
     return {
       code: r.code, status: r.status, date: r.date, time: r.slotLabel, sitting: r.sitting, menus: r.menus, partySize: r.partySize, area, table, minSpend: r.minSpend,
@@ -151,6 +153,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       deposit: { amount: r.depositAmount, paid: Boolean(r.depositPaidAt), due: r.status === 'accepted' && r.depositAmount > 0, dueAt: r.status === 'accepted' ? r.depositDueAt : null, expired: r.status === 'cancelled' && Boolean(r.depositExpiredAt), refunded: Boolean(r.depositRefundedAt) },
       declineReason: r.status === 'declined' ? r.declineReason : null,
       venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, phone: v.phone, instagram: v.instagram, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null },
+      hosting: Boolean(r.hosting?.host) && showPasses,
       notifyChannel: 'both',
       party: party.map((p) => ({ name: p.name, isBooker: p.isBooker, arrived: Boolean(p.checkedInAt), passUrl: showPasses ? passLink(p.link) : null })),
     };
@@ -252,6 +255,8 @@ export default async function publicRoutes(app: FastifyInstance) {
       .from(schema.reservationGuests).innerJoin(schema.reservations, eq(schema.reservations.id, schema.reservationGuests.reservationId))
       .innerJoin(schema.venues, eq(schema.venues.id, schema.reservations.venueId))
       .where(and(inArray(schema.reservations.status, ['confirmed', 'arrived']), gte(schema.reservations.date, new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10)),
+        // Invited but not coming, or no answer yet: not a pass.
+        sql`coalesce(${schema.reservationGuests.rsvp}, 'yes') = 'yes'`,
         or(eq(schema.reservationGuests.phone, phone), and(isNull(schema.reservationGuests.phone), eq(schema.reservations.guestId, g.id)))))
       .orderBy(asc(schema.reservations.date)).limit(50))
       .map((p) => ({ url: passLink(p.link), venue: p.venue, date: p.date, time: p.time, name: p.name }));

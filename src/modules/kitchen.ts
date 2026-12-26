@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { parse, venueAccess } from '../lib/http.js';
 import { notFound } from '../lib/errors.js';
@@ -34,6 +34,19 @@ export default async function kitchen(app: FastifyInstance) {
     const tables = tableIds.length
       ? await db.select({ id: schema.floorItems.id, name: schema.floorItems.label }).from(schema.floorItems).where(inArray(schema.floorItems.id, tableIds))
       : [];
+    // A booking over several tables has one bill: name the table the guest ordered from, or all of them.
+    const spread = new Map((rows.length ? await db.select({ id: schema.reservations.id, main: schema.reservations.tableId, extra: schema.reservations.extraTables }).from(schema.reservations)
+      .where(and(inArray(schema.reservations.id, [...new Set(rows.map((r) => r.tab.reservationId).filter(Boolean))] as string[]), sql`jsonb_array_length(${schema.reservations.extraTables}) > 0`)) : [])
+      .map((r) => [r.id, [r.main, ...r.extra].filter(Boolean) as string[]]));
+    const far = [...new Set([...[...spread.values()].flat(), ...rows.map((r) => r.it.tableId)].filter((x): x is string => Boolean(x) && !tableIds.includes(x!)))];
+    if (far.length) tables.push(...await db.select({ id: schema.floorItems.id, name: schema.floorItems.label }).from(schema.floorItems).where(inArray(schema.floorItems.id, far)));
+    const nameOf = (id: string | null) => tables.find((x) => x.id === id)?.name ?? null;
+    const tableOf = (tab: typeof schema.tabs.$inferSelect, from: (string | null)[]) => {
+      const all = tab.reservationId ? spread.get(tab.reservationId) : undefined;
+      if (!all) return nameOf(tab.tableId);
+      const seen = [...new Set(from.filter(Boolean))];
+      return (seen.length && from.every(Boolean) ? seen : all).map(nameOf).filter(Boolean).join(' + ') || null;
+    };
     const guestIds = [...new Set(rows.map((r) => r.tab.guestId).filter(Boolean))] as string[];
     const guests = guestIds.length
       ? await db.select({ id: schema.guests.id, firstName: schema.guests.firstName }).from(schema.guests).where(inArray(schema.guests.id, guestIds))
@@ -47,7 +60,7 @@ export default async function kitchen(app: FastifyInstance) {
       if (!t) {
         t = {
           key, ticketNo: it.ticketNo, station: it.station, tabId: tab.id, sentAt: it.sentAt,
-          table: tables.find((x) => x.id === tab.tableId)?.name ?? null,
+          table: tableOf(tab, rows.filter((r) => keyOf(r.it) === key).map((r) => r.it.tableId)),
           guest: tab.guestName || guests.find((g) => g.id === tab.guestId)?.firstName || null,
           waiter: waiter ?? null, byGuest: it.byGuest, vendorId: it.vendorId, vendor: vendors.find((x) => x.id === it.vendorId)?.name ?? null, items: [] as any[], readyAt: null as Date | null,
         };

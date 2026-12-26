@@ -8,6 +8,8 @@ const page=$('#page'),url=`/public/invite/${encodeURIComponent(TOKEN)}`;
 const W=(k,d)=>esc(D.texts?.[k]?.trim()||d);
 const night=()=>new Date(D.event.startsAt).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:D.venue.timezone});
 const hour=()=>new Date(D.event.startsAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:D.venue.timezone});
+/** A seat at a host's table opens a pass; an event invitation, a ticket with its QR code. */
+const SEAT=()=>D.kind==='table',QR=()=>SEAT()?'pass':'QR code';
 const blank=()=>({name:'',phone:''});
 const left=()=>D.plusMax-(edit?D.plus.length:0);
 
@@ -20,16 +22,16 @@ function ask(){const no=MAIL&&TAP==='no',by=D.closesAt?`Please reply by ${esc(ne
   return q(W('ask','Are you coming?'),by,`<div class="two">${btn('yes','Attending',no)}${btn('no','Not attending',!no)}</div>`)}
 function form(){const many=D.plusMax>1;return `<form id="pf" class="who2" novalidate>${rows.map((r,i)=>`<div class="p1">${rows.length>1?`<h3>Guest ${i+1}<button type="button" class="lnk" data-a="less" data-v="${i}">Remove</button></h3>`:''}
   ${D.askName?`<label class="fld">Their name<input id="n${i}" data-r="${i}:name" value="${esc(r.name)}" maxlength="80" autocomplete="off"></label>`:''}
-  <label class="fld">Their WhatsApp number<input id="t${i}" data-r="${i}:phone" type="tel" inputmode="tel" value="${esc(r.phone)}" placeholder="010 1234 5678" autocomplete="off"><small>${i?'':`We send their QR code to this number. `}Outside Egypt, start with + and the country code.</small></label></div>`).join('')}
+  <label class="fld">Their WhatsApp number<input id="t${i}" data-r="${i}:phone" type="tel" inputmode="tel" value="${esc(r.phone)}" placeholder="010 1234 5678" autocomplete="off"><small>${i?'':`We send their ${QR()} to this number. `}Outside Egypt, start with + and the country code.</small></label></div>`).join('')}
   ${rows.length<left()?`<button type="button" class="more" data-a="more">${ic('plus')}Add another person</button>`:''}
-  <div class="two" style="margin-top:0"><button class="btn" ${busy?'disabled':''}>${busy?'Sending':edit?'Send their QR code':many&&rows.length>1?'Send the QR codes':'Send our QR codes'}</button>${btn('back','Back',true)}</div></form>`}
+  <div class="two" style="margin-top:0"><button class="btn" ${busy?'disabled':''}>${busy?'Sending':edit?`Send their ${QR()}`:many&&rows.length>1?`Send the ${SEAT()?'passes':'QR codes'}`:`Send our ${SEAT()?'passes':'QR codes'}`}</button>${btn('back','Back',true)}</div></form>`}
 function plus(){const n=D.plusMax;
   return adding?q(n>1?'Who is coming with you?':'Who is your +1?','',form())
   :q(W('plus',n>1?`Are you bringing anyone? You can bring up to ${n}.`:'Are you bringing a +1?'),'',`<div class="two">${btn('bring','Yes')}${btn('alone','No, just me',true)}</div>`)}
-function done(){if(adding)return plus();const to=D.sentTo,mine=to.phone?`QR code sent to ${esc(to.phone)}`:to.email?'QR code sent to your email':'';
-  return q(W('yes',`See you there${D.name?`, ${esc(D.name)}`:''}.`),D.entry==='nfc'?'Your tickets are on their way.':D.plus.length?'Each of you has your own QR code for the door.':'Show your QR code at the door.',
-  `<ul class="list"><li><div><b>${esc(D.name||'You')}</b><small>${D.entry==='nfc'?mine.replace('QR code','Ticket'):mine}</small></div>${D.ticketUrl?`<a class="btn sm" href="${esc(D.ticketUrl)}" style="text-decoration:none">Open ticket</a>`:''}</li>
-  ${D.plus.map(p=>`<li><div><b>${esc(p.name)}</b><small>${D.entry==='nfc'?'Ticket':'QR code'} sent to ${esc(p.phone)}</small></div>${D.open&&!p.in?`<button class="lnk" data-a="drop" data-v="${p.id}">Remove</button>`:''}</li>`).join('')}</ul>
+function done(){if(adding)return plus();const to=D.sentTo,sent=SEAT()?'Pass':'QR code',mine=to.phone?`${sent} sent to ${esc(to.phone)}`:to.email?`${sent} sent to your email`:'';
+  return q(W('yes',`See you there${D.name?`, ${esc(D.name)}`:''}.`),SEAT()?`${D.place?`You sit at <b>${esc(D.place.replace(/^T/,'t'))}</b>. `:''}${D.plus.length?'Each of you has your own pass for the door.':'Show your pass at the door.'}`:D.entry==='nfc'?'Your tickets are on their way.':D.plus.length?'Each of you has your own QR code for the door.':'Show your QR code at the door.',
+  `<ul class="list"><li><div><b>${esc(D.name||'You')}</b><small>${D.entry==='nfc'?mine.replace('QR code','Ticket'):mine}</small></div>${D.ticketUrl?`<a class="btn sm" href="${esc(D.ticketUrl)}" style="text-decoration:none">Open ${SEAT()?'pass':'ticket'}</a>`:''}</li>
+  ${D.plus.map(p=>`<li><div><b>${esc(p.name)}</b><small>${p.table?`Table ${esc(p.table)}. `:''}${D.entry==='nfc'?'Ticket':sent} sent to ${esc(p.phone)}</small></div>${D.open&&!p.in?`<button class="lnk" data-a="drop" data-v="${p.id}">Remove</button>`:''}</li>`).join('')}</ul>
   ${D.open?`<div class="two">${D.plus.length<D.plusMax?btn('add',D.plus.length?'Add another person':'Add a +1',true):''}</div><button class="lnk" data-a="cant">I can't come any more</button>`:''}`)}
 const VIEWS={ask,plus,done,
   no:()=>q(W('no','Thanks for letting us know.'),'We are sorry to miss you.',D.open?`<div class="two">${btn('yes','I can come after all',true)}</div>`:''),
@@ -46,9 +48,9 @@ const ask2=(t,p,a,l,v='')=>openSheet(`${sheetHead(t)}<div class="sc" style="padd
 const ACT={close:closeSheet,yes:()=>answer({answer:'yes'}),no:()=>answer({answer:'no'}),alone:()=>answer({answer:'yes',plus:[]}),
   bring:()=>{adding=true;rows=[blank()];paint();$(D.askName?'#n0':'#t0')?.focus()},add:()=>{edit=true;ACT.bring()},
   back:()=>{adding=edit=false;rows=[];paint()},more:()=>{rows.push(blank());paint();$(D.askName?`#n${rows.length-1}`:`#t${rows.length-1}`)?.focus()},less:v=>{rows.splice(+v,1);paint()},
-  drop:v=>{const p=D.plus.find(x=>x.id===v);ask2(`Remove ${esc(p.name)}?`,'Their QR code stops working at the door.','dropok','Remove',v)},
+  drop:v=>{const p=D.plus.find(x=>x.id===v);ask2(`Remove ${esc(p.name)}?`,`Their ${QR()} stops working at the door.`,'dropok','Remove',v)},
   dropok:v=>{const plus=D.plus.filter(p=>p.id!==v).map(p=>({id:p.id}));closeSheet();answer({answer:'yes',plus})},
-  cant:()=>ask2('Not coming any more?',`${D.plus.length?'All your QR codes stop':'Your QR code stops'} working and your place goes to someone else.`,'cantok','I can\'t come'),
+  cant:()=>ask2('Not coming any more?',`${D.plus.length?`All your ${SEAT()?'passes':'QR codes'} stop`:`Your ${QR()} stops`} working and your place goes to someone else.`,'cantok','I can\'t come'),
   cantok:()=>{closeSheet();answer({answer:'no'})}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)ACT[b.dataset.a]?.(b.dataset.v)});
 document.addEventListener('input',e=>{const k=e.target.dataset?.r;if(k){const [i,f]=k.split(':');rows[+i][f]=e.target.value}});

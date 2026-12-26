@@ -136,6 +136,7 @@ function bkStatus(st){
   if(['confirmed','arrived','completed'].includes(s)&&st.passUrl){const rest=st.party.filter(p=>!p.isBooker);
     act=`<div class="bk-pay"><a class="gbtn" href="${esc(st.passUrl)}">Open my pass</a><p class="bk-hint">Log in with your WhatsApp number to show the QR.${dep&&st.deposit.paid?` Deposit of <b class="num">${egp(dep)}</b> paid.`:''}</p></div>
     ${rest.length?bkSec('Passes for your guests',`<ul class="bk-who links">${rest.map(p=>`<li><b>${esc(p.name)}</b>${p.passUrl?`<a href="${esc(p.passUrl)}" target="_blank" rel="noopener">Open pass</a>`:''}</li>`).join('')}</ul>`,{hint:'Each guest opens their pass with their own WhatsApp number. Guests without a number use yours.'}):''}`}
+  if(st.hosting&&!off)act+=hostSection(st);
   if(off)act=`<button class="btn ghost bk-again" data-a="gpreset">${s==='declined'?'Try another night':'Book again'}</button>`;
   const canKill=['in_review','accepted','confirmed'].includes(s)&&!(st.deposit.paid&&st.deposit.amount);
   return `<div class="bk-form"><header class="bk-now"><h2>${T[0]}</h2>${T[1]?`<p>${T[1]}</p>`:''}</header>${act}${bkSec('Where it stands',`<div class="steps">${steps}</div>`)}
