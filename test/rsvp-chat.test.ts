@@ -145,6 +145,18 @@ describe('answering an invitation in WhatsApp', () => {
     await set({});
   });
 
+  it('refuses a number that already has a place before asking for a name', async () => {
+    await set({ askName: true });
+    const taken = await invite(), i = await invite(), f = num(); await i.yes(); await i.p1();
+    await type(i.phone, taken.phone);
+    expect((await last(i.phone)).body).toBe('This number already has a place at this event, so they get their own pass. Please send another number, or continue without a plus one.');
+    await type(i.phone, f);
+    expect((await last(i.phone)).body).toBe('What is their name?');
+    await type(i.phone, 'Omar');
+    expect(await sent(f)).toHaveLength(1);
+    await set({});
+  });
+
   it('uses the venue\'s own words', async () => {
     await set({ chat: { plus: 'Bringing someone, {first}?', pass: 'See you at {event}\n{link}' } });
     const i = await invite(); await i.yes();
@@ -187,14 +199,16 @@ describe('answering an invitation in WhatsApp', () => {
 });
 
 describe('sharing the number with another system', () => {
-  it('passes on what is not ours, untouched, and keeps none of it', async () => {
+  it('passes on what is not ours, untouched, and only XTRA admins see it', async () => {
     got = [];
     const stranger = num(), sig = { 'x-hub-signature-256': 'sha256=abc' };
     const value = { messages: [{ from: intl(stranger).slice(1), id: 'wamid.LMD', type: 'button', button: { text: 'Attending', payload: 'Attending' }, context: { id: 'wamid.THEIRS' } }] };
     expect((await hook(value, 'PN-1', sig)).statusCode).toBe(200);
     expect(got).toHaveLength(1); expect(got[0].sig).toBe('sha256=abc');
     expect(JSON.parse(got[0].body).entry[0].changes[0].value.messages[0].id).toBe('wamid.LMD');
-    expect(await db.select().from(schema.messages).where(eq(schema.messages.providerId, 'wamid.LMD'))).toHaveLength(0);
+    const seen = async (base: string) => (await staff.get(`${base}/inbox`)).body.map((c: any) => c.phone);
+    expect(await seen('/api/admin')).toContain(intl(stranger));
+    expect(await seen(`/api/venues/${venueId}`)).not.toContain(intl(stranger));
     await hook({ statuses: [{ id: 'wamid.THEIRS', status: 'delivered' }] });
     expect(got).toHaveLength(2);
   });

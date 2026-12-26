@@ -969,6 +969,8 @@ export type MessagePayload = {
   whatsappTemplate?: { name: string; params: string[]; button?: string | string[]; replies?: string[]; header?: string; language?: string; headerMedia?: { type: 'image' | 'video'; link: string } } | null;
   /** A free message in an open chat: a picture on it, or buttons under it. */
   chat?: { image?: string; buttons?: { id: string; title: string }[]; footer?: string } | null;
+  /** On a guest's message: the photo, voice note or file on it, by Meta's id. */
+  media?: { id: string; type: 'image' | 'video' | 'audio' | 'document' | 'sticker'; mime?: string; name?: string; caption?: string };
   html?: string;
   fromName?: string;
   replyTo?: string;
