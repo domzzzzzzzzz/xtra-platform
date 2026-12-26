@@ -75,7 +75,9 @@ function bkTimes(day){const gp=S.gp;
 /** On a night with sittings the prices depend on the sitting, so they wait for that pick. */
 function bkAreas(){const wait=isSit(PUB.days[PDAYS[S.gp.day][3]]?.slots)&&!pubSlot(S.gp.slot);return `<div class="bk-areas">${PUB.areas.map(a=>{const on=S.gp.area===a.id;return `<button class="${on?'on':''}" aria-pressed="${on}" data-a="gparea" data-v="${a.id}"><b>${esc(a.name)}</b>${wait?'':`<span>${mainMin(a)?`Minimum spend <em class="num">${egp(mainMin(a))}</em>`:'No minimum spend'}</span><span>${mainDep(a)?`Deposit <em class="num">${egp(mainDep(a))}</em>`:'No deposit'}</span>`}</button>`}).join('')}</div>`}
 function bkReview(){const gp=S.gp,f=gp.f,A=pubAR(gp.area),dep=mainDep(A),min=mainMin(A),I=PUB.info,PV=I.venue;
-  const who=(o,l)=>`<li><b>${esc(o.name)}</b>${l?` <span>${l}</span>`:''}<small>${esc([o.phone&&fmtPhone(o.phone),o.email.trim(),o.ig.trim()&&'@'+o.ig.trim().replace(/^@/,''),o.gender].filter(Boolean).join(', '))}</small></li>`;
+  // A logged-in guest's profile fills more than this venue asks for: show only what is sent.
+  const asks=k=>I.fields[k]!=='off';
+  const who=(o,l)=>`<li><b>${esc(o.name)}</b>${l?` <span>${l}</span>`:''}<small>${esc([o.phone&&fmtPhone(o.phone),asks('email')&&o.email.trim(),asks('instagram')&&o.ig.trim()&&'@'+o.ig.trim().replace(/^@/,''),asks('gender')&&o.gender].filter(Boolean).join(', '))}</small></li>`;
   return `<div class="bk-revpass">${bkPass(PV,formRows())}</div>
   ${bkSec('What it costs',`<dl class="bk-cost"><div><dt>To ${I.instant?'book':'send this request'}</dt><dd>Free</dd></div>${dep?`<div><dt>Deposit${I.instant?', to confirm your table':`, once ${esc(PV.name)} accepts`}<small>Comes off your bill</small></dt><dd class="num">${egp(dep)}</dd></div>`:''}${gMenuCost(pubSlot(gp.slot),gp)}${min?`<div><dt>Minimum spend for the table</dt><dd class="num">${egp(min)}</dd></div>`:''}</dl>`)}
   ${bkSec(PUB.info.askNames&&gp.party>1?'Who is coming':'Your details',`<ul class="bk-who">${who(f,gp.party>1?'(you)':'')}${PUB.info.askNames?gp.others.map(o=>who(o)).join(''):''}</ul>${f.note.trim()?`<p class="bk-note"><b>Your note</b>${esc(f.note.trim())}</p>`:''}`)}

@@ -136,7 +136,8 @@ export async function createBooking(venue: Venue, input: z.infer<typeof bookingI
     return { reservation: res, guest };
   }).then(async (r) => {
     await markTableWaitlistBooked(venue.id, r.reservation.date, r.guest.phone);
-    await tell(venue, { phone: r.guest.phone, email: r.guest.email, guestId: r.guest.id }, M.bookingReceived(venue, r.guest, r.reservation));
+    // Accepted at once (instant booking, or added by staff): the answer follows right away, so "we will confirm shortly" would only be a second message.
+    if (!byStaff && venue.settings.approval !== 'auto') await tell(venue, { phone: r.guest.phone, email: r.guest.email, guestId: r.guest.id }, M.bookingReceived(venue, r.guest, r.reservation));
     return r.reservation;
   });
 }

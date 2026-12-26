@@ -100,6 +100,19 @@ describe('Sittings and set menus', () => {
     expect(JSON.stringify(m)).toContain('Iftar, 5:15 PM');
   });
 
+  it('an instant booking gets one message, not "received" and then the answer', async () => {
+    await api.patch(v(), { settings: { approval: 'auto' } });
+    const count = async () => (await db.select().from(schema.messages).where(eq(schema.messages.kind, 'booking_received'))).length;
+    const before = await count();
+    const r = await book({ slotId: suhoor, booker: { ...booker('Laila Samir'), phone: '01055555555' } });
+    expect(r.status).toBe(201);
+    expect(r.body.status).not.toBe('in_review');
+    expect(await count()).toBe(before);
+    const told = await db.select().from(schema.messages).where(eq(schema.messages.to, '+201055555555'));
+    expect(told.map((m) => m.kind)).toEqual(['booking_confirmed']);
+    await api.patch(v(), { settings: { approval: 'manual' } });
+  });
+
   it('staff can move a booking to a table that is only taken in the other sitting', async () => {
     const other = await api.post(`${v()}/reservations`, { date: NIGHT, slotId: suhoor, tableId: t2, partySize: 2, booker: booker('Omar Nabil'), depositMode: 'none' });
     expect(other.status).toBe(201);
