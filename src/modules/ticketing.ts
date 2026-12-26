@@ -12,7 +12,7 @@ import { startPayment } from './payments.js';
 import { imageRef } from './media.js';
 import { passTokens, walletChanged } from './passes.js';
 import {
-  availability, applyPromo, byCount, changeHold, changeHoldInput, checkoutLoose, expireHolds, questionInput, feeRatesFor, hold, holdInput, onTicketsPaid, orderByCode, placeOf, prepareCheckout,
+  addonPicks, addonsOf, availability, applyPromo, byCount, changeAddons, changeHold, changeHoldInput, checkoutLoose, doorSale, doorSaleInput, expireHolds, questionInput, feeRatesFor, hold, holdInput, onTicketsPaid, orderAddons, orderByCode, placeOf, prepareCheckout,
 } from './ticketing-service.js';
 import { upsertGuest, ensureVenueGuest } from './guests-service.js';
 import { notifyWaitlist } from './waitlist.js';
@@ -20,6 +20,8 @@ import { eventChanged } from './guest-messages.js';
 import { notifyGuest } from '../integrations/notify.js';
 import { designInput } from './ticket-design.js';
 import { chatReady } from './wa-replies.js';
+import { alreadyDone, markDone } from './tabs.js';
+import { checkIn } from './reservations.js';
 import { answerInvite, answerInput, nextSeat, plusLimit, rsvpInput, rsvpWhatsapp, sendInvitation } from './rsvp.js';
 
 /** One line of outgoing invitation messages: jobs run one after another, so a long list never floods WhatsApp or the mail server. */
@@ -64,6 +66,10 @@ const eventBody = z.object({
   rsvp: rsvpInput.nullable().optional(),
   /** The venue's picture with the QR on it. */
   ticketDesign: designInput.nullable().optional(),
+  /** Door staff can sell tickets on the night. */
+  doorSales: z.boolean().default(false),
+  /** One message to a guest who reached payment and did not finish. */
+  finishReminder: z.boolean().default(false),
 });
 
 const zoneBody = z.object({
@@ -71,6 +77,11 @@ const zoneBody = z.object({
   name: z.string().min(1).max(60),
   kind: z.enum(schema.zoneKind.enumValues),
   price: z.number().int().min(0).default(0),
+  /** Prices that come before the regular one. Left out = unchanged. */
+  phases: z.array(z.object({
+    name: z.string().trim().min(1).max(40), price: z.number().int().min(0),
+    until: z.string().datetime().nullable().default(null), qty: z.number().int().min(1).max(100_000).nullable().default(null),
+  }).refine((p) => p.until || p.qty, 'Say when this price ends: a date, a number of tickets, or both')).max(6).optional(),
   capacity: z.number().int().min(0).default(0),
   seatsPerTable: z.number().int().min(1).max(50).default(1),
   shape: z.string().max(20).nullish(),
@@ -144,7 +155,7 @@ export default async function ticketing(app: FastifyInstance) {
       const paid = await db.select({ net: sql<number>`coalesce(sum(${schema.ticketOrders.subtotal} - ${schema.ticketOrders.discount}),0)::int`, n: sql<number>`count(*)::int` })
         .from(schema.ticketOrders).where(and(eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.status, 'paid'), eq(schema.ticketOrders.kind, 'sale')));
       return {
-        ...e, ...map, rsvpWhatsapp: waRsvp, rsvpInChat: inChat,
+        ...e, ...map, addons: await addonsOf(db, e.id), rsvpWhatsapp: waRsvp, rsvpInChat: inChat,
         soldByZone: Object.fromEntries(map.zones.map((z) => [z.id, sold.filter((s) => s.zoneId === z.id).reduce((a, s) => a + s.n, 0)])),
         soldSeats: [...new Set(sold.filter((s) => s.seatId).map((s) => s.seatId))],
         checkedIn: sold.reduce((a, s) => a + s.inN, 0),
@@ -170,7 +181,7 @@ export default async function ticketing(app: FastifyInstance) {
   app.get<{ Params: PE }>('/venues/:venueId/events/:eventId', async (req) => {
     await venueAccess(req, req.params.venueId, MANAGERS);
     const e = await loadEvent(req.params.venueId, req.params.eventId);
-    return { ...e, ...(await eventMap(e.id)) };
+    return { ...e, ...(await eventMap(e.id)), addons: await addonsOf(db, e.id) };
   });
 
   app.patch<{ Params: PE }>('/venues/:venueId/events/:eventId', async (req) => {
@@ -262,15 +273,19 @@ export default async function ticketing(app: FastifyInstance) {
       .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
       .where(and(eq(schema.tickets.eventId, e.id), eq(schema.ticketOrders.status, 'paid')))
       .groupBy(schema.tickets.zoneId, schema.eventZones.name);
-    const sum = (k: 'subtotal' | 'discount' | 'fee' | 'feeVat' | 'total') => orders.reduce((s, o) => s + o[k], 0);
+    const sum = (k: 'subtotal' | 'discount' | 'fee' | 'feeVat' | 'total' | 'addonsTotal') => orders.reduce((s, o) => s + o[k], 0);
+    const door = orders.filter((o) => o.payMethod), atDoor = door.reduce((s, o) => s + o.total, 0);
     return {
       orders: orders.length,
       tickets: byZone.reduce((s, z) => s + z.sold, 0),
       invited: byZone.reduce((s, z) => s + z.invited, 0),
       checkedIn: byZone.reduce((s, z) => s + z.checkedIn, 0),
       gross: sum('subtotal'), discounts: sum('discount'), fees: sum('fee'), feeVat: sum('feeVat'), collected: sum('total'),
-      /** What the venue receives: ticket price after discounts. Fees + VAT on fees go to XTRA. */
-      venuePayout: sum('subtotal') - sum('discount'),
+      addons: sum('addonsTotal'),
+      /** Paid at the door: the venue has this money already. */
+      door: atDoor, doorOrders: door.length,
+      /** What the venue receives from online sales: ticket price after discounts. Fees + VAT on fees go to XTRA. */
+      venuePayout: sum('subtotal') - sum('discount') - atDoor,
       byZone,
     };
   });
@@ -284,6 +299,60 @@ export default async function ticketing(app: FastifyInstance) {
     }).from(schema.tickets).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.tickets.orderId))
       .innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId))
       .where(and(eq(schema.tickets.eventId, e.id), eq(schema.ticketOrders.status, 'paid'))).orderBy(asc(schema.tickets.firstName));
+  });
+
+  /* ---------- add-ons: the whole list at once */
+  app.put<{ Params: PE }>('/venues/:venueId/events/:eventId/addons', async (req) => {
+    await venueAccess(req, req.params.venueId, MANAGERS);
+    const e = await loadEvent(req.params.venueId, req.params.eventId);
+    const { addons } = parse(z.object({ addons: z.array(z.object({
+      id: z.string().uuid().optional(), name: z.string().trim().min(1).max(60), description: z.string().trim().max(160).default(''), price: z.number().int().min(0),
+      stock: z.number().int().min(0).max(1_000_000).nullable().default(null), maxPerOrder: z.number().int().min(1).max(100).default(10), active: z.boolean().default(true),
+    })).max(30) }), req.body);
+    await db.transaction(async (tx) => {
+      await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, e.id)).for('update');
+      const existing = await tx.select({ id: schema.eventAddons.id }).from(schema.eventAddons).where(eq(schema.eventAddons.eventId, e.id));
+      const keep = new Set(addons.map((a) => a.id));
+      if (addons.some((a) => a.id && !existing.some((x) => x.id === a.id))) throw badRequest('Unknown add-on');
+      // Orders keep the name and price they paid for.
+      for (const x of existing) if (!keep.has(x.id)) await tx.delete(schema.eventAddons).where(eq(schema.eventAddons.id, x.id));
+      for (const [sort, { id, ...a }] of addons.entries()) {
+        if (id) await tx.update(schema.eventAddons).set({ ...a, sort }).where(eq(schema.eventAddons.id, id));
+        else await tx.insert(schema.eventAddons).values({ ...a, sort, eventId: e.id });
+      }
+    });
+    return addonsOf(db, e.id);
+  });
+
+  /* ---------- sold at the door */
+  app.post<{ Params: PE }>('/venues/:venueId/events/:eventId/door-sales', async (req, reply) => {
+    const { user } = await venueAccess(req, req.params.venueId, ['owner', 'manager', 'door']);
+    const e = await loadEvent(req.params.venueId, req.params.eventId);
+    const b = parse(doorSaleInput.extend({ letIn: z.boolean().default(false) }), req.body);
+    if (await alreadyDone(req, e.venueId)) throw conflict('This sale is already saved. See the last sales below.', 'already_done');
+    const o = await doorSale(e.id, user.sub, b);
+    await markDone(req, e.venueId);
+    const tix = await db.select({ id: schema.tickets.id, qr: schema.tickets.qrToken, first: schema.tickets.firstName, last: schema.tickets.lastName, zone: schema.eventZones.name, kind: schema.eventZones.kind, seat: schema.eventSeats.label })
+      .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).leftJoin(schema.eventSeats, eq(schema.eventSeats.id, schema.tickets.seatId))
+      .where(eq(schema.tickets.orderId, o.id));
+    const inside: string[] = [];
+    if (b.letIn) for (const t of tix) if ((await checkIn(e.venueId, t.qr, { idOk: true, byName: true })).ok) inside.push(t.id);
+    reply.code(201);
+    return { id: o.id, code: o.code, total: o.total, method: o.payMethod, sentTo: { phone: o.buyerPhone, email: o.buyerEmail }, addons: await orderAddons(db, o.id),
+      tickets: tix.map((t) => ({ id: t.id, name: `${t.first} ${t.last}`.trim(), place: placeOf(t.kind, t.zone, t.seat), qr: t.qr, in: inside.includes(t.id) })) };
+  });
+
+  /* What was taken at the door, by payment method, and the last sales. */
+  app.get<{ Params: PE }>('/venues/:venueId/events/:eventId/door-sales', async (req) => {
+    await venueAccess(req, req.params.venueId, ['owner', 'manager', 'door']);
+    const e = await loadEvent(req.params.venueId, req.params.eventId);
+    const rows = await db.select({ o: schema.ticketOrders, by: schema.users.name, n: sql<number>`(select count(*)::int from ${schema.tickets} t where t.order_id = ${schema.ticketOrders.id})`,
+      name: sql<string>`coalesce((select trim(t.first_name || ' ' || t.last_name) from ${schema.tickets} t where t.order_id = ${schema.ticketOrders.id} order by length(t.last_name) limit 1), '')` })
+      .from(schema.ticketOrders).leftJoin(schema.users, eq(schema.users.id, schema.ticketOrders.soldBy))
+      .where(and(eq(schema.ticketOrders.eventId, e.id), eq(schema.ticketOrders.status, 'paid'), sql`${schema.ticketOrders.payMethod} is not null`)).orderBy(desc(schema.ticketOrders.paidAt));
+    const by = (m: string) => rows.filter((r) => r.o.payMethod === m).reduce((s, r) => s + r.o.total, 0);
+    return { orders: rows.length, tickets: rows.reduce((s, r) => s + r.n, 0), total: rows.reduce((s, r) => s + r.o.total, 0), cash: by('cash'), card: by('card'), instapay: by('instapay'),
+      last: rows.slice(0, 20).map((r) => ({ id: r.o.id, code: r.o.code, name: r.name, tickets: r.n, total: r.o.total, method: r.o.payMethod, by: r.by, at: r.o.paidAt })) };
   });
 
   /* ---------- sold out by hand */
@@ -673,11 +742,12 @@ export default async function ticketing(app: FastifyInstance) {
     const priced = map.zones.filter((z) => z.kind !== 'decor');
     return {
       event: { id: e.id, title: e.title, posterUrl: e.posterUrl, description: e.description, lineup: e.lineup, color: e.color, seatMap: e.seatMap, rules: e.rules, startsAt: e.startsAt, endsAt: e.endsAt, maxPerOrder: e.maxPerOrder, inviteOnly: e.inviteOnly, sendEach: e.sendEach, entry: e.entry, approval: e.approval, questions: e.questions },
-      venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, instagram: v.instagram, tiktok: v.tiktok, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null, timezone: v.timezone },
-      priceFrom: priced.length ? Math.min(...priced.map((z) => z.price)) : 0,
+      venue: { name: v.name, slug: v.slug, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, lat: v.mapLat, lng: v.mapLng, photoUrl: v.photoUrl, instagram: v.instagram, tiktok: v.tiktok, where: v.settings.where ?? v.address ?? '', color: v.settings.color ?? null, timezone: v.timezone, pixels: v.settings.pixels ?? {} },
+      priceFrom: priced.length ? Math.min(...priced.map((z) => z.nowPrice)) : 0,
+      addons: (await addonsOf(db, e.id)).filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, description: a.description, price: a.price, left: a.left, max: Math.min(a.maxPerOrder, a.left ?? a.maxPerOrder) })),
       fees: rates,
       holdMinutes: config.holdMinutes,
-      zones: map.zones.map(({ capacity: _c, realLeft: _r, soldOut: _s, markedSoldOut, ...z }) => ({ ...z, soldOut: z.left === 0, closed: markedSoldOut })),
+      zones: map.zones.map(({ capacity: _c, realLeft: _r, soldOut: _s, markedSoldOut, phases: _p, bought: _b, price, nowPrice, ...z }) => ({ ...z, price: nowPrice, soldOut: z.left === 0, closed: markedSoldOut })),
       seats: map.seats.map((s) => ({ id: s.id, zoneId: s.zoneId, label: s.label, x: s.x, y: s.y, seats: s.seats, shape: s.shape, rotation: s.rotation, taken: s.taken, held: s.held })),
     };
   });
@@ -695,6 +765,10 @@ export default async function ticketing(app: FastifyInstance) {
 
   /* Add or drop seats on a hold that is already running (the clock keeps going). */
   app.put<{ Params: { code: string } }>('/public/orders/:code/items', async (req) => publicOrder(await changeHold(req.params.code, parse(changeHoldInput, req.body))));
+
+  /* Parking, drinks and other extras on a held order (the whole list each time). */
+  app.put<{ Params: { code: string } }>('/public/orders/:code/addons', async (req) =>
+    publicOrder(await changeAddons(req.params.code, parse(z.object({ items: addonPicks }), req.body).items)));
 
   /* Let go of held seats (the guest left or went back to change their picks). */
   app.post<{ Params: { code: string } }>('/public/orders/:code/release', async (req) => {
@@ -722,6 +796,7 @@ export default async function ticketing(app: FastifyInstance) {
       venueId: order.venueId, purpose: 'tickets', refId: order.id, amount: order.total, description: `Tickets: ${event.title}`,
       customer: { firstName: guest.firstName, lastName: guest.lastName, email: order.buyerEmail, phone: guest.phone },
       redirectUrl: `${config.publicAppUrl}/o/${order.code}`,
+      covers: { addons: (await orderAddons(db, order.id)).map(({ addonId, name, unitPrice, qty }) => ({ addonId, name, unitPrice, qty })) },
     });
     return { status: 'pending', checkoutUrl: pay.checkoutUrl, order: await publicOrder(order) };
   });
@@ -751,8 +826,8 @@ async function publicOrder(o: typeof schema.ticketOrders.$inferSelect) {
   return {
     code: o.code, status: o.status, eventId: o.eventId, holdExpiresAt: o.holdExpiresAt, paidAt: o.paidAt,
     secondsLeft: o.status === 'held' ? Math.max(0, Math.floor((o.holdExpiresAt.getTime() - Date.now()) / 1000)) : 0,
-    lines, promo,
-    totals: { tickets: o.subtotal, discount: o.discount, fee: o.fee, feeVat: o.feeVat, total: o.total, feePercent: o.feeBps / 100, vatPercent: o.feeVatBps / 100 },
+    lines, promo, addons: (await orderAddons(db, o.id)).map((a) => ({ addonId: a.addonId, name: a.name, unitPrice: a.unitPrice, qty: a.qty })),
+    totals: { tickets: o.subtotal - o.addonsTotal, addons: o.addonsTotal, discount: o.discount, fee: o.fee, feeVat: o.feeVat, total: o.total, feePercent: o.feeBps / 100, vatPercent: o.feeVatBps / 100 },
     tickets,
   };
 }

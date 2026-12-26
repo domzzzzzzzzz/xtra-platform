@@ -1,0 +1,45 @@
+/* Price steps, add-ons and door sales. */
+.phline{display:flex;gap:8px;align-items:baseline;border:0;background:none;padding:6px 0 2px;color:var(--mute);font-size:13px;text-align:left;min-height:32px}
+.phline i{font-style:normal;font-weight:700;color:var(--ink);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.phline b{color:var(--ink)}
+.phcard{border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px}
+.phhd{display:flex;align-items:center;gap:8px}
+.phhd>b{width:26px;height:26px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-size:13px;flex:none}
+.phhd input{flex:1;min-width:0;font:inherit;font-weight:700;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:inherit}
+.phlast{display:flex;justify-content:space-between;gap:12px;background:var(--panel);border-radius:14px;padding:12px 14px}
+.adrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.adrow.off .admain{opacity:.55}
+.admain{flex:1;min-width:0;border:0;background:none;color:inherit;text-align:left;padding:2px 0}
+.admain b,.admain small{display:block}.admain small{color:var(--mute);font-size:14px;margin-top:2px}
+.sellbox{margin-bottom:16px;padding-block:6px}.sellbox .conn{padding:14px 0}
+.dsbtn{margin:12px 0 0;min-height:52px}
+.dslbl{display:block;font-size:14px;margin-bottom:6px}
+.dspick{align-items:flex-start}
+.dspick select{max-width:46%;font:inherit;font-size:14px;border:1.5px solid var(--line);border-radius:10px;padding:9px 8px;background:var(--bg);color:inherit}
+.dschips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dsf .tkrow{--vc:var(--ink)}
+.dsseg{display:grid;grid-template-columns:repeat(3,1fr)}.dsseg button{min-height:44px;padding-inline:6px}
+.dspay{min-height:56px;font-size:17px}
+.dssum{margin-top:26px}.dssum h3{margin-bottom:10px}.dssum .kpis{grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}.dssum .kpi{padding:10px 12px}.dssum .kpi b{font-size:17px;white-space:nowrap}
+.dsqrs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.dsqrs>div{background:#fff;color:#12153f;border:1px solid var(--line);border-radius:16px;padding:14px;text-align:center}
+.dsqrs svg{width:100%;max-width:220px;height:auto;display:block;margin:0 auto 8px}.dsqrs b,.dsqrs small{display:block}
+.dxt{border:2px solid var(--yellow);border-radius:14px;padding:12px 14px;margin:14px 0;display:grid;gap:8px}
+.dxt>small{color:var(--mute)}
+.dxrow{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:17px;font-weight:700}
+.dxrow small{display:block;font-size:13px;font-weight:400;color:var(--mute)}.dxrow.done>span{opacity:.6}
+/* guest */
+.tkrow .stepper{flex:none}
+.phn{font-size:13px;color:#5b6280;margin-top:3px;line-height:1.35}.phn b{color:#0b6b46}
+.phbox{border:1.5px solid var(--line);border-radius:12px;padding:4px 12px}
+.phbox>div{padding:8px 0;font-size:14px;font-weight:600;border-top:1px solid var(--line)}.phbox>div:first-child{border-top:0}.phbox .phn{font-weight:400}.phbox .phn b{font-weight:700}
+.phbest{display:block;color:#0b6b46;font-weight:600;font-size:12px;line-height:1.3;margin-top:2px}
+.xrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.xrow:nth-child(2){border-top:0}.xrow>div:first-child{min-width:0}
+.xrow b{display:block;font-size:15px}.xrow small{display:block;color:#5b6280;font-size:13px;line-height:1.35}
+.xrow .stepper button{width:40px;height:40px}.xrow .stepper b{display:inline;min-width:24px;font-size:16px}
+.xrow .btn{flex:none;min-height:40px}
+/* Two boxes side by side leave half the page for a ticket type: name and price on their own rows. */
+.evcol .ttype{grid-template-columns:minmax(0,1fr) auto}.evcol .ttype .meter{grid-column:1/-1;grid-row:2}
+.evcol .ttype:not(.std)>.f{grid-row:3}.evcol .ttype.std .tqin{grid-column:1/-1;grid-row:3}.evcol .tqin .f{flex:1;width:auto}
+.dssum .conn>b{white-space:nowrap}.dssum .conn>span{flex:1;min-width:0}.dssum .conn{padding-right:2px}

@@ -78,6 +78,7 @@ const RULES: [method: string, test: RegExp, rule: Rule][] = [
   ['POST', /^\/tabs$/, { any: ['floor', 'orders'], feature: 'ordering' }],
   ['*', /^\/tabs(\/|$)/, { any: ['orders'], feature: 'ordering' }],
   ['GET', /^\/events(\/:eventId\/tickets)?$/, { any: ['events', 'door'], feature: 'ticketing' }],
+  ['*', /^\/events\/:eventId\/door-sales$/, { any: ['events', 'door'], feature: 'ticketing' }],
   ['*', /^\/(events|promos)(\/|$)/, { any: ['events'], feature: 'ticketing' }],
   ['*', /^\/(campaigns|automations)(\/|$)/, { any: ['marketing'], feature: 'marketing' }],
   ['GET', /^\/guests$/, { any: ['guests', 'bookings', 'door', 'marketing', 'community'] }],

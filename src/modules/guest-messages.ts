@@ -242,7 +242,7 @@ export function ticketWa(v: VenueLike, t: { firstName: string; link: string; typ
 
 /** The order email: a link to every ticket, and the receipt. */
 export function ticketOrderEmail(
-  v: VenueLike, o: { code: string; subtotal: number; discount: number; fee: number; feeVat: number; total: number },
+  v: VenueLike, o: { code: string; subtotal: number; discount: number; fee: number; feeVat: number; total: number; extras?: { name: string; qty: number; unitPrice: number }[] },
   event: string, when: string, tickets: { name: string; type: string; link: string }[], buyer: string,
   invite?: { note?: string | null; media?: { kind: 'image' | 'video'; url: string } | null; /** They said yes to an invitation that asked. */ replied?: boolean },
 ): Omit<GuestMessage, 'wa'> {
@@ -274,7 +274,8 @@ export function ticketOrderEmail(
       } },
     };
   }
-  const receipt: [string, string][] = [[`Tickets (${n})`, egp(o.subtotal)]];
+  const extras = o.extras ?? [];
+  const receipt: [string, string][] = [[`Tickets (${n})`, egp(o.subtotal - extras.reduce((s, x) => s + x.unitPrice * x.qty, 0))], ...extras.map((x) => [`${x.qty} × ${x.name}`, egp(x.unitPrice * x.qty)] as [string, string])];
   if (o.discount) receipt.push(['Discount', `- ${egp(o.discount)}`]);
   if (o.fee) receipt.push(['Booking fee', egp(o.fee)]);
   if (o.feeVat) receipt.push(['VAT on fee', egp(o.feeVat)]);
@@ -308,6 +309,24 @@ export function refundDone(v: VenueLike, g: Person, x: { what: string; amount: n
       intro: `Hi ${g.firstName}, ${v.name} refunded your ${x.what}. ${how}`,
       rows: [['Refund', amount], ['For', x.what], ['Reference', x.code]],
       note: x.what.includes('ticket') ? 'The QR codes of this order no longer work at the door.' : 'Questions? Just reply to this email.',
+    } },
+  };
+}
+
+/** They reached the payment page and did not finish. Only for guests who agreed to offers. */
+export function finishOrder(v: VenueLike, g: { id: string; firstName: string }, x: { event: string; when: string; path: string }): GuestMessage {
+  const url = `${app()}/${x.path}`;
+  return {
+    kind: 'ticket_finish', subject: `You did not finish your order · ${x.event}`,
+    body: `Hi ${g.firstName}, your order for ${x.event} at ${v.name}, ${x.when}, was not finished and nothing was charged. Tickets are still available: ${url}\nReply STOP to opt out`,
+    wa: { name: 'xtra_ticket_finish', header: v.name, params: [g.firstName, x.event, x.when], button: x.path },
+    mail: { venue: v, doc: {
+      preheader: `Tickets for ${x.event} are still available.`, title: 'Still want to come?',
+      intro: `Hi ${g.firstName}, your order for ${x.event} was not finished, so your places were let go and nothing was charged. There are still tickets if you want to come.`,
+      rows: [['Event', x.event], ['When', x.when], ['Venue', v.name]],
+      button: { label: 'Get my tickets', url },
+      note: 'We only remind you once for this event.',
+      unsubscribeUrl: unsubscribeUrl(g.id),
     } },
   };
 }

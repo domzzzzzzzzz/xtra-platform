@@ -66,6 +66,10 @@ const settingsBody = z.object({
   vip: z.object({ on: z.boolean(), visits: z.number().int().min(0).max(1000), spend: z.number().int().min(0).max(1_000_000_000) }),
   tableWaitlist: z.object({ on: z.boolean() }),
   room: z.object({ w: z.number().min(3).max(200), h: z.number().min(3).max(200), shape: z.enum(['rect', 'oct', 'apse', 'round']) }),
+  pixels: z.object({
+    meta: z.string().trim().regex(/^(\d{10,20})?$/, 'A Meta pixel ID is a long number, like 1234567890123456'),
+    tiktok: z.string().trim().regex(/^([A-Za-z0-9]{15,30})?$/, 'A TikTok pixel ID is 20 letters and numbers, like C4A7K2B9D1E3F5G7H9J0'),
+  }).partial(),
   door: z.object({ idCheck: z.boolean(), minAge: z.number().int().min(0).max(30), capacity: z.number().int().min(0).max(100_000) }),
 }).partial();
 

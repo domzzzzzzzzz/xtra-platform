@@ -112,6 +112,15 @@ const graph = async (path: string, init?: { method: string; body: unknown }) => 
   return data;
 };
 
+/** A photo, voice note or file a guest sent. Meta gives a short-lived address for it that needs our token too. */
+export async function openMedia(id: string) {
+  if (!config.whatsapp.token) return null;
+  const d = await graph(encodeURIComponent(id));
+  const res = await fetch(String(d.url), { headers: { Authorization: `Bearer ${config.whatsapp.token}` }, signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw new Error(`WhatsApp file ${res.status}`);
+  return { body: res.body, type: String(d.mime_type ?? res.headers.get('content-type') ?? '') };
+}
+
 /** Where Meta sends our number's events. The most specific address wins: the number's own, the account's, then the app's. */
 export async function getNumberWebhook() {
   const d = await graph(`${config.whatsapp.phoneNumberId}?fields=display_phone_number,verified_name,webhook_configuration`);

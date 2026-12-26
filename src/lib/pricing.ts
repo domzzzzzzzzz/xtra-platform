@@ -50,6 +50,8 @@ export function computeBill(i: BillInput): Bill {
 
 export type TicketTotalsInput = {
   lines: { unitPrice: number; qty: number }[];
+  /** Add-ons of the order, in total. A promo code does not touch them. */
+  addons?: number;
   percentOff: number; // 0..100
   feeBps: number;
   feeVatBps: number;
@@ -66,15 +68,44 @@ export type TicketTotals = {
 /**
  * Ticket checkout. The promo discount applies to the ticket price. The
  * booking fee is a % of the discounted price, and VAT is charged on the fee
- * only. A 100% code makes the whole order free (no fee either).
+ * only. A 100% code makes the tickets free (no fee either). Add-ons are part of
+ * the subtotal and carry the booking fee, but no promo discount.
  */
 export function computeTicketTotals(i: TicketTotalsInput): TicketTotals {
-  const subtotal = i.lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
-  const discount = pct(subtotal, Math.max(0, Math.min(100, i.percentOff)) * 100);
+  const tickets = i.lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
+  const subtotal = tickets + (i.addons ?? 0);
+  const discount = pct(tickets, Math.max(0, Math.min(100, i.percentOff)) * 100);
   const net = subtotal - discount;
   const fee = pct(net, i.feeBps);
   const feeVat = pct(fee, i.feeVatBps);
   return { subtotal, discount, fee, feeVat, total: net + fee + feeVat };
+}
+
+type Priced = { price: number; phases?: { name: string; price: number; until: string | null; qty: number | null }[] | null };
+
+/**
+ * The price of a ticket type right now. A step is over once its date passed or
+ * its number of tickets is sold; after the last one the regular price applies.
+ * `sold` counts tickets bought or being paid for, not invitations.
+ */
+export function priceNow(z: Priced, sold: number, now = new Date()) {
+  const open = (z.phases ?? []).filter((p) => (!p.until || new Date(p.until) > now) && (p.qty == null || sold < p.qty));
+  const cur = open[0];
+  if (!cur) return { price: z.price, phase: null };
+  return { price: cur.price, phase: { name: cur.name, until: cur.until, left: cur.qty == null ? null : cur.qty - sold, next: open[1]?.price ?? z.price } };
+}
+
+/** Prices `qty` tickets one after another, so an order that crosses a step pays each part at its own price. */
+export function priceRuns(z: Priced, sold: number, qty: number, now = new Date()) {
+  const runs: { qty: number; unitPrice: number }[] = [];
+  for (let n = 0; n < qty;) {
+    const { price, phase } = priceNow(z, sold + n, now);
+    const take = Math.min(qty - n, phase?.left ?? qty);
+    const last = runs[runs.length - 1];
+    if (last?.unitPrice === price) last.qty += take; else runs.push({ qty: take, unitPrice: price });
+    n += take;
+  }
+  return runs;
 }
 
 /** Points earned for a spend, e.g. 1 point per EGP 100 (10000 piastres). */

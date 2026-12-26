@@ -7,18 +7,23 @@
  * - A guest's reply goes to the venue that last wrote to that number.
  * - Staff can answer free text while the chat is open (24 hours after the
  *   guest's last message, Meta's rule). After that only templates go out.
+ * - Our number is shared with the xtratickets website's system. Guests only that
+ *   system knows belong to no venue: only XTRA admins see those chats, and the
+ *   messages are still passed on to it.
  * - "STOP" from a guest turns off WhatsApp offers for them.
  */
 import crypto from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import { Readable } from 'node:stream';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { and, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNull, ne, or, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
+import type { MessagePayload } from '../db/schema.js';
 import { config } from '../config.js';
-import { parse, venueAccess } from '../lib/http.js';
-import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { parse, superAdmin, venueAccess } from '../lib/http.js';
+import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { normalizePhone } from '../lib/codes.js';
-import { resend, sendMessage } from '../integrations/notify.js';
+import { openMedia, resend, sendMessage } from '../integrations/notify.js';
 import { chatReply, type ChatIn } from './rsvp-chat.js';
 import { passOn, waReplies } from './wa-replies.js';
 
@@ -26,7 +31,8 @@ const WINDOW_MS = 24 * 3600_000;
 const RANK: Record<string, number> = { logged: 0, sent: 1, delivered: 2, read: 3 };
 
 type Status = { id: string; status: string; timestamp?: string; errors?: { title?: string; message?: string; error_data?: { details?: string } }[] };
-type Inbound = Omit<ChatIn, 'interactive'> & { timestamp?: string; interactive?: { button_reply?: { id?: string; title: string }; list_reply?: { title: string } }; image?: { caption?: string }; location?: { name?: string; address?: string } };
+type File = { id: string; mime_type?: string; caption?: string; filename?: string; voice?: boolean };
+type Inbound = Omit<ChatIn, 'interactive'> & { timestamp?: string; interactive?: { button_reply?: { id?: string; title: string }; list_reply?: { title: string } }; image?: File; video?: File; audio?: File; document?: File; sticker?: File; reaction?: { emoji?: string }; location?: { name?: string; address?: string } };
 
 /** Readable text for any kind of incoming WhatsApp message. */
 function inboundText(m: Inbound) {
@@ -35,10 +41,21 @@ function inboundText(m: Inbound) {
     case 'button': return m.button?.text ?? '';
     case 'interactive': return m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? '';
     case 'image': return `[Photo]${m.image?.caption ? ` ${m.image.caption}` : ''}`;
+    case 'video': return `[Video]${m.video?.caption ? ` ${m.video.caption}` : ''}`;
+    case 'audio': return m.audio?.voice ? '[Voice message]' : '[Audio]';
+    case 'document': return `[File] ${m.document?.caption ?? m.document?.filename ?? ''}`.trim();
+    case 'reaction': return m.reaction?.emoji ? `Reacted ${m.reaction.emoji}` : 'Removed a reaction';
     case 'contacts': return `[Contact] ${m.contacts?.map((c) => [c.name?.formatted_name, c.phones?.[0]?.phone].filter(Boolean).join(' ')).join(', ') ?? ''}`.trim();
     case 'location': return `[Location] ${[m.location?.name, m.location?.address].filter(Boolean).join(', ')}`.trim();
     default: return `[${m.type[0].toUpperCase()}${m.type.slice(1)}]`;
   }
+}
+
+/** The photo, voice note or file on a message. Meta keeps it; we keep its id and fetch it when staff open the chat. */
+function inboundFile(m: Inbound) {
+  const type = (['image', 'video', 'audio', 'document', 'sticker'] as const).find((t) => t === m.type);
+  const f = type && m[type];
+  return type && f?.id ? { id: f.id, type, mime: f.mime_type, name: f.filename, caption: f.caption } : null;
 }
 
 /** Returns whether the message was one of ours. */
@@ -72,15 +89,15 @@ export async function applyInbound(m: Inbound, name?: string, shared = false) {
   const [last] = await db.select({ venueId: schema.messages.venueId }).from(schema.messages)
     .where(and(eq(schema.messages.to, phone), eq(schema.messages.channel, 'whatsapp'), sql`${schema.messages.venueId} is not null`))
     .orderBy(desc(schema.messages.createdAt)).limit(1);
-  // Another system uses this number too: its guests' messages are not ours to keep.
-  if (shared && !last) return false;
   const [guest] = await db.select({ id: schema.guests.id }).from(schema.guests).where(eq(schema.guests.phone, phone));
-  const body = inboundText(m);
+  const body = inboundText(m), media = inboundFile(m);
   const [row] = await db.insert(schema.messages).values({
     venueId: last?.venueId ?? null, guestId: guest?.id ?? null, channel: 'whatsapp', to: phone, kind: 'inbound',
-    subject: name ?? null, body, status: 'received', providerId: m.id, direction: 'in',
+    subject: name ?? null, body, status: 'received', providerId: m.id, direction: 'in', payload: media ? { media } : null,
     createdAt: m.timestamp ? new Date(+m.timestamp * 1000) : new Date(),
   }).returning({ id: schema.messages.id });
+  // The number is shared and no venue of ours ever wrote to them: the other system answers.
+  if (shared && !last) return false;
   if (guest && /^\s*(stop|unsubscribe|الغاء|إلغاء)\s*$/i.test(body)) {
     await db.update(schema.guests).set({ whatsappOptIn: false }).where(eq(schema.guests.id, guest.id));
     return false;
@@ -183,61 +200,118 @@ export default async function inbox(app: FastifyInstance) {
     return { id: row!.id, status: row!.status, error: row!.error };
   });
 
-  /* WhatsApp chats: one per guest who wrote to us. */
-  app.get<{ Params: P }>('/venues/:venueId/inbox', async (req) => {
-    await venueAccess(req, req.params.venueId, []);
-    const r = await db.execute(sql`
-      with c as (
-        select "to" as phone, max(created_at) as last_at,
-          max(created_at) filter (where direction = 'in') as last_in,
-          count(*) filter (where direction = 'in' and seen_at is null) as unread
-        from messages where venue_id = ${req.params.venueId} and channel = 'whatsapp'
-        group by "to" having count(*) filter (where direction = 'in') > 0)
-      select c.*, nullif(trim(g.first_name || ' ' || g.last_name), '') as name, g.id as guest_id,
-        (select body from messages x where x.venue_id = ${req.params.venueId} and x.channel = 'whatsapp' and x."to" = c.phone order by created_at desc limit 1) as last_body,
-        (select direction from messages x where x.venue_id = ${req.params.venueId} and x.channel = 'whatsapp' and x."to" = c.phone order by created_at desc limit 1) as last_dir,
-        (select subject from messages x where x.venue_id = ${req.params.venueId} and x.direction = 'in' and x."to" = c.phone and x.subject is not null order by created_at desc limit 1) as profile
-      from c left join guests g on g.phone = c.phone
-      order by c.last_at desc limit 200`);
-    const now = Date.now();
-    return r.rows.map((x) => ({
-      phone: x.phone, name: x.name ?? x.profile ?? null, guestId: x.guest_id ?? null, lastAt: x.last_at, lastBody: x.last_body, lastFromGuest: x.last_dir === 'in',
-      unread: Number(x.unread), open: x.last_in ? now - new Date(x.last_in as string).getTime() < WINDOW_MS : false,
-    }));
-  });
-
-  app.get<{ Params: P & { phone: string } }>('/venues/:venueId/inbox/:phone', async (req) => {
-    await venueAccess(req, req.params.venueId, []);
-    const phone = parse(phoneParam, req.params.phone);
+  /*
+   * WhatsApp chats, one per phone number. The same four routes exist twice: for one venue, and for
+   * everything on our number (XTRA admins), where guests of the xtratickets website show up too.
+   */
+  type Scope = { venueId: string | null; userId: string };
+  const chats = (base: string, scope: (req: FastifyRequest) => Promise<Scope>) => {
     const m = schema.messages;
-    const where = and(eq(m.venueId, req.params.venueId), eq(m.channel, 'whatsapp'), eq(m.to, phone));
-    const rows = await db.select({ id: m.id, body: m.body, kind: m.kind, direction: m.direction, status: m.status, error: m.error, createdAt: m.createdAt, readAt: m.readAt, deliveredAt: m.deliveredAt })
-      .from(m).where(where).orderBy(desc(m.createdAt)).limit(200);
-    await db.update(m).set({ seenAt: new Date() }).where(and(where, eq(m.direction, 'in'), isNull(m.seenAt)));
-    const [g] = await db.select().from(schema.guests).where(eq(schema.guests.phone, phone));
-    const lastIn = rows.find((x) => x.direction === 'in');
-    return {
-      phone, guest: g ? { id: g.id, name: `${g.firstName} ${g.lastName}`.trim(), email: g.email } : null,
-      open: lastIn ? Date.now() - lastIn.createdAt.getTime() < WINDOW_MS : false,
-      closesAt: lastIn ? new Date(lastIn.createdAt.getTime() + WINDOW_MS) : null,
-      messages: rows.reverse(),
-    };
-  });
+    // Login codes are nobody's business but the guest's.
+    const mine = (s: Scope) => and(eq(m.channel, 'whatsapp'), ne(m.kind, 'otp'), s.venueId ? eq(m.venueId, s.venueId) : undefined);
 
-  app.post<{ Params: P & { phone: string } }>('/venues/:venueId/inbox/:phone', async (req) => {
-    const { user } = await venueAccess(req, req.params.venueId, []);
-    const phone = parse(phoneParam, req.params.phone);
-    const { text } = parse(z.object({ text: z.string().trim().min(1).max(4000) }), req.body);
-    const m = schema.messages;
-    const [lastIn] = await db.select({ at: m.createdAt, guestId: m.guestId }).from(m)
-      .where(and(eq(m.venueId, req.params.venueId), eq(m.channel, 'whatsapp'), eq(m.to, phone), eq(m.direction, 'in')))
-      .orderBy(desc(m.createdAt)).limit(1);
-    if (!lastIn || Date.now() - lastIn.at.getTime() >= WINDOW_MS) {
-      throw conflict('This chat is closed. WhatsApp only allows replies within 24 hours of the guest\'s last message.', 'window_closed');
-    }
-    const row = await sendMessage({ channel: 'whatsapp', to: phone, kind: 'reply', body: text, venueId: req.params.venueId, guestId: lastIn.guestId, sentBy: user.sub });
-    return { id: row.id, body: row.body, kind: row.kind, direction: 'out', status: row.status, error: row.error, createdAt: row.createdAt };
+    app.get<{ Querystring: { q?: string; show?: string; limit?: string } }>(base, async (req) => {
+      const s = await scope(req);
+      const { q, show, limit } = parse(z.object({ q: z.string().trim().max(80).default(''), show: z.enum(['all', 'unread', 'open']).default('all'), limit: z.coerce.number().int().min(1).max(1000).default(100) }), req.query);
+      const conds = [sql`true`];
+      if (show === 'unread') conds.push(sql`c.unread > 0`);
+      if (show === 'open') conds.push(sql`c.last_in > ${new Date(Date.now() - WINDOW_MS)}`);
+      if (q) {
+        const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+        // 0100 123 and +20 100 123 are the same number.
+        const digits = /^[\d\s()+-]+$/.test(q) ? q.replace(/\D/g, '').replace(/^0+/, '') : '';
+        conds.push(sql`(trim(g.first_name || ' ' || g.last_name) ilike ${like} or p.subject ilike ${like}${digits ? sql` or c.phone like ${`%${digits}%`}` : sql``})`);
+      }
+      const r = await db.execute(sql`
+        with x as (select ${m.to} as phone, ${m.id}, ${m.body}, ${m.kind}, ${m.status}, ${m.direction}, ${m.subject}, ${m.seenAt}, ${m.venueId}, ${m.createdAt} from ${m} where ${mine(s)}),
+          c as (select phone, max(created_at) filter (where direction = 'in') as last_in, count(*) filter (where direction = 'in' and seen_at is null) as unread from x group by phone),
+          l as (select distinct on (phone) * from x order by phone, created_at desc, id),
+          p as (select distinct on (phone) phone, subject from x where direction = 'in' and subject is not null order by phone, created_at desc),
+          w as (select distinct on (phone) phone, venue_id from x where venue_id is not null order by phone, created_at desc)
+        select c.*, l.body, l.kind, l.status, l.direction, l.created_at as last_at, p.subject as profile, v.name as venue,
+          nullif(trim(g.first_name || ' ' || g.last_name), '') as name, g.id as guest_id
+        from c join l using (phone) left join p using (phone) left join w using (phone)
+          left join venues v on v.id = w.venue_id left join guests g on g.phone = c.phone
+        where ${sql.join(conds, sql` and `)}
+        order by l.created_at desc limit ${limit}`);
+      return r.rows.map((x) => ({
+        phone: x.phone, name: x.name ?? x.profile ?? null, guestId: x.guest_id ?? null, lastAt: x.last_at, lastBody: String(x.body).slice(0, 160), lastKind: x.kind, lastStatus: x.status,
+        lastFromGuest: x.direction === 'in', unread: Number(x.unread), open: x.last_in ? Date.now() - new Date(x.last_in as string).getTime() < WINDOW_MS : false,
+        ...(s.venueId ? {} : { venue: x.venue ?? null }),
+      }));
+    });
+
+    /** Chats with something new in them, for the badge. */
+    app.get(`${base}/unread`, async (req) => {
+      const s = await scope(req);
+      const [n] = await db.select({ chats: sql<number>`count(distinct ${m.to})::int` }).from(m).where(and(mine(s), eq(m.direction, 'in'), isNull(m.seenAt)));
+      return n;
+    });
+
+    app.get<{ Params: { phone: string } }>(`${base}/:phone`, async (req) => {
+      const s = await scope(req);
+      const phone = parse(phoneParam, req.params.phone);
+      const where = and(mine(s), eq(m.to, phone));
+      const rows = await db.select({ id: m.id, body: m.body, kind: m.kind, direction: m.direction, status: m.status, error: m.error, createdAt: m.createdAt, readAt: m.readAt, deliveredAt: m.deliveredAt,
+        subject: m.subject, sentBy: schema.users.name, payload: m.payload, venue: schema.venues.name })
+        .from(m).leftJoin(schema.users, eq(schema.users.id, m.sentBy)).leftJoin(schema.venues, eq(schema.venues.id, m.venueId)).where(where).orderBy(desc(m.createdAt)).limit(200);
+      const [lastIn] = await db.select({ at: m.createdAt }).from(m).where(and(where, eq(m.direction, 'in'))).orderBy(desc(m.createdAt)).limit(1);
+      await db.update(m).set({ seenAt: new Date() }).where(and(where, eq(m.direction, 'in'), isNull(m.seenAt)));
+      const [g] = await db.select().from(schema.guests).where(eq(schema.guests.phone, phone));
+      return {
+        phone, guest: g ? { id: g.id, name: `${g.firstName} ${g.lastName}`.trim(), email: g.email } : null,
+        profile: rows.find((x) => x.direction === 'in' && x.subject)?.subject ?? null,
+        ...(s.venueId ? {} : { venue: rows.find((x) => x.venue)?.venue ?? null }),
+        open: lastIn ? Date.now() - lastIn.at.getTime() < WINDOW_MS : false,
+        closesAt: lastIn ? new Date(lastIn.at.getTime() + WINDOW_MS) : null,
+        messages: rows.reverse().map(({ payload, subject, venue, ...x }) => {
+          const f = payload?.media;
+          return { ...x, media: f ? { type: f.type, name: f.name ?? null, caption: f.caption ?? null } : null };
+        }),
+      };
+    });
+
+    app.get<{ Params: { id: string } }>(`${base}/media/:id`, async (req, reply) => {
+      const s = await scope(req);
+      const id = parse(z.string().uuid(), req.params.id);
+      const [row] = await db.select({ payload: m.payload }).from(m).where(and(mine(s), eq(m.id, id)));
+      if (!row?.payload?.media) throw notFound('File not found');
+      return sendFile(reply, row.payload.media);
+    });
+
+    app.post<{ Params: { phone: string } }>(`${base}/:phone`, async (req) => {
+      const s = await scope(req);
+      const phone = parse(phoneParam, req.params.phone);
+      const { text } = parse(z.object({ text: z.string().trim().min(1).max(4000) }), req.body);
+      const where = and(mine(s), eq(m.to, phone));
+      const [lastIn] = await db.select({ at: m.createdAt, guestId: m.guestId }).from(m).where(and(where, eq(m.direction, 'in'))).orderBy(desc(m.createdAt)).limit(1);
+      if (!lastIn || Date.now() - lastIn.at.getTime() >= WINDOW_MS) {
+        throw conflict('This chat is closed. WhatsApp only allows replies within 24 hours of the guest\'s last message.', 'window_closed');
+      }
+      // From the whole number's view, the reply stays with the venue the guest last talked to.
+      const [last] = s.venueId ? [] : await db.select({ venueId: m.venueId }).from(m).where(and(where, sql`${m.venueId} is not null`)).orderBy(desc(m.createdAt)).limit(1);
+      const row = await sendMessage({ channel: 'whatsapp', to: phone, kind: 'reply', body: text, venueId: s.venueId ?? last?.venueId ?? null, guestId: lastIn.guestId, sentBy: s.userId });
+      const [u] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, s.userId));
+      return { id: row.id, body: row.body, kind: row.kind, direction: 'out', status: row.status, error: row.error, createdAt: row.createdAt, sentBy: u?.name ?? null, media: null };
+    });
+  };
+
+  chats('/venues/:venueId/inbox', async (req) => {
+    const { venueId } = req.params as P;
+    return { venueId, userId: (await venueAccess(req, venueId, [])).user.sub };
   });
+  chats('/admin/inbox', async (req) => ({ venueId: null, userId: (await superAdmin(req)).sub }));
+}
+
+/** Passes a guest's file on from Meta. Only kinds a browser shows safely keep their type; the rest download. */
+async function sendFile(reply: FastifyReply, f: NonNullable<MessagePayload['media']>) {
+  const file = await openMedia(f.id).catch(() => null);
+  if (!file?.body) throw new AppError(404, 'media_gone', 'This file is no longer available on WhatsApp.');
+  const mime = (file.type || f.mime || '').split(';')[0].trim().toLowerCase();
+  const safe = /^(image\/(jpeg|png|webp|gif)|audio\/[\w.+-]+|video\/(mp4|3gpp))$/.test(mime);
+  return reply.header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'private, max-age=86400')
+    .header('Content-Disposition', safe ? 'inline' : 'attachment')
+    .type(safe ? mime : 'application/octet-stream').send(Readable.fromWeb(file.body as import('node:stream/web').ReadableStream));
 }
 
 /** Turns off offer emails from the link in a marketing email. */

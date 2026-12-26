@@ -16,7 +16,7 @@ import { AppError } from '../lib/errors.js';
 import { limit } from '../lib/rate.js';
 import { normalizePhone } from '../lib/codes.js';
 import { sendMessage } from '../integrations/notify.js';
-import { answerInvite, plusLimit, plusPhone, settingsOf, ticketsOf, whenOf } from './rsvp.js';
+import { answerInvite, plusLimit, numberFree, plusPhone, settingsOf, ticketsOf, whenOf } from './rsvp.js';
 import { chatWords, type ChatWord } from './rsvp-words.js';
 import { sendTickets } from './ticketing-service.js';
 
@@ -159,13 +159,19 @@ export async function chatReply(m: ChatIn): Promise<{ orderId: string; venueId: 
       }
       const raw = shared ?? /[+\d][\d\s().-]{6,}\d/.exec(text)?.[0];
       let to = '', why = 'I could not read a number there';
-      if (raw) try { to = plusPhone(raw, o.buyerPhone); } catch (err) { why = (err as Error).message.replace(/\.$/, ''); }
+      let taken = false;
+      // Checked before we ask for a name, so nobody types one for a number we can't take.
+      if (raw) try { to = plusPhone(raw, o.buyerPhone); await numberFree(db, o.eventId, to); } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        taken = err.code === 'phone_taken'; to = ''; why = err.message.replace(/\.$/, '');
+      }
       if (!to) {
         const tries = (o.rsvpChat?.tries ?? 0) + 1;
         // A question or a chat with the venue: staff see it in Messages, and we stop asking.
         if (tries > 3 || (!raw && (await lastRef(phone)) !== `order:${o.id}`)) return null;
         await chatSet(o, { tries });
-        if (step === 'plus') await say('Please tap Yes or No, so we can send your pass.', [{ id: chatId(token, 'p1'), title: 'Yes' }, { id: chatId(token, 'p0'), title: 'No' }]);
+        if (taken) await say(`${why}, so they get their own pass. Please send another number, or continue without a plus one.`, o.rsvpDoneAt ? undefined : alone);
+        else if (step === 'plus') await say('Please tap Yes or No, so we can send your pass.', [{ id: chatId(token, 'p1'), title: 'Yes' }, { id: chatId(token, 'p0'), title: 'No' }]);
         else await say(`${why}. Please send your guest's WhatsApp number, for example 010 1234 5678.`, o.rsvpDoneAt ? undefined : alone);
         return mine;
       }

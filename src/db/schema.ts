@@ -92,6 +92,8 @@ export type VenueSettings = {
   door?: { idCheck: boolean; minAge: number; capacity: number };
   /** The room or tent the floor map is drawn in, in metres (60 map units each). */
   room?: { w: number; h: number; shape: 'rect' | 'oct' | 'apse' | 'round' };
+  /** The venue's own ad pixels, loaded on its ticket pages only. Empty = off. */
+  pixels?: { meta?: string; tiktok?: string };
 };
 
 export const notifyChannel = pgEnum('notify_channel', ['email', 'whatsapp', 'both']);
@@ -630,8 +632,15 @@ export const events = pgTable('events', {
   rsvp: jsonb('rsvp').$type<RsvpSettings>(),
   /** The venue's own picture with the QR placed on it. Null = a plain QR. */
   ticketDesign: jsonb('ticket_design').$type<TicketDesign>(),
+  /** Door staff can sell tickets on the night (cash, card machine or InstaPay). Off unless switched on. */
+  doorSales: boolean('door_sales').notNull().default(false),
+  /** One message to a guest who reached payment and did not finish. Off unless switched on. */
+  finishReminder: boolean('finish_reminder').notNull().default(false),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('events_venue_slug_uq').on(t.venueId, t.slug)]);
+
+/** A price that ends by itself, on a date or once a number of tickets is sold (whichever comes first). */
+export type PricePhase = { name: string; price: number; until: string | null; qty: number | null };
 
 export type RsvpSettings = {
   on: boolean;
@@ -677,7 +686,9 @@ export const eventZones = pgTable('event_zones', {
   eventId: uuid('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   kind: zoneKind('kind').notNull(),
+  /** The regular price. `phases` come before it, in order. */
   price: integer('price').notNull().default(0),
+  phases: jsonb('phases').$type<PricePhase[]>().notNull().default([]),
   capacity: integer('capacity').notNull().default(0),
   seatsPerTable: integer('seats_per_table').notNull().default(1),
   /** For decor: stage | bar | dj | entrance. */
@@ -773,6 +784,11 @@ export const ticketOrders = pgTable('ticket_orders', {
   answers: jsonb('answers').$type<Record<string, string>>(),
   /** Approval events: the approved request this order pays for. */
   requestId: uuid('request_id'),
+  /** The part of `subtotal` that is add-ons (parking, drinks). Promo codes do not touch it. */
+  addonsTotal: integer('addons_total').notNull().default(0),
+  /** Sold at the door: who sold it and how the guest paid. The venue holds this money, XTRA never sees it. */
+  soldBy: uuid('sold_by').references(() => users.id),
+  payMethod: text('pay_method').$type<'cash' | 'card' | 'instapay'>(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('ticket_orders_code_uq').on(t.code), uniqueIndex('ticket_orders_invite_uq').on(t.inviteToken), index('ticket_orders_event_idx').on(t.eventId, t.status)]);
 
@@ -784,6 +800,32 @@ export const ticketOrderLines = pgTable('ticket_order_lines', {
   qty: integer('qty').notNull(),
   unitPrice: integer('unit_price').notNull(),
 });
+
+/** Things sold with the tickets: parking, a drinks package, a birthday cake. */
+export const eventAddons = pgTable('event_addons', {
+  id: id(),
+  eventId: uuid('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  price: integer('price').notNull().default(0),
+  /** How many there are. Null = no limit. */
+  stock: integer('stock'),
+  maxPerOrder: integer('max_per_order').notNull().default(10),
+  active: boolean('active').notNull().default(true),
+  sort: integer('sort').notNull().default(0),
+}, (t) => [index('event_addons_event_idx').on(t.eventId)]);
+
+/** What an order bought with its tickets, at the name and price of that moment. */
+export const ticketOrderAddons = pgTable('ticket_order_addons', {
+  id: id(),
+  orderId: uuid('order_id').notNull().references(() => ticketOrders.id, { onDelete: 'cascade' }),
+  addonId: uuid('addon_id').references(() => eventAddons.id, { onDelete: 'set null' }),
+  name: text('name').notNull(),
+  unitPrice: integer('unit_price').notNull(),
+  qty: integer('qty').notNull(),
+  /** Handed over at the door. */
+  givenAt: timestamp('given_at', { withTimezone: true }),
+}, (t) => [index('ticket_order_addons_order_idx').on(t.orderId)]);
 
 export const tickets = pgTable('tickets', {
   id: id(),
@@ -934,6 +976,8 @@ export type MessagePayload = {
   whatsappTemplate?: { name: string; params: string[]; button?: string | string[]; replies?: string[]; header?: string; language?: string; headerMedia?: { type: 'image' | 'video'; link: string } } | null;
   /** A free message in an open chat: a picture on it, or buttons under it. */
   chat?: { image?: string; buttons?: { id: string; title: string }[]; footer?: string } | null;
+  /** On a guest's message: the photo, voice note or file on it, by Meta's id. */
+  media?: { id: string; type: 'image' | 'video' | 'audio' | 'document' | 'sticker'; mime?: string; name?: string; caption?: string };
   html?: string;
   fromName?: string;
   replyTo?: string;
