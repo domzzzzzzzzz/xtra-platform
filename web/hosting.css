@@ -7,7 +7,7 @@
 .hggrid aside{display:grid;gap:26px}
 .hgts{columns:2;column-gap:14px}
 .hgt{background:var(--panel);border-radius:18px;padding:16px 16px 8px;margin-bottom:14px;break-inside:avoid}
-.hgt header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.hgt header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.hgt header:has(+.hgr),.hgt header:has(+div:not(.hgc)){margin-bottom:10px}
 .hgt header span{color:var(--mute);font-size:14px;font-weight:600}
 .hgt>p{margin:8px 0;font-size:14px}
 .hgc{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 6px}
@@ -34,7 +34,7 @@ button.hgr:focus-visible{outline:3px solid var(--accent);outline-offset:1px;bord
 .hgset{display:grid;gap:12px;padding-top:22px;border-top:1px solid var(--line)}
 .hgset .conn{cursor:pointer;padding:4px 0;border:0}.hgset .conn .mute{font-size:14px}
 .hgplus{display:grid;gap:6px;justify-items:start;font-size:14px}.hgacts .btn:disabled{opacity:.45}.hgset .btn{justify-self:start}
-.tpk.hgon{box-shadow:inset 0 0 0 2.5px var(--accent)}.tpk:disabled{opacity:.45;cursor:default}
+.tpk.hgon{background:var(--accent);color:var(--accentink);box-shadow:none}.tpk.hgon span{color:inherit;opacity:.75}.tpk:disabled{opacity:.45;cursor:default}
 .hgsh h3{margin:4px 0 0}.hgsum{margin:0;color:var(--mute)}.hgsum b{color:var(--ink);font-size:20px}.hgsum.low b:first-child{color:var(--red)}
 @media(max-width:1180px){.hgts{columns:1}}
 @media(max-width:860px){.hggrid{grid-template-columns:minmax(0,1fr)}.hggrid aside{display:contents}.hgadd{order:-1}.hgset{order:2}.hgn{gap:4px 20px}.hgn b{font-size:23px}}
