@@ -162,12 +162,12 @@ function cacheRead(u){let r;try{const s=localStorage.getItem(cacheKey(u));if(s==
   const m=u.match(/^\/venues\/[^/]+\/tabs\/([^/?]+)$/);if(m&&OFF.lt[m[1]])return OFF.lt[m[1]];
   return r}
 function baseTab(id){if(OFF.lt[id])return OFF.lt[id];const L=cacheRead(`/venues/${VENUES[S.vi].id}/tabs`)||[];let t=L.find(x=>x.id===id);
-  if(!t){const o=Object.values(S.orders).find(o=>o.tabId===id);t={id,items:[],payments:o?.pays||[],bill:o?.srv||null,billRequestedAt:o?.bill?new Date().toISOString():null,mine:true}}
+  if(!t){const o=Object.values(S.orders).find(o=>o.tabId===id);t={id,items:[],payments:o?.pays||[],off:o?.off||null,bill:o?.srv||null,billRequestedAt:o?.bill?new Date().toISOString():null,mine:true}}
   return JSON.parse(JSON.stringify(t))}
 /* The bill as the server would add it up: items, minimum spend top-up, service, VAT, deposit. */
-function localBill(t){const prev=t.bill||{},sub=(t.items||[]).filter(i=>i.status!=='void').reduce((s,i)=>s+i.unitPrice*i.qty,0),min=prev.minSpend||0,top=Math.max(0,min-sub),base=sub+top,
+function localBill(t){const prev=t.bill||{},sub=(t.items||[]).filter(i=>i.status!=='void').reduce((s,i)=>s+i.unitPrice*i.qty,0),min=prev.minSpend||0,top=Math.max(0,min-sub),off=t.off,disc=Math.min(sub+top,off?(off.percent?Math.round((sub+top)*off.percent/100):off.amount||0):0),base=sub+top-disc,
   svc=Math.round(base*(CFG().serviceBps??1200)/1e4),vat=Math.round((base+svc)*(CFG().vatBps??1400)/1e4),dep=Math.min(prev.depositCredit||0,base+svc+vat),total=base+svc+vat-dep,paid=prev.paid||0;
-  return {subtotal:sub,minSpend:min,minSpendTopUp:top,service:svc,vat,depositCredit:dep,total,paid,remaining:Math.max(0,total-paid)}}
+  return {subtotal:sub,minSpend:min,minSpendTopUp:top,discount:disc,discountPercent:off?.percent||null,service:svc,vat,depositCredit:dep,total,paid,remaining:Math.max(0,total-paid)}}
 function enqueue(tabId,kind,url,body){const t=baseTab(tabId),op={id:'o'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),tab:tabId,kind,url,body:JSON.parse(JSON.stringify(body||{}))};
   if(kind==='items'){op.body.items.forEach((it,ix)=>{const m=MENU_ALL.find(x=>x.id===it.menuItemId);if(!m)return;
     const opts=(it.options||[]).map(o=>{const g=(m.options||[]).find(g=>g.name===o.group),c=g?.choices.find(c=>c.name===o.name);return {group:o.group,name:o.name,price:c?.price||0}});
@@ -211,3 +211,35 @@ setInterval(()=>{if(OFF.q.length&&!OFF.flushing&&navigator.onLine)flush()},10000
 if(OFF.q.length)setTimeout(()=>{paintOff();flush()},1500);
 /* The app itself loads with no connection: a service worker keeps the last version. */
 if('serviceWorker' in navigator&&!/^\/(book|b|e|o|t|p|w|pl|r|q)\//.test(location.pathname))navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
+
+/* ---------- discount on a bill: managers, always with a reason ---------- */
+const canDisc=()=>ME.user.isSuperAdmin||['owner','manager'].includes(VENUES[S.vi]?.role);
+const DISC_WHY=['Regular guest','Complaint','Friends and family','Staff meal'];
+/** In the bill sheet: the discount given, or the form to give one. */
+function discBox(b,o){
+  if(!o.tabId||!o.srv)return '';
+  const d=o.off,f=S.disc?.tab===o.tabId?S.disc:null;
+  if(!f){
+    if(!d)return canDisc()&&o.rows.length?`<button class="btn ghost wide discadd" data-a="discopen">Give a discount</button>`:'';
+    return `<div class="discon"><div><b>${d.percent===100?'Free':d.percent?d.percent+'% off':egp2(d.amount/100)+' off'}</b><span>${esc([d.reason,d.by].filter(Boolean).join(' · '))}</span></div>${canDisc()?`<div class="discact"><button class="btn sm ghost" data-a="discopen">Change</button><button class="btn sm ghost" data-a="discdel">Remove</button></div>`:''}</div>`}
+  const pc=f.kind==='percent',chip=(a,v,l,on)=>`<button type="button" class="chip ${on?'on':''}" aria-pressed="${on}" data-a="${a}" data-v="${v}">${l}</button>`;
+  return `<form class="discform" id="discform"><div class="dischead"><h3>Discount</h3><div class="seg" role="group" aria-label="Discount type">${[['percent','Percent'],['amount','Amount']].map(([k,l])=>`<button type="button" class="${f.kind===k?'on':''}" aria-pressed="${f.kind===k}" data-a="disckind" data-v="${k}">${l}</button>`).join('')}</div></div>
+  ${pc?`<div class="discchips">${[10,20,50,100].map(n=>chip('discval',n,n===100?'Free':n+'%',+f.val===n)).join('')}</div>`:''}
+  <label class="f">${pc?'Percent off':'Amount off (EGP)'}<input id="discval" type="number" min="${pc?1:.01}" ${pc?'max="100" step="1" inputmode="numeric"':'step="0.01" inputmode="decimal"'} value="${esc(f.val)}" required></label>
+  <div class="discchips">${DISC_WHY.map((w,i)=>chip('discwhy',i,w,f.why===w)).join('')}</div>
+  <label class="f">Reason<input id="discwhy" maxlength="120" autocomplete="off" value="${esc(f.why)}" placeholder="Pick one or type it" required></label>
+  <p class="mute discnote">Comes off before service and VAT. Your name and the reason show in End of night.</p>
+  <div class="two"><button type="button" class="btn ghost" data-a="discclose">Cancel</button><button class="btn" type="submit">Give discount</button></div></form>`}
+const discPut=async(body,msg)=>{const b=S.sheet&&B(S.sheet.id),id=b&&tabOf(b.id);if(!id)return;
+  try{const t=await PUT(vurl(`/tabs/${id}/discount`),body);S.orders[b.id]=tabToOrder(t);S.disc=null;if(S.split){S.split.amt=null}render();openSheet(S.sheet,true);toast(msg)}catch(e){toast(e.message)}};
+Object.assign(ACT,{
+discopen:()=>{const o=S.orders[S.sheet?.id],d=o?.off;S.disc={tab:o.tabId,kind:d&&!d.percent?'amount':'percent',val:d?(d.percent||d.amount/100):'',why:d?.reason||''};openSheet(S.sheet,true)},
+discclose:()=>{S.disc=null;openSheet(S.sheet,true)},
+disckind:v=>{S.disc.kind=v;S.disc.val='';openSheet(S.sheet,true)},
+discval:v=>{S.disc.val=+v;openSheet(S.sheet,true)},
+discwhy:v=>{S.disc.why=DISC_WHY[+v];openSheet(S.sheet,true)},
+discdel:()=>discPut({},'Discount removed'),
+});
+document.addEventListener('input',e=>{if(!S?.disc)return;if(e.target.id==='discval')S.disc.val=e.target.value;else if(e.target.id==='discwhy')S.disc.why=e.target.value});
+document.addEventListener('submit',e=>{if(e.target.id!=='discform')return;e.preventDefault();const f=S.disc,n=parseFloat(f.val);if(!(n>0))return;
+  discPut({[f.kind]:f.kind==='percent'?Math.round(n):Math.round(n*100),reason:f.why.trim()},'Discount added')});

@@ -86,6 +86,8 @@ export async function buildReceipt(tab: Tab, venue?: Venue) {
     subtotal: bill.subtotal,
     minSpend: bill.minSpend,
     minSpendTopUp: bill.minSpendTopUp,
+    discount: bill.discount,
+    discountPercent: bill.discountPercent,
     service: bill.service,
     vat: bill.vat,
     depositCredit: bill.depositCredit,

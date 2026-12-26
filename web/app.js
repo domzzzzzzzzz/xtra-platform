@@ -186,7 +186,7 @@ const newOrder=()=>({rows:[],count:{},bill:false});
 function tabToOrder(t){const rows=[],by={},count={};(t.items||[]).forEach(i=>{if(i.status==='void')return;const k=i.menuItemId?lineKey(i):'set|'+i.name+'|'+i.unitPrice;let r=by[k];
     if(!r){r=by[k]={key:k,mid:i.menuItemId,station:i.station,name:i.name,opts:i.options||[],note:i.note||'',unit:P2E(i.unitPrice),qty:0,fresh:0,ready:0,ids:[]};rows.push(r)}
     r.qty+=i.qty;if(i.status==='new')r.fresh+=i.qty;if(i.status==='served')r.ready+=i.qty;r.ids.push({id:i.id,st:i.status,at:i.createdAt});if(i.menuItemId)count[i.menuItemId]=(count[i.menuItemId]||0)+i.qty});
-  return {rows,count,bill:!!t.billRequestedAt,tabId:t.id,srv:t.bill,pays:t.payments||[]}}
+  return {rows,count,bill:!!t.billRequestedAt,tabId:t.id,srv:t.bill,off:t.off||null,pays:t.payments||[]}}
 
 /* Events: API zones + seats to the editor's layout, ticket types and table zones. */
 const ZCOLS=['#2e3192','#0e5f6e','#7a1f5c','#8a5a00','#1f0055'];
@@ -642,10 +642,10 @@ function openSheet(d,refresh){
   if(d.k==='booking'){const b=B(d.id);title=esc(G(b.gid).name);body=bookingBody(b)}
   if(d.k==='bill'){const b=B(d.id),bl=bill(b),o=S.orders[b.id]||newOrder();title=`Bill · Table ${esc(TN(b.table))}`;
     body=`<div class="erc-paper erc-in">${rcMarkup(billRc(b,o,bl),{qr:false})}</div>
-    ${bl.top?`<p class="sent">The table is ${egp(bl.top)} under the ${egp(bl.min)} minimum. Add more to the order or charge the top-up.</p>`:''}
-    ${payBox(b,o,bl)}`;}
+    ${bl.top&&o.off?.percent!==100?`<p class="sent">The table is ${egp(bl.top)} under the ${egp(bl.min)} minimum. Add more to the order or charge the top-up.</p>`:''}
+    ${discBox(b,o)}${payBox(b,o,bl)}`;}
   if(d.k==='paid'){title='Paid';
-    body=`<div class="paidok"><span class="okic">${ic('ok')}</span><div><b class="num">${egp2(d.total/100)}</b><span>${d.method==='split'?'Paid in parts':'Paid by '+esc(d.method)} · Table ${esc(d.table)} is free${d.tip?` · tip ${egp2(d.tip/100)}`:''}</span></div></div>
+    body=`<div class="paidok"><span class="okic">${ic('ok')}</span><div><b class="num">${egp2(d.total/100)}</b><span>${d.method==='none'?'Nothing left to pay':d.method==='split'?'Paid in parts':'Paid by '+esc(d.method)} · Table ${esc(d.table)} is free${d.tip?` · tip ${egp2(d.tip/100)}`:''}</span></div></div>
     ${d.url?`<div class="rcqrbox">${qrSVG(d.url)}<p>Let the guest scan this to keep the receipt on their phone.</p></div>`:''}
     <div class="stack"><button class="btn teal" data-a="rcprint" data-v="${d.tab}">${ic('print')}Print receipt</button>${d.url?'':`<button class="btn ghost" data-a="rcqr" data-v="${d.tab}">Show receipt QR</button>`}<button class="btn ghost" data-a="close">Done</button></div>${rcAutoRow()}`}
   if(d.k==='new'){title='New booking';body=`<form id="newb" class="stack" style="margin-top:0"><label class="f">Guest name<input id="nname" required autocomplete="off" placeholder="Full name"></label><div class="two"><div class="f telf">WhatsApp${telField({id:'nphone',req:true,label:'WhatsApp number'})}</div><label class="f">Instagram<input id="nig" autocomplete="off" placeholder="@handle"></label></div><label class="f">Email<input id="nemail" type="email" autocomplete="off" placeholder="Optional"></label><div id="nbf">${nbFields()}</div><label class="f">Guests<input id="nparty" type="number" min="1" max="50" value="4" inputmode="numeric"></label><label class="f">Area<select id="narea">${V().areas.map(a=>`<option value="${a.id}">${esc(a.name)} · min ${egp(a.min)}</option>`).join('')}</select></label><label class="f">Deposit<select id="ndep"><option value="link">Send payment link</option><option value="paid">Already paid</option><option value="none">No deposit</option></select></label><label class="f">Source<select id="nsrc">${['Phone call','WhatsApp','Instagram','Concierge'].map(s=>`<option>${s}</option>`).join('')}${PROMS.filter(p=>p.active).map(p=>`<option value="ref:${esc(p.code)}">Promoter · ${esc(p.name)}</option>`).join('')}</select></label><label class="f">Note<input id="nnote" autocomplete="off" placeholder="Birthday, allergies, preferred table"></label><button class="btn" type="submit">Book and notify guest</button><p class="sent" style="margin:0">We pick the best free table in the area and message the guest by ${{both:'email and WhatsApp',wa:'WhatsApp',email:'email'}[CFG().notify]}.</p></form>`}
@@ -753,13 +753,13 @@ optqty:v=>{S.opk.qty=Math.max(1,Math.min(20,S.opk.qty+ +v));openSheet(S.sheet,tr
 optadd:async()=>{const P=S.opk,i=ITEMS[P.id],miss=i.opts.find(g=>g.required&&!(P.pick[g.name]||[]).length);if(miss){toast(`Pick ${miss.name.toLowerCase()}`);return}
   const options=Object.entries(P.pick).flatMap(([group,ns])=>ns.map(name=>({group,name})));closeSheet();await tabCall('items',{items:[{menuItemId:P.id,qty:P.qty,note:P.note.trim(),options}]})},
 send:async()=>{const t=await tabCall('send',{});if(t){await refresh();toast(t.ticketNo?`Sent as ticket #${t.ticketNo}`:'Sent')}},
-openbill:v=>openSheet({k:'bill',id:v}),
+openbill:v=>{S.disc=null;openSheet({k:'bill',id:v})},
 askbill:v=>{const id=tabOf(v);if(id)act(()=>POST(vurl(`/tabs/${id}/ask-bill`)),'Bill shown. Table marked on the floor.')},
 pay:v=>{S.pay=v;render()},
 paid:async v=>{const b=B(v),id=tabOf(v),o=S.orders[v];if(!id||S.paying)return;const left=o?.srv?o.srv.remaining:Math.round(bill(b).total*100),amt=Math.min(left,splitAmt(o,left));
   if(amt<=0&&left>0)return toast('Pick what this person pays');S.paying=true;
-  const tip=tipNow(o,amt),done={k:'paid',tab:id,table:TN(b.table),total:left,method:S.pay,tip};
-  try{if(amt>=left&&!(o?.pays||[]).length){closeSheet();const r=await act(()=>POST(vurl(`/tabs/${id}/pay`),{method:S.pay.toLowerCase(),tip}),`Paid by ${S.pay}. Table ${TN(b.table)} is free.`);if(r)openSheet(done)}
+  const tip=tipNow(o,amt),done={k:'paid',tab:id,table:TN(b.table),total:left,method:left?S.pay:'none',tip};
+  try{if(amt>=left&&(!left||!(o?.pays||[]).length)){closeSheet();const r=await act(()=>POST(vurl(`/tabs/${id}/pay`),{method:S.pay.toLowerCase(),tip}),`${left?`Paid by ${S.pay}`:'Bill closed'}. Table ${TN(b.table)} is free.`);if(r)openSheet(done)}
   else{const t=await POST(vurl(`/tabs/${id}/payments`),{method:S.pay.toLowerCase(),amount:amt,tip});S.tip=null;
     if(t.status==='paid'){S.split=null;closeSheet();await refresh();toast(`Bill paid. Table ${TN(b.table)} is free.`);openSheet({...done,method:'split'})}
     else{S.orders[v]=tabToOrder(t);const sp=S.split;if(sp){sp.amt=null;sp.sel={};if(sp.mode==='even')sp.done=(sp.done||0)+1}openSheet(S.sheet,true);toast(`Took ${egp2(amt/100)} by ${S.pay}. ${egp2(t.bill.remaining/100)} left.`)}}}
@@ -1871,7 +1871,7 @@ function heatCard(r){const H=[18,19,20,21,22,23,0,1,2,3,4,5],cell={};let mx=0,pe
   return rcard('When guests order',`<div class="rchart rheat"><div class="rhgrid"><div></div>${H.map((h,i)=>`<div class="rhh">${i%2&&innerWidth<640?'':h12(h).replace(' ','')}</div>`).join('')}${rows}</div><div class="rtip" hidden></div></div>
     <p class="rfoot">Busiest hour: <b>${WDL[peak.dow-1]} at ${h12(peak.hour)}</b>.${off?` ${P2(off)} was ordered outside 6 PM to 6 AM.`:''}</p>`,{sub:'Money ordered each hour. Darker means busier.'})}
 function secSales(r){const M=r.money,B=r.bookings,PV=r.previous,perGuest=B.covers?Math.round(M.tables/B.covers):0;
-  const tiles=`<div class="rkpis r4">${rkpi('Tables and bar',P2(M.tables),{d:delta(M.tables,PV.tables),sub:'service and VAT included'})}${rkpi('Bills',M.bills.toLocaleString('en-US'),{d:delta(M.bills,PV.bills),sub:`${P2(M.avgBill)} average bill`})}${rkpi('Spend per guest',P2(perGuest),{sub:`${B.covers.toLocaleString('en-US')} guests served`})}${rkpi('Voided items',P2(r.voids?.total||0),{sub:`${pl(r.voids?.items||0,'item')} taken off bills`})}</div>`;
+  const tiles=`<div class="rkpis r4">${rkpi('Tables and bar',P2(M.tables),{d:delta(M.tables,PV.tables),sub:'service and VAT included'})}${rkpi('Bills',M.bills.toLocaleString('en-US'),{d:delta(M.bills,PV.bills),sub:`${P2(M.avgBill)} average bill`})}${rkpi('Spend per guest',P2(perGuest),{sub:`${B.covers.toLocaleString('en-US')} guests served`})}${rkpi('Discounts and removed',P2((r.discounts?.total||0)+(r.voids?.total||0)),{sub:`${P2(r.discounts?.total||0)} discounts · ${P2(r.voids?.total||0)} removed items`})}</div>`;
   const ct=Math.max(1,(r.byCategory||[]).reduce((s,c)=>s+c.total,0));
   const cats=rcard('Sales by category',(r.byCategory||[]).length?rbarList(r.byCategory.map(c=>({l:esc(c.category),v:c.total,f:P2(c.total),s:`${c.qty.toLocaleString('en-US')} sold · ${rpct(c.total,ct)}%`}))):rempty('No items sold in these dates.'),{sub:'Before service and VAT.'});
   const it=Math.max(1,(r.byCategory||[]).reduce((s,c)=>s+c.total,0));
@@ -1936,7 +1936,7 @@ const e2=v=>(v/100).toFixed(2);
 function repCsv(r){const M=r.money,B=r.bookings,T=r.tickets,e=e2;
   csvDownload([[`${VENUES[S.vi].name} report`,`${r.from} to ${r.to}`,`compared with ${r.previous.from} to ${r.previous.to}`],[],['Summary','This range','Before'],
     ['Money in (EGP)',e(M.total),e(r.previous.total)],['Tables and bar (EGP)',e(M.tables),e(r.previous.tables)],['Bills',M.bills,r.previous.bills],['Average bill (EGP)',e(M.avgBill),e(r.previous.avgBill)],
-    ['Service (EGP)',e(M.service)],['VAT on bills (EGP)',e(M.vat)],['Voided items (EGP)',e(r.voids?.total||0)],['Tickets after promos (EGP)',e(M.tickets),e(r.previous.tickets)],['Tickets sold',T.sold,r.previous.ticketsSold],['Invited guests',T.invited],
+    ['Service (EGP)',e(M.service)],['VAT on bills (EGP)',e(M.vat)],['Voided items (EGP)',e(r.voids?.total||0)],['Discounts on bills (EGP)',e(r.discounts?.total||0)],['Tickets after promos (EGP)',e(M.tickets),e(r.previous.tickets)],['Tickets sold',T.sold,r.previous.ticketsSold],['Invited guests',T.invited],
     ['Promo discounts (EGP)',e(M.ticketDiscounts)],['Booking fees paid by guests (EGP)',e(M.bookingFees)],['Deposits paid (EGP)',e(M.deposits),e(r.previous.deposits)],['Refunds (EGP)',e(M.refunds||0)],
     ['Booking requests',B.requests],['Confirmed bookings',B.confirmed,r.previous.confirmed],['Came',B.showed,r.previous.showed],['No-shows',B.noShows,r.previous.noShows],['No-show rate (%)',B.noShowRate,r.previous.noShowRate],['Guests served',B.covers,r.previous.covers],
     ['Guests who came',r.guests?.came??''],['First visit',r.guests?.fresh??''],['Came back',r.guests?.returning??''],[],
@@ -2106,7 +2106,7 @@ function billRc(b,o,bl){const VV=VENUES[S.vi],r=VV.raw?.settings?.receipt||{},d=
   return {venue:{name:VV.name,logoUrl:CFG().logo,address:VV.raw?.address,where:VV.where,phone:VV.raw?.phone,taxId:r.taxId,crNo:r.crNo,footer:r.footer},paid:false,ref:b.code,
     meta:[['Table',TN(b.table)],['Guests',b.party],['Guest',G(b.gid).name.split(' ')[0]],['Time',d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:TZ})]],
     lines:o.rows.map(r=>({qty:r.qty,name:r.name,extras:optTxt(r.opts),note:r.note,total:P(r.unit*r.qty)})),
-    serviceRate:(CFG().serviceBps??1200)/100,vatRate:(CFG().vatBps??1400)/100,subtotal:x?x.subtotal:P(bl.sub),minSpendTopUp:x?x.minSpendTopUp:P(bl.top),service:x?x.service:P(bl.svc),vat:x?x.vat:P(bl.vat),depositCredit:x?x.depositCredit:P(bl.dep),
+    serviceRate:(CFG().serviceBps??1200)/100,vatRate:(CFG().vatBps??1400)/100,subtotal:x?x.subtotal:P(bl.sub),minSpendTopUp:x?x.minSpendTopUp:P(bl.top),discount:x?.discount||0,discountPercent:x?.discountPercent,service:x?x.service:P(bl.svc),vat:x?x.vat:P(bl.vat),depositCredit:x?x.depositCredit:P(bl.dep),
     total:x?x.total:P(bl.total),paidSoFar:x?x.paid||0:0,remaining:x?x.remaining:P(bl.total),payments:[]}}
 function payBox(b,o,bl){
   const left=o.srv?o.srv.remaining:Math.round(bl.total*100),pays=o.pays||[];
@@ -2120,6 +2120,7 @@ function payBox(b,o,bl){
   ${tipBox(o,amt)}
   <h3 style="margin-top:14px">Paid by</h3><div class="paym">${[['Card','POS terminal'],['Cash','Count at the till'],['InstaPay','Show the venue QR'],['Wallet','Vodafone Cash and others']].map(([k,s])=>`<button class="${S.pay===k?'on':''}" data-a="pay" data-v="${k}">${k}<small>${s}</small></button>`).join('')}</div>
   <div class="stack" style="margin-top:4px"><button class="btn teal" data-a="paid" data-v="${b.id}">${amt>=left?(pays.length?`Take the last ${egp2(left/100)} and free table`:'Mark paid and free table'):`Take ${egp2(amt/100)} by ${S.pay}`}</button>${S.orders[b.id]?.bill?'':`<button class="btn ghost" data-a="askbill" data-v="${b.id}">Show bill to table</button>`}</div>`:''}
+  ${left<=0&&o.rows.length?`<div class="stack"><button class="btn teal" data-a="paid" data-v="${b.id}">Nothing to pay. Close and free table</button></div>`:''}
   <button class="btn ghost wide" style="margin-top:8px" data-a="printbill" data-v="${b.id}">${ic('print')}Print bill</button>`}
 Object.assign(ACT,{
 splitm:v=>{S.split.mode=v;S.split.amt=null;openSheet(S.sheet,true)},
@@ -2136,6 +2137,8 @@ const SH={data:null,count:''};
 const MLONG={card:'Card machine',cash:'Cash',instapay:'InstaPay',wallet:'Mobile wallet',paymob:'Paid online'};
 /** Items taken off bills after they were sent: what, where and who did it. */
 const removedList=L=>L?.length?`<h3 style="margin-top:18px">Who removed what</h3>${L.map(r=>`<div class="conn"><div><b>${r.qty} × ${esc(r.name)}</b><div class="mute" style="font-size:14px">${esc([r.table?'Table '+r.table:r.guest||'Walk-in',r.by||'Not recorded',new Date(r.at).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'})].join(' · '))}</div></div><span class="num">${egp2(r.total/100)}</span></div>`).join('')}`:'';
+/** Discounts on the bills paid tonight: which table, why and who gave it. */
+const givenList=L=>L?.length?`<h3 style="margin-top:18px">Who gave discounts</h3>${L.map(r=>`<div class="conn"><div><b>${r.table?'Table '+esc(r.table):esc(r.guest||'Walk-in')} · ${r.percent===100?'Free':r.percent?r.percent+'% off':'Discount'}</b><div class="mute" style="font-size:14px">${esc([r.reason,r.by||'Not recorded',new Date(r.at).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'})].filter(Boolean).join(' · '))}</div></div><span class="num">${egp2(r.total/100)}</span></div>`).join('')}`:'';
 function shiftSheet(d){if(d.k!=='shift')return null;const D=SH.data;
   if(!D)return ['End of night','<div class="loading">Adding up the night…</div>'];
   const cash=D.byMethod.cash||0,counted=SH.count===''?null:Math.round(parseFloat(SH.count)*100),diff=counted==null?null:counted-cash;
@@ -2144,7 +2147,7 @@ function shiftSheet(d){if(d.k!=='shift')return null;const D=SH.data;
   <h3>Money in</h3>${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>`<div class="sum"><span>${MLONG[k]}</span><span class="num">${egp2(D.byMethod[k]/100)}</span></div>`).join('')||'<div class="sum"><span class="mute">Nothing taken yet</span><span></span></div>'}
   <div class="sum tot"><span>Total</span><span class="num">${egp2(D.taken/100)}</span></div>
   <div class="facts"><div><span>Bills paid</span><b>${D.bills}</b></div><div><span>Service</span><b class="num">${egp(D.service/100)}</b></div><div><span>VAT</span><b class="num">${egp(D.vat/100)}</b></div><div><span>Removed after sending</span><b class="num">${D.voids.items?`${D.voids.items} · ${egp(D.voids.total/100)}`:'None'}</b></div></div>
-  ${removedList(D.voids.list)}
+  ${givenList(D.discounts?.list)}${removedList(D.voids.list)}
   <h3 style="margin-top:18px">Count the cash</h3>
   <label class="f">Cash in the till (EGP)<input id="shcount" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(SH.count)}" placeholder="${(cash/100).toFixed(0)}"></label>
   <p class="shdiff ${diff==null?'':diff===0?'ok':diff<0?'short':'over'}" id="shdiff">${diff==null?`Should be ${egp2(cash/100)}.`:diff===0?'Matches. Nothing missing.':diff<0?`Short by ${egp2(-diff/100)}.`:`Over by ${egp2(diff/100)}.`}</p>
@@ -2160,7 +2163,7 @@ shclose:async()=>{if(SH.count===''){toast('Type the cash you counted');$('#shcou
   if(r)shLoad()},
 shprint:()=>{const D=SH.data;if(!D)return;const row=(a,b,big)=>`<div class="slip-row${big?' big':''}"><span>${a}</span><b>${b}</b></div>`,m=n=>'EGP '+rcMoney(n);
   printPaper('End of night',`<div class="rc"><header class="rc-h"><h1 class="rc-name">${esc(VENUES[S.vi].name)}</h1></header><div class="rc-band"><b>End of night</b><span>${esc(prettyNight(D.night))}</span></div><div class="slip">
-  ${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>row(MLONG[k],m(D.byMethod[k]))).join('')||row('No payments','—')}<div class="rc-cut"></div>${row('Total taken',m(D.taken),true)}${row('Bills',D.bills)}${row('Service',m(D.service))}${row('VAT',m(D.vat))}${row('Removed after sending',D.voids.items)}${D.voids.list.map(r=>row(`${r.qty} × ${esc(r.name)}<br><small>${esc([r.table?'Table '+r.table:r.guest||'Walk-in',r.by||'Not recorded'].join(' · '))}</small>`,m(r.total))).join('')}
+  ${Object.keys(MLONG).filter(k=>D.byMethod[k]).map(k=>row(MLONG[k],m(D.byMethod[k]))).join('')||row('No payments','—')}<div class="rc-cut"></div>${row('Total taken',m(D.taken),true)}${row('Bills',D.bills)}${row('Service',m(D.service))}${row('VAT',m(D.vat))}${row('Removed after sending',D.voids.items)}${D.voids.list.map(r=>row(`${r.qty} × ${esc(r.name)}<br><small>${esc([r.table?'Table '+r.table:r.guest||'Walk-in',r.by||'Not recorded'].join(' · '))}</small>`,m(r.total))).join('')}${D.discounts?.bills?row('Discounts given',m(D.discounts.total))+D.discounts.list.map(r=>row(`${esc(r.table?'Table '+r.table:r.guest||'Walk-in')}<br><small>${esc([r.reason,r.by||'Not recorded'].filter(Boolean).join(' · '))}</small>`,m(r.total))).join(''):''}
   ${SH.count!==''?'<div class="rc-cut"></div>'+row('Cash counted',m(parseFloat(SH.count)*100))+row('Difference',m((parseFloat(SH.count)*100)-(D.byMethod.cash||0)),true):''}<div class="rc-cut"></div><div class="slip-sub">Printed ${esc(new Date().toLocaleString('en-GB',{timeZone:TZ,day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}${ME?.user?.name?' by '+esc(ME.user.name):''}</div></div>
   <footer class="rc-f"><div class="rc-pw">Powered by ${LOGO}</div></footer></div>`)},
 });
