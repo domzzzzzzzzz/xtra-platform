@@ -5,7 +5,8 @@ import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { db, schema, type Conn } from '../db/index.js';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import type { EventQuestion } from '../db/schema.js';
-import { computeTicketTotals } from '../lib/pricing.js';
+import { computeTicketTotals, priceNow, priceRuns } from '../lib/pricing.js';
+import { egp } from '../lib/http.js';
 import { normalizePhone, qrToken, shortCode } from '../lib/codes.js';
 import { config } from '../config.js';
 import { emailParts, send } from '../integrations/notify.js';
@@ -87,7 +88,7 @@ export async function expireHolds(c: Conn = db, eventId?: string) {
 export async function availability(c: Conn, eventId: string) {
   const zones = await c.select().from(schema.eventZones).where(eq(schema.eventZones.eventId, eventId));
   const seats = await c.select().from(schema.eventSeats).where(eq(schema.eventSeats.eventId, eventId));
-  const lines = await c.select({ zoneId: schema.ticketOrderLines.zoneId, seatId: schema.ticketOrderLines.seatId, qty: schema.ticketOrderLines.qty, status: schema.ticketOrders.status })
+  const lines = await c.select({ zoneId: schema.ticketOrderLines.zoneId, seatId: schema.ticketOrderLines.seatId, qty: schema.ticketOrderLines.qty, status: schema.ticketOrders.status, kind: schema.ticketOrders.kind })
     .from(schema.ticketOrderLines).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.ticketOrderLines.orderId))
     .where(and(eq(schema.ticketOrders.eventId, eventId), inArray(schema.ticketOrders.status, ['held', 'paid'])));
   const takenSeats = new Set(lines.filter((l) => l.seatId).map((l) => l.seatId!));
@@ -102,7 +103,10 @@ export async function availability(c: Conn, eventId: string) {
         : isFreeSeating(z) ? Math.max(0, zoneSeats.length - used)
         : z.kind === 'decor' ? 0 : zoneSeats.filter((s) => !takenSeats.has(s.id)).length;
       const closed = z.kind !== 'decor' && z.soldOut;
-      return { ...z, markedSoldOut: closed, realLeft: left, left: closed ? 0 : left, soldOut: z.kind !== 'decor' && (closed || left === 0) };
+      // Bought or being paid for. Invitations do not use up an early price.
+      const bought = lines.filter((l) => l.zoneId === z.id && l.kind === 'sale').reduce((s, l) => s + l.qty, 0);
+      const now = priceNow(z, bought);
+      return { ...z, bought, nowPrice: now.price, phase: now.phase, markedSoldOut: closed, realLeft: left, left: closed ? 0 : left, soldOut: z.kind !== 'decor' && (closed || left === 0) };
     }),
     seats: seats.map((s) => ({
       ...s, sold: takenSeats.has(s.id), held: takenSeats.has(s.id) && !paidSeats.has(s.id),
@@ -140,6 +144,13 @@ export async function linesFor(tx: Conn, eventId: string, items: z.infer<typeof 
   const lines: Line[] = [];
   const want = new Map<string, number>();
   const seen = new Set<string>();
+  /** Bought so far per zone, this order's own picks included: moves through the price steps. */
+  const count = new Map<string, number>();
+  const priced = (zone: (typeof av.zones)[number], qty: number) => {
+    const from = count.get(zone.id) ?? zone.bought;
+    count.set(zone.id, from + qty);
+    return priceRuns(zone, from, qty);
+  };
   let ticketCount = 0;
   for (const it of items) {
     const zone = av.zones.find((z) => z.id === it.zoneId);
@@ -149,7 +160,7 @@ export async function linesFor(tx: Conn, eventId: string, items: z.infer<typeof 
       if (!byCount(zone)) throw badRequest(`Pick a seat or table in ${zone.name}`);
       want.set(zone.id, (want.get(zone.id) ?? 0) + it.qty);
       if (want.get(zone.id)! > zone.left) throw conflict(zone.left ? `Only ${zone.left} left in ${zone.name}` : `${zone.name} is sold out`, 'sold_out');
-      lines.push({ zoneId: zone.id, seatId: null, qty: it.qty, unitPrice: zone.price });
+      for (const run of priced(zone, it.qty)) lines.push({ zoneId: zone.id, seatId: null, ...run });
       ticketCount += it.qty;
     } else {
       const seat = av.seats.find((s) => s.id === it.seatId && s.zoneId === zone.id);
@@ -157,7 +168,7 @@ export async function linesFor(tx: Conn, eventId: string, items: z.infer<typeof 
       if (seat.taken || seen.has(seat.id)) throw conflict(`${placeOf(zone.kind, '', seat.label) || seat.label} was just taken`, 'seat_taken');
       seen.add(seat.id);
       const n = tableSeats(zone, seat);
-      lines.push({ zoneId: zone.id, seatId: seat.id, qty: 1, unitPrice: zone.price * n });
+      lines.push({ zoneId: zone.id, seatId: seat.id, qty: 1, unitPrice: priced(zone, 1)[0].unitPrice * n });
       ticketCount += n;
     }
   }
@@ -219,7 +230,7 @@ export async function changeHold(code: string, input: z.infer<typeof changeHoldI
       const [r] = await tx.select({ tickets: schema.ticketRequests.tickets }).from(schema.ticketRequests).where(eq(schema.ticketRequests.id, cur.requestId));
       if (r && ticketCount > r.tickets) throw badRequest(`Your request was for ${r.tickets} ticket${r.tickets === 1 ? '' : 's'}`, 'too_many');
     }
-    const totals = computeTicketTotals({ lines, percentOff: 0, feeBps: cur.feeBps, feeVatBps: cur.feeVatBps });
+    const totals = computeTicketTotals({ lines, addons: cur.addonsTotal, percentOff: 0, feeBps: cur.feeBps, feeVatBps: cur.feeVatBps });
     await tx.insert(schema.ticketOrderLines).values(lines.map((l) => ({ ...l, orderId: cur.id })));
     const [next] = await tx.update(schema.ticketOrders).set({ ...totals, promoCodeId: null }).where(eq(schema.ticketOrders.id, cur.id)).returning();
     return next;
@@ -250,7 +261,67 @@ async function heldOnly(o: Order) {
 
 async function recompute(c: Conn, o: Order, percentOff: number) {
   const lines = await c.select().from(schema.ticketOrderLines).where(eq(schema.ticketOrderLines.orderId, o.id));
-  return computeTicketTotals({ lines, percentOff, feeBps: o.feeBps, feeVatBps: o.feeVatBps });
+  return computeTicketTotals({ lines, addons: o.addonsTotal, percentOff, feeBps: o.feeBps, feeVatBps: o.feeVatBps });
+}
+
+const percentOf = async (c: Conn, o: Order) => (o.promoCodeId
+  ? (await c.select({ p: schema.promoCodes.percentOff }).from(schema.promoCodes).where(eq(schema.promoCodes.id, o.promoCodeId)))[0]?.p ?? 0 : 0);
+
+/* ---------- add-ons: parking, drinks, anything sold with the tickets ---------- */
+
+export const addonPicks = z.array(z.object({ addonId: z.string().uuid(), qty: z.number().int().min(0).max(100) })).max(50)
+  .refine((l) => new Set(l.map((x) => x.addonId)).size === l.length, 'Each add-on once');
+export type AddonLine = { addonId: string | null; name: string; unitPrice: number; qty: number };
+const addonSum = (l: AddonLine[]) => l.reduce((s, a) => s + a.unitPrice * a.qty, 0);
+
+/** An event's add-ons with how many are sold (held orders count too) and left. */
+export async function addonsOf(c: Conn, eventId: string, skipOrder?: string) {
+  const list = await c.select().from(schema.eventAddons).where(eq(schema.eventAddons.eventId, eventId)).orderBy(asc(schema.eventAddons.sort), asc(schema.eventAddons.name));
+  if (!list.length) return [];
+  const used = await c.select({ id: schema.ticketOrderAddons.addonId, qty: schema.ticketOrderAddons.qty, orderId: schema.ticketOrderAddons.orderId, status: schema.ticketOrders.status }).from(schema.ticketOrderAddons)
+    .innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.ticketOrderAddons.orderId))
+    .where(and(eq(schema.ticketOrders.eventId, eventId), inArray(schema.ticketOrders.status, ['held', 'paid'])));
+  return list.map((a) => {
+    const mine = used.filter((u) => u.id === a.id && u.orderId !== skipOrder), sum = (l: typeof mine) => l.reduce((s, u) => s + u.qty, 0);
+    return { ...a, sold: sum(mine.filter((u) => u.status === 'paid')), left: a.stock == null ? null : Math.max(0, a.stock - sum(mine)) };
+  });
+}
+
+/** Turns picks into priced lines. Call with the event row locked, so the last one is never sold twice. */
+async function addonLines(tx: Conn, eventId: string, picks: z.infer<typeof addonPicks>, skipOrder?: string): Promise<AddonLine[]> {
+  const list = await addonsOf(tx, eventId, skipOrder);
+  return picks.filter((p) => p.qty > 0).map((p) => {
+    const a = list.find((x) => x.id === p.addonId);
+    if (!a || !a.active) throw badRequest('This extra is not on sale any more', 'addon_gone');
+    if (p.qty > a.maxPerOrder) throw badRequest(`Max ${a.maxPerOrder} × ${a.name} per order`, 'too_many');
+    if (a.left != null && p.qty > a.left) throw conflict(a.left ? `Only ${a.left} left of ${a.name}` : `${a.name} is sold out`, 'sold_out');
+    return { addonId: a.id, name: a.name, unitPrice: a.price, qty: p.qty };
+  });
+}
+
+async function setAddons(tx: Conn, o: Order, lines: AddonLine[]) {
+  await tx.delete(schema.ticketOrderAddons).where(eq(schema.ticketOrderAddons.orderId, o.id));
+  if (lines.length) await tx.insert(schema.ticketOrderAddons).values(lines.map((l) => ({ ...l, orderId: o.id })));
+  const next = { ...o, addonsTotal: addonSum(lines) };
+  const totals = await recompute(tx, next, await percentOf(tx, o));
+  const [u] = await tx.update(schema.ticketOrders).set({ ...totals, addonsTotal: next.addonsTotal }).where(eq(schema.ticketOrders.id, o.id)).returning();
+  return u;
+}
+
+export const orderAddons = (c: Conn, orderId: string) => c.select({ id: schema.ticketOrderAddons.id, addonId: schema.ticketOrderAddons.addonId, name: schema.ticketOrderAddons.name,
+  unitPrice: schema.ticketOrderAddons.unitPrice, qty: schema.ticketOrderAddons.qty, givenAt: schema.ticketOrderAddons.givenAt })
+  .from(schema.ticketOrderAddons).where(eq(schema.ticketOrderAddons.orderId, orderId)).orderBy(asc(schema.ticketOrderAddons.name));
+
+/** The guest picks add-ons for a held order: the whole list each time. A promo code stays on. */
+export async function changeAddons(code: string, picks: z.infer<typeof addonPicks>) {
+  const o = await orderByCode(code);
+  await heldOnly(o);
+  return db.transaction(async (tx) => {
+    await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, o.eventId)).for('update');
+    const [cur] = await tx.select().from(schema.ticketOrders).where(eq(schema.ticketOrders.id, o.id)).for('update');
+    if (cur.status !== 'held') throw conflict(`Your ${config.holdMinutes} minutes are up. Please pick your seats again.`, 'hold_expired');
+    return setAddons(tx, cur, await addonLines(tx, o.eventId, picks, o.id));
+  });
 }
 
 /** Apply (or with code=null remove) a promo code on a held order. */
@@ -367,7 +438,17 @@ export const ticketUrl = (link: string) => `${config.publicAppUrl}/t/${link}`;
 
 type Channel = 'whatsapp' | 'email';
 
-export async function onTicketsPaid(orderId: string) {
+/**
+ * `pay` is what the payment page charged and the add-ons in that amount. A guest who changed
+ * their add-ons after opening it and then paid the old page gets what they paid for, nothing more.
+ */
+export async function onTicketsPaid(orderId: string, pay?: { amount: number; addons: AddonLine[] }) {
+  if (pay) {
+    await db.transaction(async (tx) => {
+      const [cur] = await tx.select().from(schema.ticketOrders).where(eq(schema.ticketOrders.id, orderId)).for('update');
+      if (cur && ['held', 'expired'].includes(cur.status) && cur.total !== pay.amount && cur.addonsTotal !== addonSum(pay.addons)) await setAddons(tx, cur, pay.addons);
+    });
+  }
   const [o] = await db.update(schema.ticketOrders).set({ status: 'paid', paidAt: new Date() })
     .where(and(eq(schema.ticketOrders.id, orderId), inArray(schema.ticketOrders.status, ['held', 'expired']))).returning();
   if (!o) return;
@@ -470,11 +551,61 @@ export async function sendTickets(o: Order, opts: { channels?: Channel[]; /** On
   }
   for (const [email, items] of byEmail) {
     const isBuyer = items === forBuyer && !!o.buyerEmail;
-    const m = ticketOrderEmail(venue, isBuyer ? o : { ...o, subtotal: 0, discount: 0, fee: 0, feeVat: 0, total: 0 }, event.title, when,
+    const extras = isBuyer ? await orderAddons(db, o.id) : [];
+    const m = ticketOrderEmail(venue, isBuyer ? { ...o, extras } : { ...o, subtotal: 0, discount: 0, fee: 0, feeVat: 0, total: 0 }, event.title, when,
       items.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })), isBuyer ? buyerName : items[0].t.firstName || 'there', invite ? { note: o.rsvp ? null : o.note, media, replied: Boolean(o.rsvp) } : undefined);
     if (!isBuyer || invite) m.mail.doc.receipt = undefined;
     await send({ channel: 'email', to: email, kind: m.kind, subject: m.subject, venueId: venue.id, guestId: o.guestId, ref: `order:${o.id}`, ...emailParts(venue, m.mail.doc) });
   }
+}
+
+/* ---------- sold at the door ---------- */
+
+export const doorSaleInput = z.object({
+  items: holdInput.shape.items,
+  addons: addonPicks.default([]),
+  method: z.enum(['cash', 'card', 'instapay']),
+  name: z.string().trim().max(120).default(''),
+  phone: z.string().min(8).max(20).optional(),
+  email: z.string().email().optional(),
+  /** What staff told the guest to pay. If the price moved on meanwhile, nothing is sold. */
+  expect: z.number().int().min(0).optional(),
+});
+
+/**
+ * Staff sell tickets on the spot, at the price of the moment. The money is already with the
+ * venue (cash, its card machine, InstaPay), so there is no booking fee and no payment row.
+ */
+export async function doorSale(eventId: string, by: string, input: z.infer<typeof doorSaleInput>) {
+  const order = await db.transaction(async (tx) => {
+    const { event, lines } = await linesFor(tx, eventId, input.items);
+    if (!event.doorSales) throw badRequest('Door sales are off for this event', 'door_sales_off');
+    const extras = await addonLines(tx, eventId, input.addons);
+    const totals = computeTicketTotals({ lines, addons: addonSum(extras), percentOff: 0, feeBps: 0, feeVatBps: 0 });
+    if (input.expect != null && input.expect !== totals.total) throw conflict(`The price just changed. The total is now ${egp(totals.total)}.`, 'price_changed');
+    const [first = 'Guest', ...rest] = input.name.split(/\s+/).filter(Boolean);
+    const guest = input.phone ? await upsertGuest(tx, { firstName: first, lastName: rest.join(' '), phone: input.phone, email: input.email }) : null;
+    if (guest) await ensureVenueGuest(tx, event.venueId, guest.id);
+    const now = new Date(), addonsTotal = addonSum(extras);
+    const [o] = await tx.insert(schema.ticketOrders).values({
+      code: shortCode(), venueId: event.venueId, eventId, status: 'paid', paidAt: now, holdExpiresAt: now, guestId: guest?.id ?? null,
+      buyerEmail: input.email ?? null, buyerPhone: guest?.phone ?? null, soldBy: by, payMethod: input.method, addonsTotal,
+      ...totals,
+    }).returning();
+    await tx.insert(schema.ticketOrderLines).values(lines.map((l) => ({ ...l, orderId: o.id })));
+    if (extras.length) await tx.insert(schema.ticketOrderAddons).values(extras.map((l) => ({ ...l, orderId: o.id })));
+    const seats = await tx.select().from(schema.eventSeats).where(eq(schema.eventSeats.eventId, eventId));
+    const zones = await tx.select().from(schema.eventZones).where(eq(schema.eventZones.eventId, eventId));
+    const slots = lines.flatMap((l) => Array.from({ length: l.seatId ? tableSeats(zones.find((z) => z.id === l.zoneId)!, seats.find((s) => s.id === l.seatId)!) : l.qty }, () => l));
+    await tx.insert(schema.tickets).values(slots.map((l, i) => ({
+      orderId: o.id, eventId, zoneId: l.zoneId, seatId: l.seatId, firstName: first, lastName: i ? `${rest.join(' ')} +${i}`.trim() : rest.join(' '),
+      email: i ? null : input.email ?? null, phone: i ? null : guest?.phone ?? null, qrToken: qrToken(),
+    })));
+    return o;
+  });
+  await markWaitlistBought(eventId, order.buyerPhone);
+  await sendTickets(order);
+  return order;
 }
 
 /** Run every 20 seconds: free seats whose hold ran out, so other guests see them again fast. */

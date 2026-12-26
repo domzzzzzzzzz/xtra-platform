@@ -14,7 +14,7 @@ import * as M from './guest-messages.js';
 import { config } from '../config.js';
 import { cleanMenus, depositOf, openSlots, sittingNow, withMenus } from './sittings.js';
 import { upsertGuest, ensureVenueGuest, recordSpend } from './guests-service.js';
-import { placeOf } from './ticketing-service.js';
+import { orderAddons, placeOf } from './ticketing-service.js';
 import { depositDeadline, lateDeposit } from './deposits.js';
 import { passTokens, walletChanged } from './passes.js';
 import { freedLater, markTableWaitlistBooked } from './table-waitlist.js';
@@ -336,6 +336,18 @@ export default async function reservations(app: FastifyInstance) {
     return last.ok && booker ? { ...last, name: booker.name } : last;
   });
 
+  /** An extra (parking band, drinks) was handed over, or not after all. Once per order. */
+  app.post<{ Params: P & { addonId: string } }>('/venues/:venueId/checkin/extras/:addonId', async (req) => {
+    await venueAccess(req, req.params.venueId, DOOR);
+    const b = parse(z.object({ given: z.boolean().default(true) }), req.body ?? {});
+    const [x] = await db.select({ a: schema.ticketOrderAddons, status: schema.ticketOrders.status }).from(schema.ticketOrderAddons).innerJoin(schema.ticketOrders, eq(schema.ticketOrders.id, schema.ticketOrderAddons.orderId))
+      .where(and(eq(schema.ticketOrderAddons.id, parse(z.string().uuid(), req.params.addonId)), eq(schema.ticketOrders.venueId, req.params.venueId)));
+    if (!x || x.status !== 'paid') throw notFound('Extra not found');
+    const [a] = await db.update(schema.ticketOrderAddons).set({ givenAt: b.given ? x.a.givenAt ?? new Date() : null }).where(eq(schema.ticketOrderAddons.id, x.a.id)).returning();
+    // Someone else handed it over first: the door hears it, so it is not given twice.
+    return { id: a.id, givenAt: a.givenAt, before: Boolean(b.given && x.a.givenAt) };
+  });
+
   app.post<{ Params: PR }>('/venues/:venueId/reservations/:id/accept', async (req) => {
     const { user } = await venueAccess(req, req.params.venueId, MANAGERS);
     const b = parse(z.object({ tableId: z.string().uuid().optional(), depositAmount: z.number().int().min(0).optional() }), req.body ?? {});
@@ -481,7 +493,7 @@ export type DoorGuest = { vip: boolean; visits: number; tags: string[]; birthDat
 
 export type CheckInResult =
   | ({ ok: true; type: 'booking'; name: string; party: number; arrivedCount: number; table: string | null; minSpend: number; note: string; needsId?: boolean; minAge?: number } & DoorGuest)
-  | ({ ok: true; type: 'ticket'; name: string; ticketType: string; event: string; seat: string | null; needsId?: boolean; minAge?: number } & DoorGuest)
+  | ({ ok: true; type: 'ticket'; name: string; ticketType: string; event: string; seat: string | null; /** Bought with the tickets: hand them over. */ extras: { id: string; name: string; qty: number; givenAt: Date | null }[]; needsId?: boolean; minAge?: number } & DoorGuest)
   | { ok: false; reason: 'unknown' | 'already_in' | 'not_confirmed' | 'wrong_night' | 'wrong_venue' | 'transferred' | 'nfc_only' | 'qr_only' | 'phone_tap'; name?: string; at?: Date | null; to?: string }
   /** A card or wristband nobody has yet: the door can give it to a guest of one of these events. */
   | { ok: false; reason: 'tag_unlinked'; events: { id: string; title: string; startsAt: Date }[]; name?: string; at?: Date | null; to?: string };
@@ -592,7 +604,7 @@ export async function checkIn(venueId: string, raw: string, opts: { idOk?: boole
     // The holder's own profile when the ticket carries their phone, else the buyer's.
     const holder = t.t.phone ? (await db.select({ id: schema.guests.id }).from(schema.guests).where(eq(schema.guests.phone, t.t.phone)))[0]?.id ?? null : t.o.guestId;
     const who = await doorGuest(venueId, holder, t.t.birthDate);
-    const base = { ok: true as const, type: 'ticket' as const, name, ticketType: t.z.name, event: t.e.title, seat: t.seat ? placeOf(t.z.kind, '', t.seat) : null, ...who };
+    const base = { ok: true as const, type: 'ticket' as const, name, ticketType: t.z.name, event: t.e.title, seat: t.seat ? placeOf(t.z.kind, '', t.seat) : null, extras: t.o.kind === 'sale' ? (await orderAddons(db, t.o.id)).map(({ id, name, qty, givenAt }) => ({ id, name, qty, givenAt })) : [], ...who };
     if (askId) return { ...base, needsId: true, minAge };
     const [mark] = await db.update(schema.tickets).set({ checkedInAt: new Date() })
       .where(and(eq(schema.tickets.id, t.t.id), sql`${schema.tickets.checkedInAt} is null`)).returning();

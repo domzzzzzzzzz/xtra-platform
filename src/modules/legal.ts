@@ -66,6 +66,7 @@ const PAGES: Record<string, { title: string; body: (c: Awaited<ReturnType<typeof
 <h2>Who sees it</h2>
 <ul><li>The venue you booked with sees your details and history at that venue. Other venues on XTRA do not see your history with this venue.</li>
 <li>Service providers who work for us: Paymob (payments), Meta (WhatsApp messages), our email provider, Google and Apple if you add a pass to your wallet, and our hosting provider. They only use your data to provide that service.</li>
+<li>Meta or TikTok, if the venue measures its ads: its ticket page then tells them that the page was viewed or an order was paid, and the amount, using their cookie. We do not send them your name, number or email.</li>
 <li>Authorities, when the law requires it.</li></ul>
 <p>We do not sell your data.</p>
 <h2>How long we keep it</h2>

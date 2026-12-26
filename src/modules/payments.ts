@@ -6,7 +6,7 @@ import { createCheckout, verifyPaymobHmac, paymobEnabled, type CheckoutRequest }
 import { parse } from '../lib/http.js';
 import { AppError, notFound } from '../lib/errors.js';
 import { onDepositPaid } from './reservations.js';
-import { onTicketsPaid } from './ticketing-service.js';
+import { onTicketsPaid, type AddonLine } from './ticketing-service.js';
 import { onTabPaid, onTabPart } from './tabs.js';
 import { onSaasPaid } from './billing.js';
 import { onFoodPaid } from './event-food.js';
@@ -16,9 +16,11 @@ type Purpose = (typeof schema.paymentPurpose.enumValues)[number];
 export async function startPayment(p: {
   venueId: string; purpose: Purpose; refId: string; amount: number; billAmount?: number;
   description: string; customer: CheckoutRequest['customer']; redirectUrl: string;
+  /** What the amount covers, kept until the payment comes back (then `raw` holds the provider's answer). */
+  covers?: object;
 }) {
   const [pay] = await db.insert(schema.payments).values({
-    venueId: p.venueId, purpose: p.purpose, refId: p.refId, amount: p.amount, billAmount: p.billAmount ?? null, provider: paymobEnabled() ? 'paymob' : 'test',
+    venueId: p.venueId, purpose: p.purpose, refId: p.refId, amount: p.amount, billAmount: p.billAmount ?? null, provider: paymobEnabled() ? 'paymob' : 'test', raw: p.covers ?? null,
   }).returning();
   const c = await createCheckout({ paymentId: pay.id, amount: p.amount, description: p.description, customer: p.customer, redirectUrl: p.redirectUrl });
   await db.update(schema.payments).set({ providerRef: c.providerRef, checkoutUrl: c.checkoutUrl, provider: c.provider }).where(eq(schema.payments.id, pay.id));
@@ -36,7 +38,10 @@ export async function markPaid(paymentId: string, txnId: string | null, raw: unk
   });
   if (!done) return false;
   if (done.purpose === 'deposit') await onDepositPaid(done.refId);
-  if (done.purpose === 'tickets') await onTicketsPaid(done.refId);
+  if (done.purpose === 'tickets') {
+    const addons = (done.raw as { addons?: AddonLine[] } | null)?.addons;
+    await onTicketsPaid(done.refId, addons ? { amount: done.amount, addons } : undefined);
+  }
   if (done.purpose === 'tab') {
     if (done.billAmount != null) await onTabPart(done.refId, done.billAmount, done.amount - done.billAmount);
     else await onTabPaid(done.refId, 'paymob', { paidAmount: done.amount });
@@ -47,7 +52,10 @@ export async function markPaid(paymentId: string, txnId: string | null, raw: unk
 }
 
 export async function markFailed(paymentId: string, raw: unknown) {
-  await db.update(schema.payments).set({ status: 'failed', raw: raw as object }).where(eq(schema.payments.id, paymentId));
+  // The guest may try again on the same page: keep what the amount covers.
+  const [was] = await db.select({ raw: schema.payments.raw }).from(schema.payments).where(eq(schema.payments.id, paymentId));
+  const addons = (was?.raw as { addons?: AddonLine[] } | null)?.addons;
+  await db.update(schema.payments).set({ status: 'failed', raw: { ...(raw as object), ...(addons ? { addons } : {}) } }).where(eq(schema.payments.id, paymentId));
 }
 
 export default async function payments(app: FastifyInstance) {

@@ -56,13 +56,15 @@ export default async function refunds(app: FastifyInstance) {
     const ids = rows.map((r) => r.o.id);
     const tix = ids.length ? await db.select({ orderId: schema.tickets.orderId, first: schema.tickets.firstName, last: schema.tickets.lastName, type: schema.eventZones.name, inAt: schema.tickets.checkedInAt })
       .from(schema.tickets).innerJoin(schema.eventZones, eq(schema.eventZones.id, schema.tickets.zoneId)).where(inArray(schema.tickets.orderId, ids)) : [];
+    const extras = ids.length ? await db.select().from(schema.ticketOrderAddons).where(inArray(schema.ticketOrderAddons.orderId, ids)) : [];
     return rows.map(({ o, g }) => {
       const t = tix.filter((x) => x.orderId === o.id);
       return {
-        id: o.id, code: o.code, status: o.status, name: g ? `${g.firstName} ${g.lastName}`.trim() : '', phone: o.buyerPhone, email: o.buyerEmail,
+        id: o.id, code: o.code, status: o.status, name: g ? `${g.firstName} ${g.lastName}`.trim() : t[0] ? `${t[0].first} ${t[0].last}`.replace(/ \+\d+$/, '').trim() : '', phone: o.buyerPhone, email: o.buyerEmail,
         tickets: t.length, checkedIn: t.filter((x) => x.inAt).length,
         holders: t.map((x) => ({ name: `${x.first} ${x.last}`.trim(), type: x.type })), ticketPrice: o.subtotal - o.discount, fees: o.fee + o.feeVat, total: o.total,
         paidAt: o.paidAt, refundedAt: o.refundedAt, refundedAmount: o.refundedAmount, answers: o.answers ?? {},
+        door: o.payMethod, addons: extras.filter((x) => x.orderId === o.id).map((x) => ({ name: x.name, qty: x.qty, given: Boolean(x.givenAt) })),
       };
     });
   });
