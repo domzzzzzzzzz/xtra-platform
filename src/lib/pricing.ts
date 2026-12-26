@@ -12,12 +12,17 @@ export type BillInput = {
   serviceBps: number;
   vatBps: number;
   depositPaid: number;
+  /** Given by a manager: a percent (1..100) or an amount, off the bill before service and VAT. */
+  off?: { percent?: number | null; amount?: number | null } | null;
 };
 
 export type Bill = {
   subtotal: number;
   minSpend: number;
   minSpendTopUp: number;
+  discount: number;
+  /** Set when the discount is a percent. */
+  discountPercent: number | null;
   service: number;
   vat: number;
   depositCredit: number;
@@ -26,18 +31,21 @@ export type Bill = {
 
 /**
  * Table bill. If the table ordered less than the area's minimum spend the
- * difference is added as a top-up. Service is charged on that base, VAT on
- * base + service, and a paid deposit is taken off the end.
+ * difference is added as a top-up. A discount comes off that base, service is
+ * charged on what is left, VAT on that + service, and a paid deposit is taken off the end.
  */
 export function computeBill(i: BillInput): Bill {
   const subtotal = i.items.reduce((s, it) => s + it.unitPrice * it.qty, 0);
   const minSpendTopUp = Math.max(0, i.minSpend - subtotal);
-  const base = subtotal + minSpendTopUp;
+  const full = subtotal + minSpendTopUp;
+  const discountPercent = i.off?.percent ?? null;
+  const discount = Math.min(full, discountPercent != null ? pct(full, discountPercent * 100) : i.off?.amount ?? 0);
+  const base = full - discount;
   const service = pct(base, i.serviceBps);
   const vat = pct(base + service, i.vatBps);
   const gross = base + service + vat;
   const depositCredit = Math.min(i.depositPaid, gross);
-  return { subtotal, minSpend: i.minSpend, minSpendTopUp, service, vat, depositCredit, total: gross - depositCredit };
+  return { subtotal, minSpend: i.minSpend, minSpendTopUp, discount, discountPercent, service, vat, depositCredit, total: gross - depositCredit };
 }
 
 export type TicketTotalsInput = {

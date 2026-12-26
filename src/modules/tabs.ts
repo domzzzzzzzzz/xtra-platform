@@ -27,9 +27,12 @@ export async function billFor(tab: Tab, conn: Conn = db) {
     conn.select().from(schema.tabPayments).where(eq(schema.tabPayments.tabId, tab.id)).orderBy(asc(schema.tabPayments.createdAt)),
   ]);
   const paid = payments.reduce((s, p) => s + p.amount, 0);
-  const out = (bill: Bill) => ({ items, payments, bill: { ...bill, paid, remaining: Math.max(0, bill.total - paid) } });
+  const [giver] = tab.discountBy ? await conn.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, tab.discountBy)) : [];
+  /** The discount as a manager set it. Staff only: the guest sees just the amount. */
+  const off = tab.discountAt ? { percent: tab.discountPercent, amount: tab.discountAmount, reason: tab.discountReason ?? '', by: giver?.name ?? null, at: tab.discountAt } : null;
+  const out = (bill: Bill) => ({ items, payments, off, bill: { ...bill, paid, remaining: Math.max(0, bill.total - paid) } });
   if (tab.status === 'paid') {
-    return out({ subtotal: tab.subtotal, minSpend: tab.subtotal + tab.minSpendTopUp, minSpendTopUp: tab.minSpendTopUp, service: tab.service, vat: tab.vat, depositCredit: tab.depositCredit, total: tab.total });
+    return out({ subtotal: tab.subtotal, minSpend: tab.subtotal + tab.minSpendTopUp, minSpendTopUp: tab.minSpendTopUp, discount: tab.discount, discountPercent: tab.discountPercent, service: tab.service, vat: tab.vat, depositCredit: tab.depositCredit, total: tab.total });
   }
   const [venue] = await conn.select().from(schema.venues).where(eq(schema.venues.id, tab.venueId));
   let minSpend = 0;
@@ -51,7 +54,7 @@ export async function billFor(tab: Tab, conn: Conn = db) {
     if (sit && sit.minPerPerson !== null) minSpend = sit.minPerPerson * Math.max(1, tab.partySize);
   }
   return out(computeBill({
-    items: items.filter((i) => i.status !== 'void'), minSpend, serviceBps: venue.serviceBps, vatBps: venue.vatBps, depositPaid,
+    items: items.filter((i) => i.status !== 'void'), minSpend, serviceBps: venue.serviceBps, vatBps: venue.vatBps, depositPaid, off,
   }));
 }
 
@@ -198,7 +201,7 @@ export async function onTabPaid(tabId: string, method: (typeof schema.payMethod.
     const rest = bill.total - bill.paid;
     const methods = new Set([...payments.map((p) => p.method), ...(rest > 0 ? [method] : [])]);
     const [u] = await tx.update(schema.tabs).set({
-      status: 'paid', subtotal: bill.subtotal, minSpendTopUp: bill.minSpendTopUp, service: bill.service, vat: bill.vat,
+      status: 'paid', subtotal: bill.subtotal, minSpendTopUp: bill.minSpendTopUp, discount: bill.discount, service: bill.service, vat: bill.vat,
       depositCredit: bill.depositCredit, total: bill.total, payMethod: methods.size > 1 ? 'mixed' : ([...methods][0] ?? method), paidAt: new Date(),
     }).where(and(eq(schema.tabs.id, tab.id), eq(schema.tabs.status, 'open'))).returning();
     if (!u) return null;
@@ -470,7 +473,8 @@ export default async function tabs(app: FastifyInstance) {
   });
 
   app.post<{ Params: PT & { itemId: string } }>('/venues/:venueId/tabs/:tabId/items/:itemId/void', async (req) => {
-    const { user } = await venueAccess(req, req.params.venueId, MANAGERS);
+    const { user, role } = await venueAccess(req, req.params.venueId, MANAGERS);
+    if (!MANAGERS.includes(role)) throw forbidden('Ask a manager to remove an item');
     const tab = await loadTab(req.params.venueId, req.params.tabId);
     openOnly(tab);
     const [it] = await db.update(schema.tabItems).set({ status: 'void', voidedBy: user.sub, voidedAt: new Date() })
@@ -478,6 +482,29 @@ export default async function tabs(app: FastifyInstance) {
     if (!it) throw notFound('Item not found');
     await giveBack(it, it.qty);
     return { ...tab, ...(await billFor(tab)) };
+  });
+
+  /** Take something off the bill, with the reason. Managers only; `percent: 100` makes it free, an empty body takes the discount away. */
+  app.put<{ Params: PT }>('/venues/:venueId/tabs/:tabId/discount', async (req) => {
+    const { user, role } = await venueAccess(req, req.params.venueId, MANAGERS);
+    if (!MANAGERS.includes(role)) throw forbidden('Ask a manager to give a discount');
+    const b = parse(z.object({
+      percent: z.number().int().min(1).max(100).optional(), amount: z.number().int().min(1).max(100_000_000).optional(), reason: z.string().trim().max(120).default(''),
+    }).refine((x) => !(x.percent && x.amount), 'Pick a percent or an amount'), req.body ?? {});
+    const give = !!(b.percent || b.amount);
+    if (give && !b.reason) throw badRequest('Say why you give this discount', 'reason_required');
+    return db.transaction(async (tx) => {
+      // The same lock as payments: the bill can't be paid at the old price meanwhile.
+      await tx.execute(sql`select 1 from tabs where id = ${req.params.tabId} for update`);
+      openOnly(await loadTab(req.params.venueId, req.params.tabId));
+      const [u] = await tx.update(schema.tabs).set({
+        discountPercent: b.percent ?? null, discountAmount: b.amount ?? null,
+        discountReason: give ? b.reason : null, discountBy: give ? user.sub : null, discountAt: give ? new Date() : null,
+      }).where(eq(schema.tabs.id, req.params.tabId)).returning();
+      const now = await billFor(u, tx);
+      if (give && now.bill.total < now.bill.paid) throw conflict(`EGP ${(now.bill.paid / 100).toLocaleString('en-US')} is already paid on this bill. Give a smaller discount, or undo a payment first.`, 'below_paid');
+      return { ...u, ...now };
+    });
   });
 
   /**

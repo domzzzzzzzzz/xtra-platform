@@ -455,6 +455,13 @@ export const tabs = pgTable('tabs', {
   service: integer('service').notNull().default(0),
   vat: integer('vat').notNull().default(0),
   depositCredit: integer('deposit_credit').notNull().default(0),
+  /** What a manager took off the bill: a percent or a fixed amount, why, who and when. `discount` is the money, set once paid. */
+  discount: integer('discount').notNull().default(0),
+  discountPercent: integer('discount_percent'),
+  discountAmount: integer('discount_amount'),
+  discountReason: text('discount_reason'),
+  discountBy: uuid('discount_by'),
+  discountAt: timestamp('discount_at', { withTimezone: true }),
   total: integer('total').notNull().default(0),
   payMethod: payMethod('pay_method'),
   paidAt: timestamp('paid_at', { withTimezone: true }),

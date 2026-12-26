@@ -1,5 +1,5 @@
 {
-  "id": "6b36c0e6-c24f-4742-9cd5-6bc32ed9abe1",
+  "id": "a4c0ce79-7743-4d84-9302-63494a3246b7",
   "prevId": "832c1cde-167a-4512-9f2a-6236b33ee221",
   "version": "7",
   "dialect": "postgresql",
@@ -851,30 +851,6 @@
           "notNull": true,
           "default": false
         },
-        "remind_hours": {
-          "name": "remind_hours",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancelled_at": {
-          "name": "cancelled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancelled_by": {
-          "name": "cancelled_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_reason": {
-          "name": "cancel_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -918,19 +894,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "events_cancelled_by_users_id_fk": {
-          "name": "events_cancelled_by_users_id_fk",
-          "tableFrom": "events",
-          "tableTo": "users",
-          "columnsFrom": [
-            "cancelled_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -5051,6 +5014,43 @@
           "notNull": true,
           "default": 0
         },
+        "discount": {
+          "name": "discount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "discount_percent": {
+          "name": "discount_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_amount": {
+          "name": "discount_amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_reason": {
+          "name": "discount_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_by": {
+          "name": "discount_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_at": {
+          "name": "discount_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "total": {
           "name": "total",
           "type": "integer",
@@ -5574,30 +5574,6 @@
         "pay_method": {
           "name": "pay_method",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "refund_started_at": {
-          "name": "refund_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "refund_error": {
-          "name": "refund_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_told_at": {
-          "name": "cancel_told_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reminded_for": {
-          "name": "reminded_for",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
