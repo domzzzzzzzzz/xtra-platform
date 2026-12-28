@@ -5,6 +5,7 @@
  */
 import crypto from 'node:crypto';
 import { config } from '../config.js';
+import { AppError } from '../lib/errors.js';
 
 export type CheckoutRequest = {
   paymentId: string;
@@ -16,11 +17,30 @@ export type CheckoutRequest = {
 
 export type CheckoutResult = { provider: 'paymob' | 'test'; providerRef: string; checkoutUrl: string };
 
-export const paymobEnabled = () => Boolean(config.paymob.secretKey && config.paymob.publicKey);
+/** A secret key turns Paymob on, and the test checkout off for good: a half-filled setup must never let guests in for free. */
+export const paymobEnabled = () => Boolean(config.paymob.secretKey);
+
+/** The settings Paymob still needs before a guest can pay. */
+export function paymobMissing() {
+  const c = config.paymob;
+  return [
+    !c.publicKey && 'PAYMOB_PUBLIC_KEY',
+    !c.hmacSecret && 'PAYMOB_HMAC_SECRET',
+    !(c.integrationIds.length && c.integrationIds.every((n) => Number.isInteger(n) && n > 0)) && 'PAYMOB_INTEGRATION_IDS',
+  ].filter((x): x is string => Boolean(x));
+}
+
+/** Real money moves: everything is set and the keys are not Paymob's test ones. */
+export const paymobLive = () => paymobEnabled() && !paymobMissing().length && !/_test_/.test(config.paymob.secretKey);
 
 export async function createCheckout(req: CheckoutRequest): Promise<CheckoutResult> {
   if (!paymobEnabled()) {
     return { provider: 'test', providerRef: `test_${req.paymentId}`, checkoutUrl: `${config.publicAppUrl}/dev/pay/${req.paymentId}` };
+  }
+  const missing = paymobMissing();
+  if (missing.length) {
+    console.error(`[paymob] cannot take payments, missing: ${missing.join(', ')}`);
+    throw new AppError(503, 'payments_not_ready', 'Online payment is not ready yet. Please try again later.');
   }
   const res = await fetch('https://accept.paymob.com/v1/intention/', {
     method: 'POST',
@@ -39,8 +59,9 @@ export async function createCheckout(req: CheckoutRequest): Promise<CheckoutResu
       },
       special_reference: req.paymentId,
       notification_url: `${config.publicAppUrl}/webhooks/paymob`,
-      redirection_url: req.redirectUrl,
+      redirection_url: returnUrl(req.paymentId, req.redirectUrl),
     }),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`Paymob intention failed: ${res.status} ${await res.text()}`);
   const data = (await res.json()) as { id: string; client_secret: string };
@@ -48,6 +69,19 @@ export async function createCheckout(req: CheckoutRequest): Promise<CheckoutResu
     provider: 'paymob',
     providerRef: String(data.id),
     checkoutUrl: `https://accept.paymob.com/unifiedcheckout/?publicKey=${encodeURIComponent(config.paymob.publicKey)}&clientSecret=${encodeURIComponent(data.client_secret)}`,
+  };
+}
+
+/** Where Paymob sends the guest back: our own address first, which reads the signed result, then their page. */
+export const returnUrl = (paymentId: string, to: string) =>
+  `${config.publicAppUrl}/pay/return/${paymentId}/${Buffer.from(to.replace(config.publicAppUrl, '') || '/').toString('base64url')}`;
+
+/** The result in the guest's address bar has flat names; give it the callback's shape. Values stay text, as they were signed. */
+export function txnFromReturn(q: Record<string, string | undefined>) {
+  return {
+    ...q,
+    order: { id: q.order ?? q.order_id, merchant_order_id: q.merchant_order_id },
+    source_data: { pan: q['source_data.pan'], sub_type: q['source_data.sub_type'], type: q['source_data.type'] },
   };
 }
 
