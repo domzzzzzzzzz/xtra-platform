@@ -1,0 +1,39 @@
+/* Find your table, on the guest's pass (web/wayfind.js). */
+.findseat{background:#fff;border-radius:20px;box-shadow:0 0 0 1px #e3e7ee;padding:18px 16px 16px;display:flex;flex-direction:column;gap:14px;text-align:left;color:#12153f}
+.wfh{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.wfh h3{margin:0;font-size:21px;font-weight:800;font-stretch:112%;line-height:1.15}
+.wfh p{margin:4px 0 0;font-size:14px;color:#5b6280}
+.wftile{flex:none;display:flex;background:#12153f;color:#fff;border-radius:12px;padding:7px 0 8px}
+.wftile span{padding:0 14px;text-align:center;min-width:52px}
+.wftile span+span{border-left:1px solid #ffffff2e}
+.wftile small{display:block;font-size:11px;font-weight:600;opacity:.75;line-height:1.3}
+.wftile b{display:block;font-size:21px;font-weight:800;font-stretch:110%;line-height:1.1}
+.wfmap{border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px #dfe4ea}
+.wfmap .smap{border-radius:0;box-shadow:none;background:#e9edf3}
+.wfmap .smctl{display:none}
+.wfmap .ch{fill:#fff;stroke:#d3d9e3}.wfmap .sofa{fill:#e4e9f0;stroke:#cfd6e0}.wfmap .seam{stroke:#cfd6e0}
+.wfmap .wftb .tt{stroke:#c3cad6;stroke-width:1.8}
+.wfmap .wfme .ch{fill:#12153f;stroke:#12153f}.wfmap .wfme .sofa{fill:#12153f;stroke:#12153f}.wfmap .wfme .seam{stroke:#ffffff55}
+.wfbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px;background:#fff;border-top:1px solid #dfe4ea}
+.wfseg{display:flex;background:#eef1f5;border-radius:10px;padding:3px}
+.wfbar button{border:0;background:none;color:#5b6280;font:inherit;font-size:14px;font-weight:600;border-radius:8px;height:38px;padding:0 12px;white-space:nowrap;cursor:pointer}
+.wfbar button.on{background:#fff;color:#12153f;font-weight:700;box-shadow:0 1px 3px #12153f2b}
+.wfbar button:focus-visible{outline:2px solid #0095b6;outline-offset:1px}
+@media(max-width:374px){.wfbar{padding:6px;gap:6px}.wfbar button{padding:0 8px;font-size:13px}}
+.wfzoom{display:flex;gap:6px}
+.wfzoom button{width:44px;height:44px;padding:0;display:grid;place-items:center;color:#12153f;background:#eef1f5;border-radius:10px}
+.wfzoom svg{width:16px;height:16px}
+.wfsteps{margin:2px 0 0;padding:0;list-style:none}
+.wfsteps li{position:relative;display:grid;grid-template-columns:34px 1fr;gap:12px;padding-bottom:14px}
+.wfsteps li:last-child{padding-bottom:0}
+.wfsteps li:not(:last-child)::before{content:"";position:absolute;left:16px;top:34px;bottom:0;width:2px;background:#dfe4ea}
+.wfsteps i{width:34px;height:34px;border-radius:10px;background:#e5f4f8;color:#00748f;display:grid;place-items:center}
+.wfsteps li.end i{background:#12153f;color:#fff}
+.wfsteps svg{width:19px;height:19px}
+.wfsteps div{display:flex;flex-direction:column;justify-content:center;min-height:34px;font-size:15.5px;line-height:1.35}
+.wfsteps small{font-size:13.5px;color:#5b6280}
+.wfsteps b{font-weight:800}
+/* The line draws itself once, from the door. */
+@media(prefers-reduced-motion:no-preference){.findseat.fresh .wfline{stroke-dasharray:1;animation:wfline 1.4s .25s cubic-bezier(.5,0,.2,1) both}.findseat.fresh .wfar{animation:wfar .3s 1.5s both}}
+@keyframes wfline{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes wfar{from{opacity:0}}

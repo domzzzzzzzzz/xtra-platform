@@ -484,7 +484,7 @@ function print(){const Ls=L(),R=room(),areas=D().areas,T=LIGHT,B2=extent(Ls,R,40
   const f=document.createElement('iframe');f.id='fpprint';f.setAttribute('aria-hidden','true');f.style.cssText='position:fixed;width:0;height:0;border:0;right:0;bottom:0';document.getElementById('fpprint')?.remove();document.body.appendChild(f);
   const d=f.contentDocument;d.open();d.write(html);d.close();setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(_){}},150)}
 
-return {view,live,guestMap,piece,save,flush,check,ready,room:()=>room()};
+return {view,live,guestMap,piece,save,flush,check,ready,room:()=>room(),roomSVG,roomOf,outline,inside,turn,nearOf};
 })();
 /** The guest's table picker: map, legend and the picked table. Called by the booking page. */
 const gpMap=()=>FP.guestMap();

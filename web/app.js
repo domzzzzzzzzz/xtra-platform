@@ -1553,23 +1553,15 @@ function placeBoxes(p){const cell=(l,v)=>`<div><small>${l}</small><b>${esc(v)}</
   if(p.type==='ticket'&&p.seat)return `<div class="pseat">${cell('Zone',p.ticketType)}${cell('Table',p.seat)}</div>`;
   if(p.type==='ticket')return `<div class="pseat">${cell('Zone',p.ticketType)}${cell('Entry','Standing')}</div>`;
   if(p.map)return `<div class="pseat">${cell('Area',p.map.area||'Main')}${cell('Table',p.map.table)}</div>`;return ''}
-/** The map with a walking line from the entrance to this pass's seat, table or zone. */
-function findSeat(p){if(!p.map)return '';
-  let ev,target,what='';
-  if(p.type==='ticket'){ev=eventFrom({id:'pass',title:'',startsAt:p.startsAt,status:'published',zones:p.map.zones,seats:p.map.seats});
-    const z=p.map.zones.find(z=>z.id===p.map.zoneId)||{};
-    if(z.kind==='seated')target={block:z.id,seat:p.map.seatId};
-    else if(z.kind==='table'){target={table:p.map.seatId,area:z.id};what=`Your table is <b>${esc(p.seat||'')}</b> in ${esc(z.name)}.`}
-    else{target={type:ev.types.findIndex(t=>t.zid===z.id)};what=`Your zone is <b>${esc(z.name)}</b>. Stand anywhere inside it.`}}
-  else{const {layout,areas}=floorToLayout(p.map.items);ev={layout,types:[],tz:areas.map(a=>({id:a.id,name:a.name}))};target={table:p.map.tableId};what=`Your table is <b>${esc(p.map.table)}</b>${p.map.area?' in '+esc(p.map.area):''}.`}
-  if(!ev.layout.length)return '';
-  const key='pass:'+(location.pathname.split('/').pop()||'');
-  if(!GUEST.route||GUEST.routeKey!==key){GUEST.route=SM.route(ev,target);GUEST.routeKey=key}
-  const R=GUEST.route;
-  const zoneOf=p.type==='ticket'?t=>evArea(ev,t):t=>areaOf2(t,ev.layout,areas2(ev));
-  const map=SM.frame(key,ev,{mode:'route',target,route:R?.points,zoneOf,focus:R?.points,label:'Map with the way to your place'});
-  return `<div class="findseat"><div class="fsh"><b>Find your ${p.type==='ticket'&&p.zoneKind==='standing'?'zone':p.type==='ticket'&&p.zoneKind==='seated'?'seat':'table'}</b><span>Follow the blue line from the entrance</span></div>${map}<ol class="fsteps">${SM.steps(R,what).map(x=>`<li><span>${x}</span></li>`).join('')}</ol></div>`}
-const areas2=ev=>(ev.tz||[]).map(z=>({id:z.id,name:z.name}));
+/** The way from the door to this pass's table, seat or zone (web/wayfind.js). */
+function findSeat(p){if(!p.map)return '';const key=location.pathname.split('/').pop()||'';
+  if(p.type!=='ticket'){const m=p.map,{layout,areas}=floorToLayout(m.items.filter(i=>i.enabled!==false||i.id===m.tableId));
+    return WF.card(key,{layout,areas,room:FP.roomOf(m.room,layout),guessed:!m.room?.w,target:{table:m.tableId},title:'Find your table',where:m.area,tile:[['Table',m.table]]})}
+  const ev=eventFrom({id:'pass',title:'',startsAt:p.startsAt,status:'published',zones:p.map.zones,seats:p.map.seats}),z=p.map.zones.find(z=>z.id===p.map.zoneId)||{};if(!ev.layout.length)return '';
+  const o={layout:ev.layout,areas:ev.tz,room:null,zone:z.name,where:z.name};
+  if(z.kind==='seated'){const [row,num]=(p.seat||'').split('-');return WF.card(key,{...o,target:{block:z.id,seat:p.map.seatId},title:'Find your seat',tile:p.seat?[['Row',row],['Seat',num||p.seat]]:null})}
+  if(z.kind==='table')return WF.card(key,{...o,target:{table:p.map.seatId,area:z.id},title:'Find your table',tile:p.seat?[['Table',p.seat]]:null});
+  return WF.card(key,{...o,target:{type:ev.types.findIndex(t=>t.zid===z.id)},title:'Find your zone'})}
 /* A ticket order as a receipt: one line per ticket type or seat, the promo, the booking fee and its VAT. */
 function ticketRc(o,e){const T=o.totals,d=new Date(o.paidAt||Date.now()),V=e?.venue||{};
   const by={};(o.lines||[]).forEach(l=>{const k=(l.place||l.zone)+'|'+l.unitPrice;(by[k]=by[k]||{qty:0,name:l.place||l.zone,extras:'',note:'',total:0}).qty+=l.qty;by[k].total+=l.qty*l.unitPrice});

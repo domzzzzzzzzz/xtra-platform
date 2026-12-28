@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { client, freshApp, tomorrow } from './helpers.js';
+import { db, schema } from '../src/db/index.js';
+import { client, freshApp, openPass, tomorrow } from './helpers.js';
 
 /** The floor map editor: real-size rooms, ids that survive an undo, and tables in use that stay. */
 describe('floor map', () => {
@@ -60,6 +61,10 @@ describe('floor map', () => {
     const slots = await api.put(`/api/venues/${v}/slots`, { slots: [{ startsAt: '18:00', endsAt: '20:00' }] });
     const b = await api.post(`/api/venues/${v}/reservations`, { date: tomorrow(), slotId: slots.body[0].id, tableId: t1, partySize: 4, booker: { name: 'Mona Adel', phone: '+201012345678' }, depositMode: 'none', source: 'Phone' });
     expect(b.status).toBe(201);
+    // The guest's pass carries the map in the room's real size, for the way to the table.
+    const [guest] = await db.select().from(schema.reservationGuests);
+    const pass = await openPass(app, guest.linkToken, '+201012345678');
+    expect(pass.map).toMatchObject({ tableId: t1, table: 'M1', area: 'Main', room: { w: 30, h: 20, shape: 'oct' } });
     const tab = await api.post(`/api/venues/${v}/tabs`, { tableId: t2, guestName: 'Walk-in', partySize: 2 });
     expect(tab.status).toBe(201);
     const r = await put([Z, B]);
