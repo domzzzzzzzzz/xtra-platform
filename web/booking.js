@@ -21,7 +21,7 @@ function personErrs(o,plus){const e={},ask=v=>!plus||!!v;
   if(must('instagram')&&!o.ig.trim())e.ig='Add the Instagram handle.';
   if(must('gender')&&!o.gender)e.gender='Choose one.';return e}
 function stepErrs(k){const gp=S.gp,e={};
-  if(k==='main'){const sl=PUB.days[PDAYS[gp.day][3]]?.slots;if(gp.slot==null)e.slot=isSit(sl)?'Pick one of these.':'Pick an arrival time.';
+  if(k==='main'){const sl=PUB.days[PDAYS[gp.day][3]]?.slots;if(gp.slot==null)e.slot=isSit(sl)?'Pick one of these.':'Pick a slot to continue.';
     const me=gMenuErr(pubSlot(gp.slot),gp);if(me)e.menus=me;
     if(PUB.info.mapPick&&PUB.layout.length&&!gp.table)e.table='Pick your table on the map.';
     Object.assign(e,personErrs(gp.f))}
@@ -101,7 +101,7 @@ function guestPhone(){
     let inner='';
     if(cur.k==='main'){
       const map=I.mapPick&&PUB.layout.length?bkSec('Pick your table',`<div class="evmap gmap">${gpMap()}</div>`,{err:'table'}):'';
-      inner=bkSec('Which night?',bkNights())+bkSec('How many guests?',bkParty(),{hint:'Count yourself too.'})+bkSec(isSit(day?.slots)?'Which one?':'When will you arrive?',bkTimes(day),{err:'slot'})+gMenus(pubSlot(gp.slot),gp)
+      inner=bkSec('Which night?',bkNights())+bkSec('How many guests?',bkParty(),{hint:'Count yourself too.'})+bkSec(isSit(day?.slots)?'Which one?':'Choose a slot',bkTimes(day),{err:'slot'})+gMenus(pubSlot(gp.slot),gp)
         +(PUB.areas.length?bkSec('Where would you like to sit?',bkAreas()):'')+map
         +bkSec('Your details',bkPerson('data-gp','',gp.f,true)+`<label class="f bk-wide">Anything we should know?<textarea data-gp="note" rows="2" maxlength="500" placeholder="Birthday, allergies, step-free access (optional)">${esc(gp.f.note)}</textarea></label><label class="chk"><input type="checkbox" data-gp="consent" ${gp.f.consent?'checked':''}>Send me offers and events from ${esc(PV.name)} on WhatsApp and email</label>`)}
     if(cur.k==='guests')inner=`<p class="bk-hint">Only names are needed. Add a WhatsApp number and that guest gets their own pass on it.</p>`+gp.others.map((o,i)=>bkSec(esc(o.name.trim())||'Guest '+(i+2),bkPerson('data-gpo',i+':',o))).join('');
