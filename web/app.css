@@ -572,9 +572,11 @@ video.cam{width:100%;border-radius:16px;background:#05061a;aspect-ratio:1;object
 .poster.big.img{aspect-ratio:16/9;min-height:200px}
 .locc{border-radius:16px;overflow:hidden;background:#eef1f5;color:#12153f}
 .locimg{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#e1e6ee}
-.locmap{aspect-ratio:16/9;background:#e1e6ee}
+.locmap{position:relative;aspect-ratio:16/9;background:#e1e6ee}
+/* seen until the map has loaded, or if it can't */
+.locmap svg{position:absolute;inset:0;margin:auto;width:34px;height:34px;fill:none;stroke:#8d95ad;stroke-width:1.8;stroke-linejoin:round}
 .locimg+.locmap{aspect-ratio:2/1}
-.locmap iframe{display:block;width:100%;height:100%;border:0}
+.locmap iframe{position:relative;display:block;width:100%;height:100%;border:0}
 .locb{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px}
 .locb b{display:block;font-size:15px}.locb span{display:block;font-size:13px;color:#5b6280}
 .locbtn{flex:none;background:var(--vc,#12153f);color:#fff;border-radius:10px;padding:9px 14px;font-weight:700;font-size:13px;text-decoration:none}

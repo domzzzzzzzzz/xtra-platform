@@ -32,12 +32,13 @@ function toFirstErr(){const el=document.querySelector('.bk [data-bad]');if(!el)r
 const toTop=()=>{const g=$('#gscroll');if(g)g.scrollTop=0};
 
 /* ---------- the pass ---------- */
-/** rows: [label, value]. An empty value shows as a line still to fill. */
-function bkPass(PV,rows,{pill='',code=''}={}){
+/** rows: [label, value]. An empty value shows as a line still to fill. dir adds a small Directions link beside the area. */
+function bkPass(PV,rows,{pill='',code='',dir=false}={}){
+  const to=dir?mapsOf(PV).open:'';
   const logo=PV.logoUrl?`<img src="${esc(PV.logoUrl)}" alt="" class="vlogo">`:PV.photoUrl?'':`<span class="vlogo mono">${esc(PV.name.split(' ').map(w=>w[0]).join('').slice(0,2))}</span>`;
   return `<section class="bk-pass" aria-label="${rows.length?'Your booking':esc(PV.name)}">
     ${PV.photoUrl?`<img class="bk-photo" src="${esc(PV.photoUrl)}" alt="">`:''}
-    <div class="bk-name">${logo}<div><h1>${esc(PV.name)}</h1>${PV.where?`<p>${esc(PV.where)}</p>`:''}</div></div>
+    <div class="bk-name">${logo}<div><h1>${esc(PV.name)}</h1>${PV.where||to?`<p>${PV.where?`<span>${esc(PV.where)}</span>`:''}${to?`<a href="${esc(to)}" target="_blank" rel="noopener">Directions</a>`:''}</p>`:''}</div></div>
     ${rows.length?`<dl class="bk-rows">${rows.map(([l,v,wide])=>`<div class="${wide?'wide':''}"><dt>${l}</dt><dd class="${v?'':'todo'}">${v?esc(v):'<span class="bk-sr">Not picked yet</span>'}</dd></div>`).join('')}</dl>`:''}
     ${pill||code?`<div class="bk-stub">${pill}${code?`<span>Booking <b class="num">${esc(code)}</b></span>`:''}</div>`:''}</section>`}
 function formRows(){const gp=S.gp,s=pubSlot(gp.slot),A=pubAR(gp.area),t=gp.table&&pubEL(gp.table),r=[['Night',dayStrP(gp.day)],['Guests',String(gp.party)],['Arrival',s?`${s.name?s.name+', ':''}${slotTxt(s)}`:'',1]];
@@ -94,9 +95,9 @@ function guestPhone(){
   if(GUEST&&form&&!gp.filled&&ACCT.user){const u=ACCT.user;gp.filled=true;Object.assign(gp.f,{name:[u.first,u.last].filter(Boolean).join(' '),phone:u.phone,email:u.email,ig:u.ig,gender:['Female','Male'].includes(u.gender)?u.gender:''})}
   while(gp.others.length<gp.party-1)gp.others.push({name:'',phone:'',email:'',ig:'',gender:''});gp.others.length=Math.max(0,gp.party-1);
   const ST=wsteps();if(gp.w>=ST.length)gp.w=ST.length-1;const cur=ST[gp.w],day=PUB.days[PDAYS[gp.day][3]];
-  let side,main;
+  let side,main,arriving=false;
   if(form){
-    side=bkPass(PV,formRows());
+    side=bkPass(PV,formRows(),{dir:true});
     let inner='';
     if(cur.k==='main'){
       const map=I.mapPick&&PUB.layout.length?bkSec('Pick your table',`<div class="evmap gmap">${gpMap()}</div>`,{err:'table'}):'';
@@ -110,11 +111,12 @@ function guestPhone(){
       <div class="bk-form">${inner}</div>
       <footer class="bk-bar">${gp.err||n?`<div class="err" role="alert">${esc(gp.err||(n===1?'One thing is missing above.':`${n} things are missing above.`))}</div>`:''}<div class="bk-sum"><b>${esc(dayStrP(gp.day))}${s?', '+t12(hm2min(s.from)):''}</b><span>${gN(gp.party)}${PUB.areas.length?', '+esc(pubAR(gp.area).name):''}</span></div><button class="gbtn" data-a="${cur.k==='review'?'gpsubmit':'gpnext'}" ${gp.busy?'disabled':''}>${cur.k==='review'?(gp.busy?'Sending…':I.instant?'Book table':'Send request'):'Continue'}</button></footer>
       ${cur.k==='review'?`<p class="bk-terms">By ${I.instant?'booking':'sending'} you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/refunds" target="_blank" rel="noopener">deposit rules</a>.</p>`:''}`;
-  }else{const st=gp.st;
-    side=st?bkPass(PV,[['Night',nightTxt(st.date)],['Guests',String(st.partySize)],['Arrival',(st.sitting?st.sitting+', ':'')+st.time.split(' to ').map(x=>t12(hm2min(x))).join(' to '),1],...(st.area?[['Area',st.area]]:[]),...(st.table?[['Table',st.table]]:[]),...(st.menus?.length?[['Set menus',st.menus.map(m=>`${m.qty} × ${m.name}`).join(', '),1]]:[])],{pill:pillFor(PILL[st.status]||st.status),code:st.code}):bkPass(PV,[]);
+  }else{const st=gp.st;arriving=['confirmed','arrived'].includes(st?.status);
+    side=st?bkPass(PV,[['Night',nightTxt(st.date)],['Guests',String(st.partySize)],['Arrival',(st.sitting?st.sitting+', ':'')+st.time.split(' to ').map(x=>t12(hm2min(x))).join(' to '),1],...(st.area?[['Area',st.area]]:[]),...(st.table?[['Table',st.table]]:[]),...(st.menus?.length?[['Set menus',st.menus.map(m=>`${m.qty} × ${m.name}`).join(', '),1]]:[])],{pill:pillFor(PILL[st.status]||st.status),code:st.code,dir:!arriving}):bkPass(PV,[]);
     main=st?bkStatus(st):'<div class="loading">Loading…</div>'}
   const socials=Object.entries(I.socials||{}).filter(([,u])=>u).map(([k,u])=>`<a href="https://${esc(u.replace(/^https?:\/\//,''))}" target="_blank" rel="noopener">${esc(k)}</a>`).join('');
-  const foot=!form||gp.w===0?`<div class="bk-foot">${bkSec('Getting there',locCard({...PV,photoUrl:null})+(PV.phone?`<p class="bk-hint">Questions? Call <a class="num" href="tel:${esc(PV.phone.replace(/[^\d+]/g,''))}">${esc(fmtPhone(PV.phone))}</a></p>`:''))}${socials?`<div class="bk-soc">${socials}</div>`:''}${LEGAL}</div>`:'';
+  // The map waits until the table is booked. Before that it reads as one more step, so the pass carries a Directions link instead.
+  const foot=!form||gp.w===0?`<div class="bk-foot">${arriving?bkSec('Getting there',locCard({...PV,photoUrl:null})):''}${PV.phone?`<p class="bk-hint">Questions? Call <a class="num" href="tel:${esc(PV.phone.replace(/[^\d+]/g,''))}">${esc(fmtPhone(PV.phone))}</a></p>`:''}${socials?`<div class="bk-soc">${socials}</div>`:''}${LEGAL}</div>`:'';
   const vc=PV.color||'#12153f';
   return `<div class="phone"><div class="screen bkscreen" style="--vc:${esc(vc)};--von:${inkOn(vc)}"><div class="sbar"><span>9:41</span><span>●●● 5G</span></div><div class="gscroll" id="gscroll"><div class="bk ${form?'form':'status'} s-${form?cur.k:'st'}"><div class="bk-grid"><aside class="bk-side">${side}</aside><div class="bk-main">${main}${foot}</div></div></div></div></div></div>`;
 }
