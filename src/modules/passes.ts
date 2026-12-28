@@ -71,6 +71,7 @@ export async function loadPass(token: string): Promise<LoadedPass | null> {
     };
     // The floor map with the booked table, so the guest can see the way from the door.
     const map = table ? {
+      room: rg.v.settings.room ?? null,
       items: items.map((i) => ({ id: i.id, kind: i.kind, label: i.label, shape: i.shape, x: i.x, y: i.y, w: i.w, h: i.h, rotation: i.rotation, seats: i.seats, zoneId: i.zoneId, parentId: i.parentId, enabled: i.enabled })),
       tableId: table.id, table: table.label, area: area?.label ?? null,
     } : null;

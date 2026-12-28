@@ -1,8 +1,7 @@
 /* XTRA seat maps.
    - Seated blocks: rows of seats built from a few numbers (rows, seats per row, curve...).
-   - One drawing for the editor, the guest seat picker and the pass ("find your seat").
+   - One drawing for the editor and the guest seat picker. The pass ("find your seat") is web/wayfind.js.
    - Pan and zoom (wheel, drag, pinch, buttons) with a minimap.
-   - A walking route from the entrance to a seat, table or zone (A* on a small grid).
    Uses esc(), furn(), isT(), ebox() and egp() from app.js at call time. */
 const SM=(()=>{
 const PITCH=14,ROWGAP=17,R=5.2,AISLE=12;
@@ -134,10 +133,6 @@ function draw(ev,o={}){
     const fill=mine||tg?'#12153f':st==='sold'||st==='held'||(Z&&Z.closed)?'#d3d8e1':route?'#e3e7ee':c,ink=mine||tg?'#fff':st==='free'&&!route&&!(Z&&Z.closed)?'#fff':'#7d849c';
     const ok=pick&&st==='free'&&!(Z&&Z.closed)||pick&&mine;
     s+=`<g ${edit?`class="el" data-id="${t.id}"`:ok?`data-a="tbl" data-v="${t.id}" class="smtb" role="button" aria-label="Table ${esc(t.name)}"`:''} data-tip="${esc('Table '+t.name+' · '+t.seats+' seats'+(Z&&!route?' · '+egp(Z.price*t.seats):'')+(st==='held'?' · on hold':st==='sold'?' · sold':''))}" ${dim&&!tg?'opacity=".45"':''}><g transform="translate(${t.x} ${t.y}) rotate(${t.rot||0})">${furn(t,fill,true).svg}</g><text x="${t.x}" y="${t.y+5}" text-anchor="middle" font-size="14" font-weight="800" fill="${ink}" ${NS}>${mine?'✓ ':''}${esc(t.name)}</text>${tg?`<circle cx="${t.x}" cy="${t.y}" r="${Math.max(ebox(t).w,ebox(t).h)/2+6}" fill="none" stroke="#12153f" stroke-width="2.5" class="smpulse"/>`:''}</g>`});
-  if(o.route&&o.route.length>1){const d='M'+o.route.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L'),a=o.route[0],z=o.route[o.route.length-1];
-    s+=`<path d="${d}" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><path d="${d}" fill="none" stroke="#00a7c9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 9" class="smroute"/>
-    <g><circle cx="${a[0]}" cy="${a[1]}" r="11" fill="#00a7c9" stroke="#fff" stroke-width="3"/><text x="${a[0]}" y="${a[1]+4}" text-anchor="middle" font-size="11" font-weight="800" fill="#fff" ${NS}>IN</text></g>
-    <g transform="translate(${z[0]} ${z[1]})"><path d="M0 -4c-6 -9 -14 -13 -14 -23a14 14 0 0 1 28 0c0 10 -8 14 -14 23z" fill="#12153f" stroke="#fff" stroke-width="2.5" transform="translate(0 -2)"/><circle cx="0" cy="-29" r="5" fill="#fff"/></g>`}
   return {svg:s,box:B,tiers:T}}
 const wrapEl=(edit,f,inner)=>edit?`<g class="el" data-id="${f.id}">${inner}</g>`:inner;
 
@@ -153,8 +148,8 @@ function fitVB(B,ar){ar=ar||B.h/B.w;let w=B.w,h=B.w*ar;if(h<B.h){h=B.h;w=h/ar}re
 function frame(key,ev,o={}){
   const D=o.drawn||draw(ev,o),B=D.box,ar=o.ar||Math.min(1.25,Math.max(.62,B.h/B.w));
   let v=VIEWS[key];if(!v||v.k!==D.box.w+'|'+D.box.h+'|'+ar){v=VIEWS[key]=Object.assign(fitVB(B,ar),{k:D.box.w+'|'+D.box.h+'|'+ar,B})}
-  if(o.focus&&!v.focused){v.focused=true;const f=o.focus,pad=50;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;f.forEach(([x,y])=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)});
-    const fb={x:x0-pad,y:y0-pad-30,w:Math.max(260,x1-x0+2*pad),h:Math.max(200,y1-y0+2*pad+30)};if(fb.w<B.w*.9||fb.h<B.h*.9)Object.assign(v,clampVB(fitVB(fb,ar),B))}
+  // view: the part to open on (the way to a table), and to come back to.
+  if(o.view){v.home=o.view;if(!v.opened){v.opened=true;Object.assign(v,clampVB(fitVB(o.view,ar),B))}}
   v.B=B;const zoomed=v.w<B.w*.85;
   const mini=`<svg class="smmini" viewBox="${B.x} ${B.y} ${B.w} ${B.h}" aria-hidden="true">${D.mini??miniSVG(ev,D.tiers)}<rect class="smvp" x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}"/></svg>`;
   return `<div class="smap ${zoomed?'zoomed':''} ${o.soft?'soft':''} ${o.mode==='route'?'nomini':''}" data-k="${esc(key)}" style="aspect-ratio:${(1/ar).toFixed(3)}"><svg class="smsvg" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" role="img" aria-label="${esc(o.label||'Seat map')}">${D.svg}</svg>
@@ -170,6 +165,7 @@ function zoomAt(box,f,px,py){const v=viewOf(box);if(!v)return;const r=box.getBou
   const mx=v.x+v.w*fx,my=v.y+v.h*fy,w=v.w/f;Object.assign(v,clampVB({...v,w,h:w*v.ar,x:mx-w*fx,y:my-w*v.ar*fy},v.B));setVB(box,v)}
 function zoomTo(box,x,y,f){const v=viewOf(box);if(!v)return;const w=v.w/f;Object.assign(v,clampVB({...v,w,h:w*v.ar,x:x-w/2,y:y-w*v.ar/2},v.B));setVB(box,v)}
 function fit(box){const v=viewOf(box);if(!v)return;Object.assign(v,fitVB(v.B,v.ar));setVB(box,v)}
+function home(box){const v=viewOf(box);if(!v?.home)return fit(box);Object.assign(v,clampVB(fitVB(v.home,v.ar),v.B));setVB(box,v)}
 /** How many screen pixels one map unit is right now. */
 const scaleOf=box=>{const v=viewOf(box);return v?box.getBoundingClientRect().width/v.w:1};
 let PT={},pan=null,justPanned=0;
@@ -197,56 +193,4 @@ document.addEventListener('mouseover',e=>{if(Date.now()-lastTouch<800)return;con
   tip.style.left=Math.min(r.width-10,Math.max(10,q.left-r.left+q.width/2))+'px';tip.style.top=(q.top-r.top)+'px'});
 document.addEventListener('mouseleave',e=>{if(e.target.classList?.contains('smap')){const t=e.target.querySelector('.smtip');if(t)t.hidden=true}},true);
 
-/* ---------- find your seat ---------- */
-/** Builds a walking route from the nearest entrance to the target, around the stage, bars, tables and rows. */
-function route(ev,target){
-  const L=ev.layout,B=bounds(L),cs=4,W=Math.ceil(B.w/cs),H=Math.ceil(B.h/cs),block=new Uint8Array(W*H);
-  const cell=(x,y)=>[Math.max(0,Math.min(W-1,Math.floor((x-B.x)/cs))),Math.max(0,Math.min(H-1,Math.floor((y-B.y)/cs)))];
-  const rect=(b,pad)=>{const [x0,y0]=cell(b.x-pad,b.y-pad),[x1,y1]=cell(b.x+b.w+pad,b.y+b.h+pad);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)block[y*W+x]=1};
-  const seg=(a,b,r,val=1)=>{const [x0,y0]=cell(Math.min(a.x,b.x)-r,Math.min(a.y,b.y)-r),[x1,y1]=cell(Math.max(a.x,b.x)+r,Math.max(a.y,b.y)+r),dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy||1;
-    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const px=B.x+(x+.5)*cs,py=B.y+(y+.5)*cs,t=Math.max(0,Math.min(1,((px-a.x)*dx+(py-a.y)*dy)/L2)),qx=a.x+t*dx,qy=a.y+t*dy;if((px-qx)**2+(py-qy)**2<=r*r)block[y*W+x]=val}};
-  L.forEach(el=>{if(['stage','bar','dj'].includes(el.kind))rect(el,el.kind==='bar'?16:6);
-    else if(FIX[el.kind]?.as)rect(el,3);
-    else if(isT(el)&&el.id!==target.table)rect(ebox(el),2);
-    else if(el.kind==='block')blockRows(el).forEach(r=>{const S2=r.seats;if(S2.length===1)seg(S2[0],S2[0],R+.6);for(let i=1;i<S2.length;i++){const a=S2[i-1],b=S2[i];if(Math.hypot(b.x-a.x,b.y-a.y)>PITCH*1.4){seg(a,a,R+.6);seg(b,b,R+.6)}else seg(a,b,R+.6)}})});
-  let goal,info={};
-  if(target.seat){const b=L.find(x=>x.id===target.block),rows=b?blockRows(b):[];for(const r of rows){const k=r.seats.findIndex(p=>b.seatIds?.[p.label]===target.seat);if(k>=0){const p=r.seats[k];goal=[p.x,p.y];info={block:b,row:r,idx:k};seg(p,p,R+1.5,0);break}}}
-  else if(target.block){const b=L.find(x=>x.id===target.block);if(b){const rows=blockRows(b),r=rows[Math.floor(rows.length/2)].seats,d=L.find(x=>x.kind==='entrance'),dp=d?[d.x+d.w/2,d.y+d.h/2]:[B.x+B.w/2,B.y+B.h];
-    const end=(p,q)=>{const dx=p.x-q.x,dy=p.y-q.y,l=Math.hypot(dx,dy)||1;return [p.x+dx/l*PITCH*1.3,p.y+dy/l*PITCH*1.3]};
-    const ends=r.length>1?[end(r[0],r[1]),end(r[r.length-1],r[r.length-2])]:[[r[0].x,r[0].y+ROWGAP]];goal=ends.sort((a,c)=>Math.hypot(a[0]-dp[0],a[1]-dp[1])-Math.hypot(c[0]-dp[0],c[1]-dp[1]))[0];info={freeBlock:b}}}
-  else if(target.table){const t=L.find(x=>x.id===target.table);if(t)goal=[t.x,t.y]}
-  else if(target.type!=null){const z=L.find(x=>x.kind==='standing'&&x.type===target.type);if(z)goal=[z.x+z.w/2,z.y+z.h/2]}
-  else if(target.area){const z=L.find(x=>x.kind==='zone'&&x.area===target.area);if(z)goal=[z.x+z.w/2,z.y+z.h/2]}
-  if(!goal)return null;
-  const doors=L.filter(x=>x.kind==='entrance');const starts=doors.length?doors.map(d=>[d.x+d.w/2,d.y+d.h/2]):[[B.x+B.w/2,B.y+B.h-12]];
-  const free=([x,y])=>{let [cx,cy]=cell(x,y);if(!block[cy*W+cx])return [cx,cy];for(let r=1;r<40;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const nx=cx+dx,ny=cy+dy;if(nx>=0&&ny>=0&&nx<W&&ny<H&&!block[ny*W+nx])return [nx,ny]}return [cx,cy]};
-  const [gx,gy]=cell(goal[0],goal[1]);block[gy*W+gx]=0;
-  // A* with a binary heap, 8 directions, from every entrance at once.
-  const g=new Float32Array(W*H).fill(Infinity),from=new Int32Array(W*H).fill(-1),heap=[],hs=(x,y)=>{const dx=Math.abs(x-gx),dy=Math.abs(y-gy);return Math.max(dx,dy)+.414*Math.min(dx,dy)};
-  const push=(f,i)=>{heap.push([f,i]);let k=heap.length-1;while(k){const p=(k-1)>>1;if(heap[p][0]<=heap[k][0])break;[heap[p],heap[k]]=[heap[k],heap[p]];k=p}};
-  const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let k=0;for(;;){const l=2*k+1,r=l+1;let m=k;if(l<heap.length&&heap[l][0]<heap[m][0])m=l;if(r<heap.length&&heap[r][0]<heap[m][0])m=r;if(m===k)break;[heap[m],heap[k]]=[heap[k],heap[m]];k=m}}return top};
-  const startCells=starts.map(free);startCells.forEach(([x,y])=>{const i=y*W+x;g[i]=0;push(hs(x,y),i)});
-  const goalI=gy*W+gx;let found=false;
-  while(heap.length){const [,i]=pop();if(i===goalI){found=true;break}const x=i%W,y=(i-x)/W;
-    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const j=ny*W+nx;if(block[j])continue;if(dx&&dy&&(block[y*W+nx]||block[ny*W+x]))continue;
-      const ng=g[i]+(dx&&dy?1.414:1);if(ng<g[j]){g[j]=ng;from[j]=i;push(ng+hs(nx,ny),j)}}}
-  if(!found)return {points:[starts[0],goal],info,door:doors[0]};
-  let cells=[];for(let i=goalI;i>=0;i=from[i])cells.push(i);cells.reverse();
-  const pt=i=>{const x=i%W;return [B.x+(x+.5)*cs,B.y+((i-x)/W+.5)*cs]};
-  // Pull the string tight: keep only the corners we cannot see past.
-  const sees=(a,b)=>{const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2);for(let k=1;k<n;k++){const [cx,cy]=cell(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n);if(block[cy*W+cx])return false}return true};
-  const P=cells.map(pt),out=[P[0]];let k=0;while(k<P.length-1){let j=P.length-1;while(j>k+1&&!sees(P[k],P[j]))j--;out.push(P[j]);k=j}
-  out[out.length-1]=goal;
-  const si=startCells.findIndex(([x,y])=>cells[0]===y*W+x);
-  return {points:out,info,door:doors[Math.max(0,si)]}}
-/** Plain-language steps for the route. */
-function steps(r,what){const s=[];if(!r)return s;const ord=n=>{const v=n%100;return n+(v>=11&&v<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th'))};
-  s.push(r.door?`Come in through the ${esc(r.door.name||'entrance')}.`:'Come in through the main door.');
-  if(r.info.block){const {block:b,row,idx}=r.info,n=row.seats.length,pts=r.points,prev=pts[Math.max(0,pts.length-3)]||pts[0],a=row.seats[0],z=row.seats[n-1];
-    const fromStart=Math.hypot(prev[0]-a.x,prev[1]-a.y)<=Math.hypot(prev[0]-z.x,prev[1]-z.y),k=fromStart?idx+1:n-idx;
-    s.push(`Follow the line to <b>${esc(b.name)}</b>.`);s.push(`Go to <b>row ${esc(row.row)}</b> and walk in from the ${fromStart?'first':'last'} seat of the row.`);s.push(`Your seat is <b>${row.seats[idx].num}</b>, the ${ord(k)} seat in.`)}
-  else if(r.info.freeBlock)s.push(`Follow the line to <b>${esc(r.info.freeBlock.name)}</b>. It is free seating: take any empty seat in it.`);
-  else if(what)s.push(what);
-  return s}
-
-return {busy:()=>!!pan,fit,PITCH,ROWGAP,R,BDEF,blockRows,blockSeats,blockBox,newBlock,bounds,elBox,tiers,colorOf,draw,frame,route,steps,zoomAt,zoomTo,scaleOf,VIEWS,rowName,TIER}})();
+return {busy:()=>!!pan,fit,PITCH,ROWGAP,R,BDEF,blockRows,blockSeats,blockBox,newBlock,bounds,hullPath,elBox,tiers,colorOf,draw,frame,home,zoomAt,zoomTo,scaleOf,VIEWS,rowName,TIER}})();
