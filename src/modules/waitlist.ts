@@ -27,8 +27,8 @@ async function tell(e: Entry) {
   if (!row) return;
   const [z] = e.zoneId ? await db.select({ name: schema.eventZones.name }).from(schema.eventZones).where(eq(schema.eventZones.id, e.zoneId)) : [];
   const when = row.ev.startsAt.toLocaleString('en-GB', { timeZone: row.v.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
-  const msg = waitlistOpen(row.v, { firstName: e.name.split(' ')[0] || 'there' }, { event: row.ev.title, when, eventId: row.ev.id, type: z?.name });
-  await notifyGuest({ channel: waOn('xtra_waitlist_open') ? 'both' : 'email', phone: e.phone, email: e.email, venueId: e.venueId, guestId: e.guestId ?? undefined, ...msg });
+  const msg = waitlistOpen(row.v, { firstName: e.name.split(' ')[0] || 'there' }, { event: row.ev.title, when, eventId: row.ev.id, type: z?.name, poster: row.ev.posterUrl });
+  await notifyGuest({ channel: waOn(msg.wa!.name) ? 'both' : 'email', phone: e.phone, email: e.email, venueId: e.venueId, guestId: e.guestId ?? undefined, ...msg });
   await db.update(schema.waitlist).set({ status: 'notified', notifiedAt: new Date() }).where(eq(schema.waitlist.id, e.id));
 }
 

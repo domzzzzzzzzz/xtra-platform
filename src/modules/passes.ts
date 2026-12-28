@@ -130,7 +130,7 @@ export async function livePass(token: string) {
 /* ------------------------------------------------------------------ images */
 
 /** Raw bytes of a venue image: an uploaded /media/:id, a data URL, or a web link. */
-async function imageBytes(ref: string | null | undefined): Promise<Buffer | null> {
+export async function imageBytes(ref: string | null | undefined): Promise<Buffer | null> {
   if (!ref) return null;
   try {
     const m = /^\/media\/([0-9a-f-]{36})$/.exec(ref);

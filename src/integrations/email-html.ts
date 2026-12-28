@@ -1,12 +1,14 @@
 /**
- * Branded HTML emails. One layout for every guest email: the venue's logo
- * and colour on top, a card with the details, one clear button, an optional
- * QR, and a footer with the address, directions and policies.
+ * Branded HTML emails. One layout for every email: the venue's logo and name,
+ * a block in the venue's colour with the one thing to remember in big type
+ * (the date, the amount, the order number), what to do next with one clear
+ * button, the details, and a footer with the address and policies.
  *
  * Built with tables and inline styles so it looks the same in Gmail,
  * Outlook and Apple Mail, in light and dark mode.
  */
 import { config } from '../config.js';
+import { brandColor, inkOn, mix } from '../lib/ink.js';
 
 export type EmailVenue = {
   name: string;
@@ -21,14 +23,19 @@ export type EmailDoc = {
   venue: EmailVenue;
   /** Grey line shown next to the subject in the inbox. */
   preheader: string;
+  /** The block in the venue's colour: "Booking confirmed" / "Fri 12 Feb" / "Iftar, 5:15 PM". */
+  hero?: { label: string; big: string; small?: string };
+  /** A wide picture above the block, like the event's poster. */
+  poster?: string;
   title: string;
   intro?: string;
-  rows?: [label: string, value: string][];
+  /** Details. A row can end with a quiet link, like Directions next to the address. */
+  rows?: [label: string, value: string, link?: { label: string; url: string }][];
   button?: { label: string; url: string };
   /** A quiet text link under the button. */
   secondary?: { label: string; url: string };
   /**
-   * Tickets or passes, each with an "Open" link. No QR in email: the QR shows
+   * Tickets or passes ("Name · Type"), each with an "Open" link; a single one becomes the main button. No QR in email: the QR shows
    * on the pass page once the guest signs in with their WhatsApp number.
    */
   passes?: { caption: string; url: string }[];
@@ -55,79 +62,87 @@ const absolute = (u?: string | null) => {
   return /^https?:\/\//.test(u) ? u : `${config.publicAppUrl}${u.startsWith('/') ? '' : '/'}${u}`;
 };
 
-const brand = (c?: string | null) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : '#12153f');
-
 /** Under the list of passes in every email. */
 export const PASS_HELP = 'Open it on your phone and log in with your WhatsApp number to use it at the door. Only that number can open it.';
 
+const INK = '#14162b', GREY = '#696d80', LINE = '#e8e9ee';
+
 export function renderEmail(d: EmailDoc): string {
-  const color = brand(d.venue.color);
+  const color = brandColor(d.venue.color), ink = inkOn(color), soft = mix(ink, color, 0.74);
+  // A pale venue colour is unreadable as a link or a button on white, so those turn navy.
+  const strong = ink === '#ffffff' ? color : INK;
   const logo = absolute(d.venue.logoUrl);
   const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-  const rows = (d.rows ?? []).map(([k, v]) => `
-          <tr><td style="padding:9px 0;border-bottom:1px solid #eceef3;color:#6b7190;font-size:14px;width:40%">${esc(k)}</td>
-          <td style="padding:9px 0;border-bottom:1px solid #eceef3;color:#12153f;font-size:14px;font-weight:600;text-align:right">${esc(v)}</td></tr>`).join('');
+  const td = (style: string, html: string, attrs = '') => `<tr><td${attrs} style="${style}">${html}</td></tr>`;
+  const table = (html: string, style = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"${style ? ` style="${style}"` : ''}>${html}</table>`;
+  const button = (label: string, url: string) => table(`<tr><td align="center" style="background:${strong};border-radius:10px"><a href="${esc(url)}" style="display:block;padding:16px 20px;color:#ffffff;font-size:16px;line-height:20px;font-weight:700;text-decoration:none">${esc(label)}</a></td></tr>`);
+
+  const rows = (d.rows ?? []).map(([k, v, link], i, all) => {
+    const line = i < all.length - 1 ? `border-bottom:1px solid ${LINE};` : '';
+    return `<tr><td valign="top" style="padding:13px 16px 13px 0;${line}color:${GREY};font-size:14px;line-height:20px;white-space:nowrap">${esc(k)}</td>
+          <td valign="top" align="right" style="padding:13px 0;${line}color:${INK};font-size:14px;line-height:20px;font-weight:600">${esc(v)}${link ? `<br><a href="${esc(link.url)}" style="color:${strong};font-weight:600;text-decoration:underline">${esc(link.label)}</a>` : ''}</td></tr>`;
+  }).join('');
+
   const nItems = d.receiptItems ?? 0;
-  const dash = '<tr><td colspan="2" style="padding:10px 0 0"><div style="border-top:1.5px dashed #c9cedb;height:10px;line-height:10px;font-size:0">&nbsp;</div></td></tr>';
+  const rule = `<tr><td colspan="2" style="padding:10px 0 0"><div style="border-top:1px solid #d9dbe3;height:10px;line-height:10px;font-size:0">&nbsp;</div></td></tr>`;
   const receipt = (d.receipt ?? []).map(([k, v], i, all) => {
     const last = i === all.length - 1;
-    const item = i < nItems;
-    const s = last
-      ? 'padding:4px 0 0;color:#12153f;font-size:20px;font-weight:800;letter-spacing:-.3px'
-      : item ? 'padding:5px 0;color:#12153f;font-size:14px' : 'padding:3px 0;color:#6b7190;font-size:14px';
-    const sep = (nItems && i === nItems) || last ? dash : '';
-    return `${sep}<tr><td style="${s}">${esc(k)}</td><td style="${s};text-align:right;white-space:nowrap">${esc(v)}</td></tr>`;
+    const s = last ? `padding:2px 0 0;color:${INK};font-size:18px;line-height:24px;font-weight:700` : `padding:4px 0;color:${i < nItems ? INK : GREY};font-size:14px;line-height:20px`;
+    return `${(nItems && i === nItems) || last ? rule : ''}<tr><td style="${s}">${esc(k)}</td><td align="right" style="${s};white-space:nowrap">${esc(v)}</td></tr>`;
   }).join('');
   const rh = d.receiptHead;
-  const receiptTop = rh ? `<tr><td style="padding:0 0 10px;color:#12153f;font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase">${esc(rh.title)}</td><td style="padding:0 0 10px;color:#6b7190;font-size:12px;text-align:right;white-space:nowrap">${esc(rh.right ?? '')}</td></tr>`
-    + (rh.meta ?? []).map(([k, v]) => `<tr><td style="padding:2px 0;color:#6b7190;font-size:13px">${esc(k)}</td><td style="padding:2px 0;color:#12153f;font-size:13px;font-weight:600;text-align:right">${esc(v)}</td></tr>`).join('')
-    + (rh.meta?.length ? dash : '') : '';
-  const passes = (d.passes ?? []).map((q) => `
-          <tr><td style="padding:12px 0;border-bottom:1px solid #eceef3;color:#12153f;font-size:14px;font-weight:600">${esc(q.caption)}</td>
-          <td style="padding:12px 0;border-bottom:1px solid #eceef3;text-align:right;white-space:nowrap"><a href="${esc(q.url)}" style="display:inline-block;padding:8px 16px;background:${color};border-radius:8px;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none">Open</a></td></tr>`).join('');
-  const passBlock = passes ? `<tr><td style="padding-top:20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${passes}</table></td></tr>
-        <tr><td style="padding-top:10px;color:#6b7190;font-size:13px;line-height:1.6">${esc(PASS_HELP)}</td></tr>` : '';
-  const directions = d.venue.mapUrl ? ` · <a href="${esc(d.venue.mapUrl)}" style="color:#6b7190">Directions</a>` : '';
-  const app = config.publicAppUrl;
-  const mediaUrl = absolute(d.media?.url);
-  const media = !mediaUrl ? '' : d.media!.kind === 'image'
-    ? `<tr><td style="padding-bottom:22px"><img src="${esc(mediaUrl)}" alt="" width="504" style="display:block;width:100%;max-width:504px;height:auto;border:0;border-radius:10px"></td></tr>`
-    : `<tr><td style="padding-bottom:22px"><a href="${esc(mediaUrl)}" style="display:block;background:#12153f;border-radius:10px;padding:34px 20px;text-align:center;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none">&#9654;&nbsp; Watch the video</a></td></tr>`;
+  const receiptTop = rh ? `<tr><td style="padding:0 0 8px;color:${INK};font-size:14px;font-weight:700">${esc(rh.title)}</td><td align="right" style="padding:0 0 8px;color:${GREY};font-size:13px;white-space:nowrap">${esc(rh.right ?? '')}</td></tr>`
+    + (rh.meta ?? []).map(([k, v]) => `<tr><td style="padding:2px 0;color:${GREY};font-size:13px">${esc(k)}</td><td align="right" style="padding:2px 0;color:${INK};font-size:13px;font-weight:600">${esc(v)}</td></tr>`).join('')
+    + (rh.meta?.length ? rule : '') : '';
+
+  // One ticket is the button itself; several are a list, each with its own.
+  const one = d.passes?.length === 1 && !d.button ? d.passes[0] : null;
+  const main = d.button ?? (one ? { label: 'Open my ticket', url: one.url } : null);
+  const passes = one ? '' : (d.passes ?? []).map((q) => {
+    const [name, ...type] = q.caption.split(' · ');
+    return `<tr><td style="padding:14px 16px;border:1px solid ${LINE};border-right:0;border-radius:10px 0 0 10px;color:${INK};font-size:15px;line-height:20px;font-weight:600">${esc(name)}${type.length ? `<div style="color:${GREY};font-size:13px;font-weight:400">${esc(type.join(' · '))}</div>` : ''}</td>
+          <td align="right" style="padding:14px 16px;border:1px solid ${LINE};border-left:0;border-radius:0 10px 10px 0;white-space:nowrap"><a href="${esc(q.url)}" style="color:${strong};font-size:14px;font-weight:700;text-decoration:underline">Open ticket</a></td></tr><tr><td colspan="2" style="height:8px;line-height:8px;font-size:0">&nbsp;</td></tr>`;
+  }).join('');
+
+  const mediaUrl = absolute(d.media?.url), poster = mediaUrl ? null : absolute(d.poster);
+  const picture = mediaUrl && d.media!.kind === 'video'
+    ? td('padding:0', `<a href="${esc(mediaUrl)}" style="display:block;background:${INK};padding:44px 20px;text-align:center;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none">&#9654;&nbsp; Watch the video</a>`)
+    : mediaUrl || poster ? td('padding:0', `<img src="${esc((mediaUrl ?? poster)!)}" alt="" width="560" style="display:block;width:100%;max-width:560px;height:auto;border:0">`) : '';
+  const hero = d.hero ? td(`background:${color};padding:30px 32px 32px`, `<div style="color:${soft};font-size:14px;line-height:20px;font-weight:600">${esc(d.hero.label)}</div>
+      <div style="padding-top:6px;color:${ink};font-size:36px;line-height:42px;font-weight:700;letter-spacing:-.6px">${esc(d.hero.big)}</div>
+      ${d.hero.small ? `<div style="padding-top:4px;color:${ink};font-size:18px;line-height:26px;font-weight:600">${esc(d.hero.small)}</div>` : ''}`) : '';
+  const app = config.publicAppUrl, quiet = `color:${GREY};text-decoration:underline`;
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(d.title)}</title></head>
-<body style="margin:0;padding:0;background:#f3f4f8;font-family:${font}">
+<body style="margin:0;padding:0;background:#f2f3f6;font-family:${font}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(d.preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f8"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f3f6"><tr><td align="center" style="padding:24px 12px 32px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-    <tr><td style="background:${color};border-radius:14px 14px 0 0;padding:22px 28px" align="left">
-      ${logo
-        ? `<img src="${esc(logo)}" alt="${esc(d.venue.name)}" height="40" style="display:block;height:40px;max-width:200px;border:0">`
-        : `<div style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-.3px">${esc(d.venue.name)}</div>`}
+    <tr><td style="padding:0 4px 16px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
+      ${logo ? `<td style="padding-right:12px"><img src="${esc(logo)}" alt="" height="40" style="display:block;height:40px;width:auto;max-width:160px;border:0;border-radius:8px"></td>` : ''}
+      <td style="color:${INK};font-size:17px;line-height:22px;font-weight:700">${esc(d.venue.name)}</td></tr></table></td></tr>
+    <tr><td style="background:#ffffff;border-radius:14px;overflow:hidden">${table(`
+      ${picture}${hero}
+      <tr><td style="padding:28px 32px 30px">${table(`
+        ${td(`color:${INK};font-size:20px;line-height:27px;font-weight:700`, esc(d.title))}
+        ${d.intro ? td('padding-top:8px;color:#3d4156;font-size:15px;line-height:24px', esc(d.intro)) : ''}
+        ${d.message ? td('padding-top:18px', `<div style="background:#f6f7f9;border-radius:10px;padding:16px 18px;color:${INK};font-size:15px;line-height:24px;white-space:pre-wrap">${esc(d.message)}</div>`) : ''}
+        ${main ? td('padding-top:22px', button(main.label, main.url)) : ''}
+        ${d.secondary ? td('padding-top:14px;font-size:14px;line-height:20px', `<a href="${esc(d.secondary.url)}" style="${quiet}">${esc(d.secondary.label)}</a>`, ' align="center"') : ''}
+        ${passes ? td('padding-top:22px', table(passes, 'border-collapse:separate')) : ''}
+        ${d.passes?.length ? td(`padding-top:${passes ? 4 : 12}px;color:${GREY};font-size:13px;line-height:20px`, esc(PASS_HELP)) : ''}
+        ${rows ? td('padding-top:18px', table(rows)) : ''}
+        ${receipt ? td('padding-top:18px', table(td('padding:18px 20px', table(`${receiptTop}${receipt}`)), 'background:#f6f7f9;border-radius:10px')) : ''}
+        ${d.note ? td(`padding-top:18px;color:${GREY};font-size:13px;line-height:20px`, esc(d.note)) : ''}
+      `)}</td></tr>`)}
     </td></tr>
-    <tr><td style="background:#ffffff;padding:30px 28px 26px;border-radius:0 0 14px 14px">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-        ${media}
-        <tr><td style="color:#12153f;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.4px;padding-bottom:10px">${esc(d.title)}</td></tr>
-        ${d.intro ? `<tr><td style="color:#3b4163;font-size:15px;line-height:1.6;padding-bottom:16px">${esc(d.intro)}</td></tr>` : ''}
-        ${d.message ? `<tr><td style="padding-bottom:18px"><div style="border-left:3px solid ${color};padding:2px 0 2px 14px;color:#12153f;font-size:15px;line-height:1.6;white-space:pre-wrap">${esc(d.message)}</div></td></tr>` : ''}
-        ${rows ? `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table></td></tr>` : ''}
-        ${receipt ? `<tr><td style="padding-top:18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f8fb;border-radius:12px"><tr><td style="padding:18px 20px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${receiptTop}${receipt}</table></td></tr></table></td></tr>` : ''}
-        ${d.button ? `<tr><td style="padding-top:24px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:${color};border-radius:10px">
-          <a href="${esc(d.button.url)}" style="display:inline-block;padding:14px 26px;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none">${esc(d.button.label)}</a></td></tr></table></td></tr>` : ''}
-        ${d.secondary ? `<tr><td style="padding-top:14px;font-size:14px"><a href="${esc(d.secondary.url)}" style="color:#5b6280">${esc(d.secondary.label)}</a></td></tr>` : ''}
-        ${passBlock}
-        ${d.note ? `<tr><td style="padding-top:20px;color:#6b7190;font-size:13px;line-height:1.6">${esc(d.note)}</td></tr>` : ''}
-      </table>
-    </td></tr>
-    <tr><td style="padding:20px 28px;color:#8a90ab;font-size:12px;line-height:1.7" align="center">
-      <div style="color:#5b6280;font-weight:600">${esc(d.venue.name)}</div>
-      ${d.venue.address ? `<div>${esc(d.venue.address)}${directions}</div>` : directions ? `<div>${directions.slice(3)}</div>` : ''}
-      <div><a href="${app}/terms" style="color:#8a90ab">Terms</a> · <a href="${app}/privacy" style="color:#8a90ab">Privacy</a> · <a href="${app}/refunds" style="color:#8a90ab">Refunds</a></div>
-      ${d.unsubscribeUrl ? `<div style="padding-top:6px"><a href="${esc(d.unsubscribeUrl)}" style="color:#8a90ab">Unsubscribe from offers</a></div>` : ''}
+    <tr><td style="padding:22px 20px 0;color:${GREY};font-size:12px;line-height:20px" align="center">
+      <div>${[d.venue.name, d.venue.address, d.venue.phone].filter(Boolean).map((x) => esc(x!)).join(' · ')}</div>
+      <div><a href="${app}/terms" style="${quiet}">Terms</a> &nbsp; <a href="${app}/privacy" style="${quiet}">Privacy</a> &nbsp; <a href="${app}/refunds" style="${quiet}">Refunds</a>${d.unsubscribeUrl ? ` &nbsp; <a href="${esc(d.unsubscribeUrl)}" style="${quiet}">Unsubscribe from offers</a>` : ''}</div>
       <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:16px auto 0"><tr>
-        <td style="color:#a2a7bd;font-size:11px;padding-right:6px;vertical-align:middle">Powered by</td>
+        <td style="color:${GREY};font-size:11px;padding-right:6px;vertical-align:middle">Powered by</td>
         <td style="vertical-align:middle"><a href="https://xtratickets.com" style="text-decoration:none"><img src="${app}/web/brand/xtra-gray.png" alt="XTRA" width="50" height="11" style="display:block;border:0;width:50px;height:11px"></a></td>
       </tr></table>
     </td></tr>
@@ -139,8 +154,10 @@ export function renderEmail(d: EmailDoc): string {
 /** The same email as plain text, for clients that do not show HTML. */
 export function renderText(d: EmailDoc): string {
   const out = [d.title, ''];
+  if (d.hero) out.push(`${d.hero.label}: ${[d.hero.big, d.hero.small].filter(Boolean).join(', ')}`, '');
   if (d.intro) out.push(d.intro, '');
-  for (const [k, v] of d.rows ?? []) out.push(`${k}: ${v}`);
+  if (d.message) out.push(d.message, '');
+  for (const [k, v, link] of d.rows ?? []) out.push(`${k}: ${v}${link ? ` (${link.url})` : ''}`);
   if (d.receiptHead) { out.push('', `${d.receiptHead.title}${d.receiptHead.right ? ` · ${d.receiptHead.right}` : ''}`); for (const [k, v] of d.receiptHead.meta ?? []) out.push(`${k}: ${v}`); }
   if (d.receipt?.length) { out.push(''); for (const [k, v] of d.receipt) out.push(`${k}: ${v}`); }
   if (d.button) out.push('', `${d.button.label}: ${d.button.url}`);

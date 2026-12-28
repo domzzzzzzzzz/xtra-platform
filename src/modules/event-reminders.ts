@@ -7,7 +7,7 @@ import { and, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzl
 import { db, schema } from '../db/index.js';
 import { config } from '../config.js';
 import { notifyGuest, send } from '../integrations/notify.js';
-import { eventReminder, qrWa, ticketWa } from './guest-messages.js';
+import { eventReminder, qrWa, ticketsWa, ticketWa } from './guest-messages.js';
 import { placeOf, reachOf, ticketRows, type Reach, type TicketRow } from './ticketing-service.js';
 import { waOn } from './waitlist.js';
 
@@ -21,14 +21,15 @@ const typeOf = (x: TicketRow) => placeOf(x.kind, x.zone, x.seat);
 
 async function remind(o: Order, e: Ev, v: Venue, p: Reach) {
   const when = e.startsAt.toLocaleString('en-GB', { timeZone: v.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  const art = { id: e.id, poster: e.posterUrl };
   const n = p.tickets.length, guestId = p.buyer ? o.guestId ?? undefined : undefined, ref = `event:${e.id}`;
   const msg = eventReminder(v, { firstName: p.firstName }, { event: e.title, when, where: v.settings.where?.trim() || v.address?.trim() || v.name,
-    path: n === 1 ? `t/${p.tickets[0].t.linkToken}` : `o/${o.code}`, tickets: p.tickets.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })) });
-  const own = waOn('xtra_event_reminder');
+    path: n === 1 ? `t/${p.tickets[0].t.linkToken}` : `o/${o.code}`, tickets: p.tickets.map((x) => ({ name: nameOf(x), type: typeOf(x), link: x.t.linkToken })), art });
+  const own = waOn(msg.wa!.name);
   await notifyGuest({ channel: own ? 'both' : 'email', phone: p.phone, email: p.email, venueId: v.id, guestId, ref, ...msg });
   if (!p.phone) return;
   // Events that send the QR in the chat send it again, so it is the last thing in the conversation.
-  const qr = e.entry !== 'nfc' && e.qrDelivery !== 'link' && waOn('xtra_ticket_qr');
+  const qr = e.entry !== 'nfc' && e.qrDelivery !== 'link' && (waOn('xtra2_ticket_picture') || waOn('xtra_ticket_qr'));
   if (qr) {
     for (const x of p.tickets.slice(0, 10)) {
       const qrUrl = `${config.publicAppUrl}/api/public/qr/${x.t.linkToken}.${e.ticketDesign ? 'jpg' : 'png'}`;
@@ -38,8 +39,8 @@ async function remind(o: Order, e: Ev, v: Venue, p: Reach) {
   } else if (!own && !p.email) {
     // Until Meta approves the reminder, a guest we can only reach on WhatsApp gets the ticket message again.
     await send({ channel: 'whatsapp', to: p.phone, kind: 'event_reminder', venueId: v.id, guestId, ref, body: msg.body,
-      whatsappTemplate: n === 1 ? ticketWa(v, { firstName: p.firstName, link: p.tickets[0].t.linkToken, type: typeOf(p.tickets[0]) }, e.title, when)
-        : { name: 'xtra_ticket_order', header: v.name, params: [p.firstName, String(n), e.title, when], button: `o/${o.code}` } });
+      whatsappTemplate: n === 1 ? ticketWa(v, { firstName: p.firstName, link: p.tickets[0].t.linkToken, type: typeOf(p.tickets[0]) }, e.title, when, art)
+        : ticketsWa(v, { firstName: p.firstName, code: o.code, count: n }, e.title, when, art) });
   }
 }
 

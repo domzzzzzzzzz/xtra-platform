@@ -41,7 +41,7 @@ async function tellGuest(venueId: string, guestId: string | null, phone: string 
   const [v] = await db.select().from(schema.venues).where(eq(schema.venues.id, venueId));
   const [g] = guestId ? await db.select().from(schema.guests).where(eq(schema.guests.id, guestId)) : [];
   const msg = refundDone(v, { firstName: g?.firstName || 'there' }, x);
-  await notifyGuest({ channel: waOn('xtra_refund') ? 'both' : 'email', phone, email, venueId, guestId: guestId ?? undefined, ...msg });
+  await notifyGuest({ channel: waOn(msg.wa!.name) ? 'both' : 'email', phone, email, venueId, guestId: guestId ?? undefined, ...msg });
 }
 
 type Order = typeof schema.ticketOrders.$inferSelect;

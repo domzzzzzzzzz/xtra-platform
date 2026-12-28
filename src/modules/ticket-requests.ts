@@ -50,12 +50,11 @@ async function load(code: string) {
 }
 
 async function tell(r: Req, e: Ev, v: Venue, kind: 'received' | 'approved' | 'declined') {
-  const x = { event: e.title, when: whenOf(e, v), what: whatOf(r, await describe(r.items)), eventId: e.id, code: r.code };
+  const x = { event: e.title, when: whenOf(e, v), what: whatOf(r, await describe(r.items)), eventId: e.id, code: r.code, poster: e.posterUrl };
   const g = { firstName: r.firstName };
   const msg = kind === 'received' ? ticketRequestReceived(v, g, x) : kind === 'approved' ? ticketRequestApproved(v, g, x) : ticketRequestDeclined(v, g, { ...x, reason: r.reason });
-  const wa = kind === 'approved' ? 'xtra_ticket_approved' : kind === 'declined' ? 'xtra_ticket_declined' : null;
   // New templates go by WhatsApp once Meta approved them (WHATSAPP_NEW_TEMPLATES); until then email only.
-  await notifyGuest({ channel: wa && waOn(wa) ? 'both' : 'email', phone: r.phone, email: r.email, venueId: r.venueId, guestId: r.guestId ?? undefined, ...msg });
+  await notifyGuest({ channel: msg.wa && waOn(msg.wa.name) ? 'both' : 'email', phone: r.phone, email: r.email, venueId: r.venueId, guestId: r.guestId ?? undefined, ...msg });
 }
 
 /** What the guest's page shows. The phone is masked: the link may be forwarded. */

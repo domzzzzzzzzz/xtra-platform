@@ -178,7 +178,7 @@ describe('Guest emails', () => {
     expect(parts.html).toContain('background:#2e3192');
     expect(parts.html).toContain('Pay EGP 1,000');
     expect(parts.html).toContain('href="http://test.local/b/AB12CD"');
-    expect(parts.body).toContain('Time: 10:00 PM');
+    expect(parts.body).toContain('Pay the deposit to confirm: Sat 5 Dec, 10:00 PM');
   });
 
   it('a confirmed booking is one message: the booking, a link to the pass and the deposit receipt', () => {

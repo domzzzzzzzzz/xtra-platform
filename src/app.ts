@@ -43,6 +43,7 @@ import { embedScript, metaFor, withMeta } from './modules/share.js';
 import accounts from './modules/accounts.js';
 import legal from './modules/legal.js';
 import waRepliesRoutes from './modules/wa-replies.js';
+import messageCards, { mapLink } from './modules/message-card.js';
 import rsvp, { inviteMeta } from './modules/rsvp.js';
 import inbox, { unsubscribePage, whatsappWebhook } from './modules/inbox.js';
 
@@ -69,7 +70,7 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
   app.get('/health', async () => ({ ok: true }));
 
   await app.register(async (api) => {
-    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, eventCancel, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, eventFood, ticketRequests, rsvp, waRepliesRoutes]) await api.register(m);
+    for (const m of [auth, admin, venues, sittings, reservations, tabs, ticketing, publicRoutes, passRoutes, crm, automations, media, reports, inbox, refunds, eventCancel, waitlist, dailyReport, accounts, kitchen, shift, promoters, reminders, billing, receipts, door, tableWaitlist, transfers, service, tableMenu, fnb, eventFood, ticketRequests, rsvp, waRepliesRoutes, messageCards]) await api.register(m);
   }, { prefix: '/api' });
   await app.register(payments);
   await app.register(mediaFiles);
@@ -109,6 +110,8 @@ export async function buildApp(opts: FastifyServerOptions = {}) {
     return reply.header('Cache-Control', 'no-cache').type('text/html').send(m ? withMeta(html, m) : html);
   };
   app.get('/book/:slug', shared('book', 'slug'));
+  // Directions button of our messages: the venue's own map link, or a search for its address.
+  app.get<{ Params: { venue: string } }>('/go/:venue', async (req, reply) => reply.redirect(await mapLink(req.params.venue)));
   app.get('/e/:eventId', shared('event', 'eventId'));
   app.get('/embed.js', async (_req, reply) => reply.header('Cache-Control', 'public, max-age=3600').type('application/javascript').send(embedScript()));
   return app;

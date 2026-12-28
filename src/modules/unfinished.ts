@@ -30,7 +30,7 @@ export async function runUnfinished(now = new Date()) {
       gt(schema.events.startsAt, new Date(now.getTime() + 3600_000)), eq(schema.venues.active, true),
       or(eq(schema.guests.whatsappOptIn, true), eq(schema.guests.emailOptIn, true)), or(isNull(schema.venueGuests.blocked), eq(schema.venueGuests.blocked, false))))
     .orderBy(sql`${schema.ticketOrders.createdAt} desc`);
-  const useWa = waOn('xtra_ticket_finish');
+  const useWa = waOn('xtra2_ticket_finish') || waOn('xtra_ticket_finish');
   const seen = new Set<string>(), left = new Map<string, number>();
   let sent = 0;
   for (const { o, e, v, g, promoter } of rows) {
@@ -51,7 +51,7 @@ export async function runUnfinished(now = new Date()) {
     if (!left.get(e.id)) continue;
     const when = e.startsAt.toLocaleString('en-GB', { timeZone: v.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
     await notifyGuest({ channel: phone && email ? 'both' : phone ? 'whatsapp' : 'email', phone, email, venueId: v.id, guestId: g.id,
-      ...finishOrder(v, g, { event: e.title, when, path: `e/${e.id}${promoter ? `?ref=${encodeURIComponent(promoter)}` : ''}` }), kind });
+      ...finishOrder(v, g, { event: e.title, when, path: `e/${e.id}${promoter ? `?ref=${encodeURIComponent(promoter)}` : ''}`, art: { id: e.id, poster: e.posterUrl } }), kind });
     sent++;
   }
   return sent;

@@ -83,7 +83,7 @@ export async function sendInvitation(o: Order, opts: { channels?: Channel[]; aga
   const media = o.inviteMedia && (o.inviteMediaKind === 'image' || o.inviteMediaKind === 'video') ? { kind: o.inviteMediaKind, url: o.inviteMedia } as const : null;
   // Replies reach us: the buttons answer in the chat. Otherwise they open the reply page.
   const inChat = await chatReady();
-  const m = rsvpInvite(row.v, { chat: inChat, firstName: t?.first ?? '', event: row.e.title, when: whenOf(row.e, row.v.timezone), token: o.inviteToken!, note: o.note, media, again: opts.again, askPlus: plusLimit(o, row.e, t) > 0 });
+  const m = rsvpInvite(row.v, { chat: inChat, firstName: t?.first ?? '', event: row.e.title, when: whenOf(row.e, row.v.timezone), token: o.inviteToken!, note: o.note, media, again: opts.again, askPlus: plusLimit(o, row.e, t) > 0, art: { id: row.e.id, poster: row.e.posterUrl } });
   const use = (c: Channel) => !opts.channels || opts.channels.includes(c);
   const base = { venueId: o.venueId, guestId: o.guestId, ref: `order:${o.id}`, kind: m.kind };
   if (use('whatsapp') && o.buyerPhone && await rsvpWhatsapp()) await send({ ...base, channel: 'whatsapp', to: o.buyerPhone, body: m.body, whatsappTemplate: m.wa });
