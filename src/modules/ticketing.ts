@@ -133,7 +133,7 @@ async function tellHolders(e: typeof schema.events.$inferSelect, was: Date) {
     const email = (r.t.email ?? r.buyerEmail)?.toLowerCase();
     if (!email || seen.has(email)) continue;
     seen.add(email);
-    const msg = eventChanged(v, { firstName: r.t.firstName || 'there' }, { event: e.title, when, was: wasTxt, link: r.t.linkToken });
+    const msg = eventChanged(v, { firstName: r.t.firstName || 'there' }, { event: e.title, when, was: wasTxt, link: r.t.linkToken, art: { id: e.id, poster: e.posterUrl } });
     await notifyGuest({ channel: 'email', email, venueId: v.id, guestId: r.guestId ?? undefined, ...msg }).catch(() => {});
     told++;
   }

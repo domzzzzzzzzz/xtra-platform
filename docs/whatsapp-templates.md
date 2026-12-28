@@ -168,6 +168,434 @@ Items: {{4}}
 
 Add the names to `WHATSAPP_NEW_TEMPLATES` once approved. Until then guests follow the order on the page (and by email when we have one), and the sign-in code still comes by WhatsApp with `xtra_login_code`.
 
+## The new look (added 2026-12-28)
+
+Not submitted to Meta yet. Every message now has a picture card on top (or the venue's name), one line that says what happened, the details one under the other, and buttons. The list lives in `src/modules/wa-templates.ts`; a test keeps this page the same.
+
+- Language English. Buttons are *Visit website*, Dynamic, URL `https://hospitality.xtratickets.com/{{1}}`, in this order.
+- Deploy the code first, then add each name to `WHATSAPP_NEW_TEMPLATES` once Meta approves it. Keep the older names there: until its new one is listed, the older template keeps going out, one by one.
+- The picture is drawn by us from a signed link (`/api/public/card.jpg?k=...`): the venue's logo and colour, the date or event, and the event's poster or the venue's photo.
+- *Directions* opens `/go/<venue>`, which sends the guest to the venue's map link, or to a map search for its address.
+- `xtra2_booking_today` takes the place of `xtra_booking_reminder`, which was deleted in Meta on 2026-11-27.
+- `xtra2_event_reminder` and `xtra2_ticket_finish` replace two that were never submitted, so submit only the new ones.
+- The Marketing ones have the footer `Reply STOP to opt out`.
+
+### `xtra2_booking_received`
+
+Utility. Replaces `xtra_booking_received`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, *{{2}}* received your booking request.
+
+Date: *{{3}}*
+Time: *{{4}}*
+Guests: *{{5}}*
+Booking code: *{{6}}*
+
+We will message you here as soon as it is confirmed.
+```
+
+Samples: Nour · Lumen Rooftop · Sat 5 Dec · 10:00 PM · 4 · AB12CD
+
+Buttons: 1. *Track booking* `b/AB12CD`
+
+### `xtra2_booking_deposit`
+
+Utility. Replaces `xtra_booking_deposit`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, *{{2}}* accepted your booking. Please pay the deposit to confirm your table.
+
+Date: *{{3}}*
+Time: *{{4}}*
+Guests: *{{5}}*
+Deposit: *{{6}}*
+Pay by: *{{7}}*
+
+The deposit comes off your bill.
+```
+
+Samples: Nour · Lumen Rooftop · Sat 5 Dec · 10:00 PM · 4 · EGP 1,000 · Thu 3 Dec, 9:30 PM
+
+Buttons: 1. *Pay deposit* `b/AB12CD`
+
+### `xtra2_booking_confirmed`
+
+Utility. Replaces `xtra_booking_pass`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, your table at *{{2}}* is confirmed.
+
+Date: *{{3}}*
+Time: *{{4}}*
+Guests: *{{5}}*
+Booking code: *{{6}}*
+
+Please have your pass open on your phone when you arrive.
+```
+
+Samples: Nour · Lumen Rooftop · Sat 5 Dec · 10:00 PM · 4 · AB12CD
+
+Buttons: 1. *Open pass* `p/abc123`, 2. *Directions* `go/lumen-rooftop`
+
+### `xtra2_guest_pass`
+
+Utility. Replaces `xtra_booking_pass`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, you are on the guest list at *{{2}}*.
+
+Date: *{{3}}*
+Time: *{{4}}*
+
+Your pass is ready. Please have it open on your phone when you arrive.
+```
+
+Samples: Omar · Lumen Rooftop · Sat 5 Dec · 10:00 PM
+
+Buttons: 1. *Open pass* `p/abc123`, 2. *Directions* `go/lumen-rooftop`
+
+### `xtra2_booking_today`
+
+Utility. Replaces `xtra_booking_reminder`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, this is a reminder of your booking at *{{2}}* today.
+
+Time: *{{3}}*
+Guests: *{{4}}*
+Booking code: *{{5}}*
+
+Please have your pass open on your phone when you arrive.
+```
+
+Samples: Nour · Lumen Rooftop · 10:00 PM · 4 · AB12CD
+
+Buttons: 1. *Open pass* `p/abc123`, 2. *Directions* `go/lumen-rooftop`
+
+### `xtra2_cancelled`
+
+Utility. Replaces `xtra_booking_cancelled`. Header: Text `{{1}}` (venue name, sample `Lumen Rooftop`).
+
+```
+Hi {{1}}, your booking has been cancelled.
+
+Booking: *{{2}}*
+
+{{3}}
+
+If you have any questions, reply to this message.
+```
+
+Samples: Nour · Sat 5 Dec, 10:00 PM · Your EGP 1,000 deposit will be refunded to your card within 7 days.
+
+Buttons: 1. *See other dates* `book/lumen-rooftop`
+
+### `xtra2_ticket`
+
+Utility. Replaces `xtra_ticket`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, your ticket is ready.
+
+Event: *{{2}}*
+When: *{{3}}*
+Where: *{{4}}*
+Ticket: *{{5}}*
+
+Please have it open on your phone when you arrive.
+```
+
+Samples: Nour · Afro Night · Sat 5 Dec, 10:00 PM · North Coast, Km 125 · VIP
+
+Buttons: 1. *Open ticket* `t/abc123`, 2. *Directions* `go/lumen-rooftop`
+
+### `xtra2_ticket_wallet`
+
+Utility. Replaces `xtra_ticket_wallet`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, your ticket is ready.
+
+Event: *{{2}}*
+When: *{{3}}*
+Where: *{{4}}*
+Ticket: *{{5}}*
+
+Save it to your phone wallet so it is ready when you arrive.
+```
+
+Samples: Nour · Afro Night · Sat 5 Dec, 10:00 PM · North Coast, Km 125 · VIP
+
+Buttons: 1. *Add to Wallet* `w/abc123`, 2. *Open ticket* `t/abc123`, 3. *Directions* `go/lumen-rooftop`
+
+### `xtra2_tickets`
+
+Utility. Replaces `xtra_ticket_order`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, your {{2}} tickets are ready.
+
+Event: *{{3}}*
+When: *{{4}}*
+Where: *{{5}}*
+Order: *{{6}}*
+
+Open them and share each one with its guest.
+```
+
+Samples: Nour · 4 · Afro Night · Sat 5 Dec, 10:00 PM · North Coast, Km 125 · 6JVFCS
+
+Buttons: 1. *Open tickets* `o/6JVFCS`, 2. *Directions* `go/lumen-rooftop`
+
+### `xtra2_ticket_picture`
+
+Utility. Replaces `xtra_ticket_qr`. Header: Image.
+
+```
+Hi {{1}}, your ticket is in the picture above.
+
+Event: *{{2}}*
+When: *{{3}}*
+Ticket: *{{4}}*
+
+Please show it at the door when you arrive.
+```
+
+Samples: Nour · Afro Night · Sat 5 Dec, 10:00 PM · VIP
+
+### `xtra2_invite_image`
+
+Utility. Replaces `xtra_invite_image`. Header: Image.
+
+```
+Hi {{1}}, your ticket from *{{2}}* is confirmed.
+
+Event: *{{3}}*
+When: *{{4}}*
+
+{{5}}
+
+Open your ticket below and show it at the door.
+```
+
+Samples: Nour · Lumen Rooftop · Afro Night · Sat 5 Dec, 10:00 PM · Dress code is all white.
+
+Buttons: 1. *Open ticket* `t/abc123`
+
+### `xtra2_invite_video`
+
+Utility. Replaces `xtra_invite_video`. Header: Video.
+
+```
+Hi {{1}}, your ticket from *{{2}}* is confirmed.
+
+Event: *{{3}}*
+When: *{{4}}*
+
+{{5}}
+
+Open your ticket below and show it at the door.
+```
+
+Samples: Nour · Lumen Rooftop · Afro Night · Sat 5 Dec, 10:00 PM · Dress code is all white.
+
+Buttons: 1. *Open ticket* `t/abc123`
+
+### `xtra2_event_reminder`
+
+Utility. Replaces `xtra_event_reminder`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, this is a reminder of your ticket.
+
+Event: *{{2}}*
+When: *{{3}}*
+Where: *{{4}}*
+
+Please have your ticket open on your phone when you arrive.
+```
+
+Samples: Nour · Afro Night · Sat 5 Dec, 10:00 PM · North Coast, Km 125
+
+Buttons: 1. *Open ticket* `t/abc123`, 2. *Directions* `go/lumen-rooftop`
+
+### `xtra2_ticket_finish`
+
+Marketing. Replaces `xtra_ticket_finish`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, your order was not finished, so nothing was charged.
+
+Event: *{{2}}*
+When: *{{3}}*
+
+Tickets are still available if you want to come.
+```
+
+Samples: Nour · Afro Night · Sat 5 Dec, 10:00 PM
+
+Buttons: 1. *Get my tickets* `e/<event id>`
+
+### `xtra2_ticket_approved`
+
+Utility. Replaces `xtra_ticket_approved`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, *{{2}}* approved your ticket request.
+
+Event: *{{3}}*
+When: *{{4}}*
+Tickets: *{{5}}*
+
+Please complete your payment to receive your tickets.
+```
+
+Samples: Nour · Lumen Rooftop · Afro Night · Sat 5 Dec, 10:00 PM · 2 tickets (VIP)
+
+Buttons: 1. *Pay now* `e/<event id>?req=AB12CD34EF`
+
+### `xtra2_ticket_declined`
+
+Utility. Replaces `xtra_ticket_declined`. Header: Text `{{1}}` (venue name, sample `Lumen Rooftop`).
+
+```
+Hi {{1}}, an update on your ticket request. It could not be approved this time.
+
+Event: *{{2}}*
+When: *{{3}}*
+
+{{4}}
+
+Nothing was charged. Thank you for your interest.
+```
+
+Samples: Nour · Afro Night · Sat 5 Dec, 10:00 PM · This night is now full.
+
+### `xtra2_waitlist_open`
+
+Utility. Replaces `xtra_waitlist_open`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, an update on your waitlist request: a place is now open.
+
+Event: *{{2}}*
+When: *{{3}}*
+
+Places are held for whoever completes the booking first.
+```
+
+Samples: Nour · Afro Night · Sat 5 Dec, 10:00 PM
+
+Buttons: 1. *Get tickets* `e/<event id>`
+
+### `xtra2_table_ready`
+
+Utility. Replaces `xtra_table_ready`. Header: Text `{{1}}` (venue name, sample `Lumen Rooftop`).
+
+```
+Hi {{1}}, your table is ready.
+
+Guests: *{{2}}*
+
+Please come to the host in the next 15 minutes so we can keep it for you.
+```
+
+Samples: Nour · 4
+
+### `xtra2_table_open`
+
+Utility. Replaces `xtra_table_open`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, an update on your waitlist request: a table is now available at *{{2}}*.
+
+Date: *{{3}}*
+Guests: *{{4}}*
+
+It is held for whoever completes the booking first.
+```
+
+Samples: Nour · Lumen Rooftop · Sat 5 Dec · 4
+
+Buttons: 1. *Book table* `book/lumen-rooftop?date=2026-12-05`
+
+### `xtra2_refund`
+
+Utility. Replaces `xtra_refund`. Header: Text `{{1}}` (venue name, sample `Lumen Rooftop`).
+
+```
+Hi {{1}}, your refund has been made.
+
+Amount: *{{2}}*
+For: *{{3}}*
+Reference: *{{4}}*
+
+{{5}}
+
+If you have any questions, reply to this message.
+```
+
+Samples: Nour · EGP 1,057 · 2 tickets to Afro Night · Z43E7V · It goes back to the card or wallet you paid with. Banks usually show it within 5 to 14 days.
+
+### `xtra2_visit_thanks`
+
+Marketing. Replaces `xtra_visit_thanks`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, thank you for spending the night at *{{2}}*.
+
+We hope to see you again soon.
+```
+
+Samples: Nour · Lumen Rooftop
+
+Buttons: 1. *Book again* `book/lumen-rooftop`
+
+### `xtra2_birthday`
+
+Marketing. Replaces `xtra_birthday`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, your birthday is coming up.
+
+*{{2}}* would love to celebrate it with you. Book your table now.
+```
+
+Samples: Nour · Lumen Rooftop
+
+Buttons: 1. *Book a table* `book/lumen-rooftop`
+
+### `xtra2_winback`
+
+Marketing. Replaces `xtra_winback`. Header: Image (the picture card; sample: any 1200 x 628 JPG).
+
+```
+Hi {{1}}, it has been a while.
+
+*{{2}}* would love to see you again. Your table is waiting.
+```
+
+Samples: Nour · Lumen Rooftop
+
+Buttons: 1. *Book a table* `book/lumen-rooftop`
+
+### `xtra2_daily_report`
+
+Utility. Replaces `xtra_daily_report`. Header: Text `{{1}}` (venue name, sample `Lumen Rooftop`).
+
+```
+Your account summary for {{1}}.
+
+Money in: *{{2}}*
+Guests served: *{{3}}*
+Tickets sold: *{{4}}*
+
+The full report is in your dashboard.
+```
+
+Samples: Sat 5 Dec · EGP 84,200 · 132 · 96
+
 ## Replies and read receipts
 
 An XTRA admin connects them on the XTRA admin screen (*Answer invitations inside WhatsApp* → *Connect replies*). Nothing is set in the Meta dashboard and no App secret is needed.

@@ -85,7 +85,7 @@ async function moveTicket(r: Row, to: z.infer<typeof friend>, by: { kind: 'guest
   });
   const when = whenOf(r);
   await notifyGuest({ channel: 'both', phone, email: to.email, venueId: r.v.id,
-    ...ticketReceived(r.v, { to: names.firstName, from: r.t.firstName || fromName, event: r.e.title, when, type: r.z.name, link: r.t.linkToken }) });
+    ...ticketReceived(r.v, { to: names.firstName, from: r.t.firstName || fromName, event: r.e.title, when, type: r.z.name, link: r.t.linkToken, art: { id: r.e.id, poster: r.e.posterUrl } }) });
   const oldEmail = r.t.email ?? r.o.buyerEmail;
   if (oldEmail) await notifyGuest({ channel: 'email', email: oldEmail, venueId: r.v.id, ...ticketSent(r.v, { from: r.t.firstName || 'there', to: to.name, event: r.e.title, when }) });
   // A saved wallet pass of the old QR now shows as void.

@@ -38,7 +38,7 @@ async function recipients(v: Venue) {
     emails = (await db.select({ e: schema.users.email }).from(schema.venueStaff).innerJoin(schema.users, eq(schema.users.id, schema.venueStaff.userId))
       .where(and(eq(schema.venueStaff.venueId, v.id), eq(schema.venueStaff.role, 'owner')))).map((r) => r.e);
   }
-  return { emails, phones: ch === 'email' || !waOn('xtra_daily_report') ? [] : (s?.phones ?? []).filter(Boolean).map(normalizePhone) };
+  return { emails, phones: ch === 'email' || !(waOn('xtra2_daily_report') || waOn('xtra_daily_report')) ? [] : (s?.phones ?? []).filter(Boolean).map(normalizePhone) };
 }
 
 /** Last night's numbers for one venue, and what to send. */
@@ -69,12 +69,12 @@ export async function buildDailyReport(v: Venue, day: string) {
   const subject = `${v.name} · last night, ${date}: ${egp(M.total)}`;
   const body = `${v.name}, ${date}: ${egp(M.total)} in, ${B.covers} guests, ${t.tickets.sold} tickets sold. Full report: ${config.publicAppUrl}/`;
   const doc = {
-    preheader: `${egp(M.total)} in, ${B.covers} guests served.`, title: `Last night at ${v.name}`,
-    intro: `Your summary for ${weekday}, ${date}. A night runs until 6 AM.`,
+    preheader: `${egp(M.total)} in, ${B.covers} guests served.`, hero: { label: `Last night, ${date}`, big: egp(M.total), small: `${B.covers} ${B.covers === 1 ? 'guest' : 'guests'} served` }, title: `Last night at ${v.name}`,
+    intro: `Your summary for ${weekday}. A night runs until 6 AM.`,
     rows, button: { label: 'Open reports', url: `${config.publicAppUrl}/` },
     note: 'You get this every morning at 10. Turn it off or change who gets it in Settings.',
   };
-  return { quiet, subject, body, doc, wa: { name: 'xtra_daily_report', header: v.name, params: [date, egp(M.total), String(B.covers), String(t.tickets.sold)] } };
+  return { quiet, subject, body, doc, wa: { name: waOn('xtra2_daily_report') ? 'xtra2_daily_report' : 'xtra_daily_report', header: v.name, params: [date, egp(M.total), String(B.covers), String(t.tickets.sold)] } };
 }
 
 async function sendReport(v: Venue, day: string, kind: string) {

@@ -109,7 +109,7 @@ export default async function tableWaitlist(app: FastifyInstance) {
       .orderBy(asc(schema.tableWaitlist.createdAt));
     let n = 0;
     return {
-      on: tableWaitlistOn(v), date, whatsapp: waOn('xtra_table_ready') && waOn('xtra_table_open'),
+      on: tableWaitlistOn(v), date, whatsapp: ['ready', 'open'].every((n) => waOn(`xtra2_table_${n}`) || waOn(`xtra_table_${n}`)),
       entries: rows.map(({ w, slot }) => ({
         id: w.id, name: w.name, phone: w.phone, email: w.email, partySize: w.partySize, note: w.note, source: w.source, status: w.status,
         time: slot, notifiedAt: w.notifiedAt, createdAt: w.createdAt, position: w.status === 'waiting' ? ++n : null,

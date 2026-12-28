@@ -10,6 +10,7 @@ import { db, schema } from '../db/index.js';
 import type { MessagePayload } from '../db/schema.js';
 import { config } from '../config.js';
 import { normalizePhone } from '../lib/codes.js';
+import { logoLink } from '../lib/logo.js';
 import { renderEmail, renderText, type EmailDoc } from './email-html.js';
 
 /**
@@ -212,11 +213,11 @@ export async function resend(id: string) {
 
 export type VenueLike = {
   id: string; name: string; logoUrl?: string | null; address?: string | null; mapUrl?: string | null;
-  phone?: string | null; email?: string | null; settings?: { color?: string } | null;
+  phone?: string | null; email?: string | null; slug?: string; settings?: { color?: string; where?: string } | null;
 };
 
 /** The venue's look and contact details for an email. */
-export const emailVenue = (v: VenueLike) => ({ name: v.name, logoUrl: v.logoUrl, address: v.address, mapUrl: v.mapUrl, phone: v.phone, color: v.settings?.color });
+export const emailVenue = (v: VenueLike) => ({ name: v.name, logoUrl: logoLink(v), address: v.address, mapUrl: v.mapUrl, phone: v.phone, color: v.settings?.color });
 
 /** Email fields from a venue and a document: HTML, text, sender name and reply-to. */
 export function emailParts(v: VenueLike, doc: Omit<EmailDoc, 'venue'>) {
