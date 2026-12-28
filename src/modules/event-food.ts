@@ -21,7 +21,7 @@ import { limit } from '../lib/rate.js';
 import { pct } from '../lib/pricing.js';
 import { qrToken, shortCode, slugify } from '../lib/codes.js';
 import { notifyGuest, whatsappReady } from '../integrations/notify.js';
-import { paymobEnabled, refundTransaction } from '../integrations/paymob.js';
+import { paymobLive, refundTransaction } from '../integrations/paymob.js';
 import { foodCancelled, foodReady, foodReceived, type GuestMessage } from './guest-messages.js';
 import { ensureVenueGuest, upsertGuest } from './guests-service.js';
 import { imageRef, saveImage } from './media.js';
@@ -635,7 +635,7 @@ export default async function eventFood(app: FastifyInstance) {
     const timed = sums.filter((s) => s.secs != null);
     return {
       event: { ...e, url: foodUrl(e.slug) },
-      paymob: paymobEnabled(), whatsapp: { connected: whatsappReady(), waiting: WA_NAMES.filter((n) => !waFood(n)).map((n) => `xtra_food_order_${n}`) },
+      paymob: paymobLive(), whatsapp: { connected: whatsappReady(), waiting: WA_NAMES.filter((n) => !waFood(n)).map((n) => `xtra_food_order_${n}`) },
       vendors: vendors.map((v) => {
         const s = sums.find((x) => x.vendorId === v.id), its = counts.filter((x) => x.vendorId === v.id);
         return { id: v.id, name: v.name, about: v.about, photoUrl: v.photoUrl, status: v.status, url: foodVendorUrl(v.token), items: its.length, categories: [...new Set(its.map((x) => x.category))], limits: v.limits,

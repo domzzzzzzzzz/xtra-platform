@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
-import { createCheckout, verifyPaymobHmac, paymobEnabled, type CheckoutRequest } from '../integrations/paymob.js';
+import { createCheckout, verifyPaymobHmac, paymobEnabled, txnFromReturn, type CheckoutRequest } from '../integrations/paymob.js';
+import { config } from '../config.js';
 import { parse } from '../lib/http.js';
 import { AppError, notFound } from '../lib/errors.js';
 import { onDepositPaid } from './reservations.js';
@@ -27,12 +28,22 @@ export async function startPayment(p: {
   return { paymentId: pay.id, checkoutUrl: c.checkoutUrl };
 }
 
+/** Still waiting for money. A failed try stays open: the guest can pay again on the same page. */
+const OPEN: (typeof schema.paymentStatus.enumValues)[number][] = ['pending', 'failed'];
+
 /** Mark a payment paid exactly once and run what follows (pass, tickets, bill). */
 export async function markPaid(paymentId: string, txnId: string | null, raw: unknown) {
   const done = await db.transaction(async (tx) => {
     const [pay] = await tx.select().from(schema.payments).where(eq(schema.payments.id, paymentId)).for('update');
     if (!pay) throw notFound('Payment not found');
-    if (pay.status === 'paid') return null;
+    // Refunded counts as done too: Paymob calls again about the same payment after a refund.
+    if (!OPEN.includes(pay.status)) return null;
+    if (txnId) {
+      // One transaction pays for one thing. Paymob's signature leaves out our payment id, so a signed answer could be sent again for another payment of the same amount.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${txnId}))`);
+      const [used] = await tx.select({ id: schema.payments.id }).from(schema.payments).where(and(eq(schema.payments.providerTxnId, txnId), ne(schema.payments.id, pay.id))).limit(1);
+      if (used) { console.error(`[paymob] transaction ${txnId} already paid for ${used.id}, refused for ${pay.id}`); return null; }
+    }
     await tx.update(schema.payments).set({ status: 'paid', providerTxnId: txnId, raw: raw as object, paidAt: new Date() }).where(eq(schema.payments.id, pay.id));
     return pay;
   });
@@ -55,7 +66,27 @@ export async function markFailed(paymentId: string, raw: unknown) {
   // The guest may try again on the same page: keep what the amount covers.
   const [was] = await db.select({ raw: schema.payments.raw }).from(schema.payments).where(eq(schema.payments.id, paymentId));
   const addons = (was?.raw as { addons?: AddonLine[] } | null)?.addons;
-  await db.update(schema.payments).set({ status: 'failed', raw: { ...(raw as object), ...(addons ? { addons } : {}) } }).where(eq(schema.payments.id, paymentId));
+  await db.update(schema.payments).set({ status: 'failed', raw: { ...(raw as object), ...(addons ? { addons } : {}) } }).where(and(eq(schema.payments.id, paymentId), inArray(schema.payments.status, OPEN)));
+}
+
+const yes = (x: unknown) => String(x) === 'true';
+
+/** Act on a transaction whose signature was checked. */
+async function settle(txn: Record<string, any>) {
+  const paymentId = txn.order?.merchant_order_id ?? txn.special_reference ?? txn.payment_key_claims?.extra?.special_reference;
+  if (!paymentId || !z.string().uuid().safeParse(paymentId).success) return { ignored: true };
+  // News about a refund or a void, not a payment.
+  if ([txn.is_refunded, txn.is_voided, txn.is_refund, txn.is_void].some(yes)) return { ignored: true, reason: 'refund_or_void' };
+  const [pay] = await db.select().from(schema.payments).where(eq(schema.payments.id, paymentId));
+  if (!pay) return { ignored: true };
+  if (Number(txn.amount_cents) !== pay.amount || (txn.currency && txn.currency !== 'EGP')) {
+    console.error(`[paymob] transaction ${txn.id} is ${txn.amount_cents} ${txn.currency}, payment ${pay.id} expects ${pay.amount} EGP`);
+    return { ignored: true, reason: 'amount_mismatch' };
+  }
+  if (yes(txn.pending)) return { ok: true };
+  if (yes(txn.success)) await markPaid(pay.id, String(txn.id), txn);
+  else await markFailed(pay.id, txn);
+  return { ok: true };
 }
 
 export default async function payments(app: FastifyInstance) {
@@ -64,14 +95,22 @@ export default async function payments(app: FastifyInstance) {
     const body = req.body as { type?: string; obj?: Record<string, any> };
     const txn = body?.obj;
     if (!txn || !verifyPaymobHmac(txn, req.query.hmac ?? '')) throw new AppError(401, 'bad_signature', 'Bad signature');
-    const paymentId = txn.order?.merchant_order_id ?? txn.special_reference ?? txn.payment_key_claims?.extra?.special_reference;
-    if (!paymentId || !z.string().uuid().safeParse(paymentId).success) return { ignored: true };
-    const [pay] = await db.select().from(schema.payments).where(eq(schema.payments.id, paymentId));
-    if (!pay) return { ignored: true };
-    if (Number(txn.amount_cents) !== pay.amount) return { ignored: true, reason: 'amount_mismatch' };
-    if (txn.success === true && !txn.pending) await markPaid(pay.id, String(txn.id), txn);
-    else if (txn.success === false && !txn.pending) await markFailed(pay.id, txn);
-    return { ok: true };
+    return settle(txn);
+  });
+
+  /* The guest comes back from Paymob. The signed result is in the address, so a late or lost callback does not leave them unpaid. */
+  app.get<{ Params: { paymentId: string; to: string }; Querystring: Record<string, string> }>('/pay/return/:paymentId/:to', async (req, reply) => {
+    const q = req.query, txn = txnFromReturn(q);
+    if (q.merchant_order_id === req.params.paymentId && verifyPaymobHmac(txn, String(q.hmac ?? ''))) {
+      await settle(txn).catch((e) => req.log.error(e));
+    }
+    // Only ever to a page of ours.
+    const home = new URL(config.publicAppUrl);
+    let to = home;
+    try { to = new URL(Buffer.from(req.params.to, 'base64url').toString(), home); } catch { /* keep home */ }
+    if (to.origin !== home.origin) to = home;
+    if (q.success) to.searchParams.set('success', String(q.success));
+    return reply.header('Cache-Control', 'no-store').redirect(to.toString(), 302);
   });
 
   /* Built-in test checkout, only when Paymob keys are not set. */
